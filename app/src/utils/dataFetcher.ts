@@ -157,6 +157,9 @@ export const fetchCount = async (
   dataConfig: Config,
   filterState: FilterState
 ): Promise<number> => {
+  if (viewType === 'patient' && indexType === 'sample') {
+    return await fetchSampleCountOfPatients(axios, dataConfig, filterState)
+  }
   const query = filterStateToQuery(viewType, indexType, dataConfig, filterState)
   const res = await axios.$get(`/api/${indexType}/_count`, {
     params: {
@@ -168,6 +171,41 @@ export const fetchCount = async (
   })
 
   return res.count
+}
+
+// Patient view: count the samples of the matched patients that satisfy the
+// sample-level conditions and have at least one of the selected data types.
+const fetchSampleCountOfPatients = async (
+  axios: NuxtAxiosInstance,
+  dataConfig: Config,
+  filterState: FilterState
+): Promise<number> => {
+  const query = filterStateToQuery('patient', 'patient', dataConfig, filterState)
+  const { sampleFilters, dataTypeFilters } = patientViewSampleFilters(
+    dataConfig,
+    filterState
+  )
+  const filter: unknown[] = [...sampleFilters]
+  if (dataTypeFilters.length) {
+    filter.push({ bool: { should: dataTypeFilters, minimum_should_match: 1 } })
+  }
+  const res = await axios.$get('/api/patient/_search', {
+    params: {
+      source: JSON.stringify({
+        size: 0,
+        query,
+        aggs: {
+          samples: {
+            nested: { path: 'samples' },
+            aggs: { matched: { filter: { bool: { filter } } } },
+          },
+        },
+      }),
+      source_content_type: 'application/json',
+    },
+  })
+
+  return res.aggregations.samples.matched.doc_count
 }
 
 const dataOptionsToQuery = (
@@ -278,6 +316,73 @@ const dataOptionsToQuery = (
   return sort
 }
 
+type SampleFilter = TermQuery | TermsQuery | RangeQuery | NestedQuery
+
+// Conditions on the samples of a patient entry, split into the data type
+// conditions and all the others.
+const patientViewSampleFilters = (
+  dataConfig: Config,
+  filterState: FilterState,
+  viewType: 'sample' | 'patient' = 'patient'
+): { sampleFilters: SampleFilter[]; dataTypeFilters: NestedQuery[] } => {
+  const state = filterState[viewType]
+  const sampleFilters: SampleFilter[] = []
+  const dataTypeFilters: NestedQuery[] = []
+  for (const field of dataConfig.filter.fields) {
+    if (field.id === 'dataType') {
+      const fieldValue = state.fields[field.id] as ChipFieldValue
+      for (const dataType of fieldValue.selected) {
+        dataTypeFilters.push({
+          nested: {
+            path: 'samples.dataTypes',
+            query: {
+              bool: {
+                filter: [{ term: { 'samples.dataTypes.name': dataType } }],
+              },
+            },
+          },
+        })
+      }
+      continue
+    } else if (field.id === 'patientId') {
+      continue
+    }
+    if (field.form.type === 'checkbox') {
+      const fieldValue = state.fields[field.id] as CheckboxFieldValue
+      if (fieldValue.selected.length) {
+        sampleFilters.push({
+          terms: { [`samples.${field.id}`]: fieldValue.selected },
+        })
+      }
+    } else if (field.form.type === 'chip') {
+      const fieldValue = state.fields[field.id] as ChipFieldValue
+      if (field.form.logic === 'OR') {
+        if (fieldValue.selected.length) {
+          sampleFilters.push({
+            terms: { [`samples.${field.id}`]: fieldValue.selected },
+          })
+        }
+      } else if (field.form.logic === 'AND') {
+        for (const value of fieldValue.selected) {
+          sampleFilters.push({ term: { [`samples.${field.id}`]: value } })
+        }
+      }
+    } else if (field.form.type === 'text') {
+      const fieldValue = state.fields[field.id] as TextFieldValue
+      sampleFilters.push({
+        range: {
+          [`samples.${field.id}`]: {
+            gte: fieldValue.bottom || null,
+            lte: fieldValue.upper || null,
+          },
+        },
+      })
+    }
+  }
+
+  return { sampleFilters, dataTypeFilters }
+}
+
 const filterStateToQuery = (
   viewType: 'sample' | 'patient',
   queryType: 'sample' | 'patient',
@@ -360,93 +465,33 @@ const filterStateToQuery = (
     }
     return query
   } else if (queryType === 'patient') {
-    const nestedQuery: NestedQuery = {
-      nested: {
-        path: 'samples',
-        query: {
-          bool: {
-            filter: [],
-          },
-        },
-      },
+    const patientIdValue = state.fields.patientId as ChipFieldValue | undefined
+    if (patientIdValue?.selected.length) {
+      query.bool.filter.push({
+        terms: { patientId: patientIdValue.selected },
+      })
     }
-    for (const field of dataConfig.filter.fields) {
-      if (field.id === 'dataType') {
-        field as ChipField
-        const fieldValue = state.fields[field.id] as ChipFieldValue
-        if (fieldValue.selected.length) {
-          for (const dataType of fieldValue.selected) {
-            nestedQuery.nested.query.bool.filter.push({
-              nested: {
-                path: 'samples.dataTypes',
-                query: {
-                  bool: {
-                    filter: [
-                      {
-                        term: {
-                          'samples.dataTypes.name': dataType,
-                        },
-                      },
-                    ],
-                  },
-                },
-              },
-            })
-          }
-          continue
-        }
-      } else if (field.id === 'patientId') {
-        field as ChipField
-        const fieldValue = state.fields[field.id] as ChipFieldValue
-        if (fieldValue.selected.length) {
-          query.bool.filter.push({
-            terms: { [field.id]: fieldValue.selected },
-          })
-        }
-        continue
+    const { sampleFilters, dataTypeFilters } = patientViewSampleFilters(
+      dataConfig,
+      filterState,
+      viewType
+    )
+    const samplesQuery = (filter: SampleFilter[]): NestedQuery => ({
+      nested: { path: 'samples', query: { bool: { filter } } },
+    })
+    if (viewType === 'patient' && dataTypeFilters.length) {
+      // Patient view: the selected data types may be spread over different
+      // samples of a patient. Each one needs a sample that also satisfies
+      // the other sample-level conditions.
+      for (const dataTypeFilter of dataTypeFilters) {
+        query.bool.filter.push(samplesQuery([...sampleFilters, dataTypeFilter]))
       }
-      if (field.form.type === 'checkbox') {
-        field as CheckboxField
-        const fieldValue = state.fields[field.id] as CheckboxFieldValue
-        if (fieldValue.selected.length) {
-          nestedQuery.nested.query.bool.filter.push({
-            terms: { [`samples.${field.id}`]: fieldValue.selected },
-          })
-        }
-      } else if (field.form.type === 'chip') {
-        field as ChipField
-        const fieldValue = state.fields[field.id] as ChipFieldValue
-        if (field.form.logic === 'OR') {
-          if (fieldValue.selected.length) {
-            nestedQuery.nested.query.bool.filter.push({
-              terms: { [`samples.${field.id}`]: fieldValue.selected },
-            })
-          }
-        } else if (field.form.logic === 'AND') {
-          if (fieldValue.selected.length) {
-            for (const value of fieldValue.selected) {
-              nestedQuery.nested.query.bool.filter.push({
-                term: {
-                  [`samples.${field.id}`]: value,
-                },
-              })
-            }
-          }
-        }
-      } else if (field.form.type === 'text') {
-        field as TextField
-        const fieldValue = state.fields[field.id] as TextFieldValue
-        nestedQuery.nested.query.bool.filter.push({
-          range: {
-            [`samples.${field.id}`]: {
-              gte: fieldValue.bottom || null,
-              lte: fieldValue.upper || null,
-            },
-          },
-        })
-      }
+    } else {
+      // Sample view (patient count): one sample has to satisfy everything.
+      query.bool.filter.push(
+        samplesQuery([...sampleFilters, ...dataTypeFilters])
+      )
     }
-    query.bool.filter.push(nestedQuery)
   }
   return query
 }
