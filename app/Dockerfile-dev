@@ -1,6 +1,10 @@
 FROM node:16.3.0-buster-slim
 
-RUN apt update && \
+# Debian buster is EOL: its packages are only served from archive.debian.org
+RUN sed -i -e 's|deb.debian.org|archive.debian.org|g' \
+  -e 's|security.debian.org|archive.debian.org|g' \
+  -e '/buster-updates/d' /etc/apt/sources.list && \
+  apt -o Acquire::Check-Valid-Until=false update && \
   apt install -y --no-install-recommends \
   build-essential \
   curl \
