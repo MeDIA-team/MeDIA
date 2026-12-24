@@ -1,0 +1,61 @@
+# Local demo setup (macOS / Docker Desktop)
+#
+# Differences from docker-compose.yml:
+#   - app image is built locally (media_app:demo) instead of pulled from GHCR
+#   - no syslog logging driver (not available on Docker Desktop)
+#   - Elasticsearch heap 4GB instead of 16GB
+#   - BROWSER_BASE_URL matches the published port (8080)
+#   - basic auth is off; the port is published on loopback only
+#   - self-contained network and a named volume for Elasticsearch data
+#
+# Usage:
+#   docker compose -f docker-compose.demo.yml up -d --build
+#   # put a config file and the data/patient/sample entry files under app/data/, then
+#   for t in data patient sample; do docker exec media_app yarn -s bulk $t /app/data/<config>.json /app/data/<$t entries>.json; done
+#   open http://localhost:8080
+name: media-demo
+services:
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    image: media_app:demo
+    container_name: media_app
+    environment:
+      BASIC_AUTH_PASS: "pass"
+      BASIC_AUTH_USER: "media"
+      BASIC_ENABLED: "false" # for non-sensitive demo data only; the port is bound to loopback
+      BROWSER_BASE_URL: "http://localhost:8080"
+      ES_URL: "http://db:9200"
+      NUXT_HOST: "0.0.0.0"
+      NUXT_PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "[::1]:8080:8080"
+    volumes:
+      - ./app/data:/app/data
+    restart: on-failure
+    command: ["wait-for-it", "-t", "180", "-s", "db:9200", "--", "yarn", "start"]
+
+  db:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.13.1
+    container_name: media_db
+    environment:
+      discovery.type: "single-node"
+      ELASTIC_PASSWORD: "media_elasticsearch_passwd"
+      ES_JAVA_OPTS: "-Xms4g -Xmx4g -Xlog:disable -Xlog:all=warning:stderr:utctime,level,tags -Xlog:gc=warning:stderr:utctime"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - media_demo_esdata:/usr/share/elasticsearch/data
+      - ./Elasticsearch/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
+      - ./Elasticsearch/log4j2.properties:/usr/share/elasticsearch/config/log4j2.properties:ro
+    restart: on-failure
+
+volumes:
+  media_demo_esdata:
