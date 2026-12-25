@@ -3,6 +3,11 @@ on: workflow_dispatch
 jobs:
   build_and_push:
     runs-on: ubuntu-latest
+    # contents: the job pushes the commit of .env and the tag, and creates the release.
+    # packages: the job pushes the image to ghcr.io.
+    permissions:
+      contents: write
+      packages: write
     env:
       IMAGE_OWNER: media-team
       IMAGE_NAME: media_app
@@ -17,8 +22,8 @@ jobs:
         uses: docker/login-action@v1
         with:
           registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.CR_PAT }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: "setenv: short commit hash and date"
         run: |
