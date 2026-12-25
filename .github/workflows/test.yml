@@ -1,0 +1,44 @@
+# The lint, the unit tests, the build of the production image and the script of the release
+# files. The lint and the unit tests run in the dev image, in the same way as a developer
+# runs them.
+name: test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Build the dev image
+        run: docker build -f app/Dockerfile-dev -t media_app_dev app
+
+      - name: Lint
+        run: docker run --rm media_app_dev yarn lint
+
+      - name: Run the unit tests
+        run: docker run --rm media_app_dev yarn test
+
+      - name: Build the production image
+        run: docker build -t media_app:test app
+
+      # The release workflow runs the same script. A failure here shows that a release
+      # would fail.
+      - name: Create the release files
+        run: |
+          bash bin/release_assets.sh test release-assets media_app:test
+          cd release-assets
+          sha256sum -c SHA256SUMS
