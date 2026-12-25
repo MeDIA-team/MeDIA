@@ -41,6 +41,24 @@ filter 条件のそれぞれは、AND 条件として絞り込みを行う。
 
 ![filter_toolbox](./screenshot/patient_view_filtered.png)
 
+### Data Type に複数の値を指定した場合
+
+Data Type に複数の値を指定した場合の絞り込みは、view によって異なる。
+
+- `Sample View`: 指定した Data Type をすべて持つ sample を表示する。
+- `Patient View`: 指定した Data Type のそれぞれについて、その Data Type を持つ sample が 1 つ以上ある patient を表示する。Data Type ごとに sample が異なっていてもよい。
+
+`Patient View` で Data Type 以外の filter 条件 (Sex や Age など) も指定した場合、指定した Data Type のそれぞれについて、他の filter 条件を満たし、かつその Data Type を持つ sample が 1 つ以上ある patient を表示する。
+
+### 表示件数
+
+filter toolbox の右側に、絞り込まれた sample 数と patient 数が、全体の件数とともに表示される。
+
+- `Sample View`: sample 数は table に表示される sample の数、patient 数はその sample を持つ patient の数である。
+- `Patient View`: patient 数は table に表示される patient の数である。sample 数は、表示される patient の sample のうち、Data Type 以外の filter 条件を満たし、かつ指定した Data Type のいずれかを持つ sample の数である。Data Type を指定していない場合は、Data Type 以外の filter 条件を満たす sample の数である。
+
+`Patient View` で Data Type を追加すると、patient 数が減り、sample 数が増えることがある。sample 数は、指定した Data Type のいずれかを持つ sample を数えるためである。
+
 ## Selector 機能
 
 selector toolbox において、table の header として用いる項目を指定する (図赤枠)。
