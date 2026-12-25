@@ -53,3 +53,7 @@ $ docker-compose up -d --build
 - For admin:
   - [MeDIA App](./app/README.md)
   - [Elasticsearch](./Elasticsearch/README.md)
+
+## Documents (in English)
+
+- [docs/release.md](./docs/release.md): the content of a release, and the procedure to create a release

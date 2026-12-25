@@ -18,7 +18,7 @@ describe.each(['data', 'patient', 'sample'])(
       process.argv = [...PRE_ARGV]
     })
 
-    test(`ok in the case of ${entryFileType}`, () => {
+    test(`ok in the case of ${entryFileType}`, async () => {
       const entryFilePath = path.resolve(
         __dirname,
         `../${entryFileType}.test.json`
@@ -30,7 +30,7 @@ describe.each(['data', 'patient', 'sample'])(
         configTestFile,
         entryFilePath,
       ]
-      expect(esBulkValidate()).resolves.toBeUndefined()
+      await expect(esBulkValidate()).resolves.toBeUndefined()
     })
   }
 )

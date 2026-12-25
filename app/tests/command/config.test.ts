@@ -39,14 +39,14 @@ describe('parseAndValidateArgs', () => {
 })
 
 describe('validate', () => {
-  test('ok', () => {
+  test('ok', async () => {
     const config = JSON.parse(fs.readFileSync(configTestFile, 'utf-8'))
-    expect(commandConfig.validate(config)).resolves.toBeUndefined()
+    await expect(commandConfig.validate(config)).resolves.toBeUndefined()
   })
 
-  test('error by schema', () => {
+  test('error by schema', async () => {
     // @ts-ignore
-    expect(commandConfig.validate({ foo: 'bar' })).rejects.toThrowError(
+    await expect(commandConfig.validate({ foo: 'bar' })).rejects.toThrowError(
       ValidationError
     )
   })

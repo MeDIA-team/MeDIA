@@ -11,6 +11,9 @@ const config: Config.InitialOptions = {
     '~/(.*)': '<rootDir>/$1',
     '@/(.*)': '<rootDir>/src/$1',
   },
+  // The test files write the same files (tests/*.test.json and schema/), so they run
+  // one at a time.
+  maxWorkers: 1,
   collectCoverage: true,
   collectCoverageFrom: [
     '<rootDir>/src/**/*.vue',

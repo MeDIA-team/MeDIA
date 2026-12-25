@@ -1,0 +1,136 @@
+# Creates a release. Run this workflow manually on master.
+#
+#   1. Builds the app image. The image tag is the short hash of the commit.
+#   2. Writes the image tag to .env, and creates the release files (bin/release_assets.sh).
+#   3. Pushes the image to ghcr.io.
+#   4. Pushes the commit of .env and the tag "<date>-<image tag>" to master.
+#   5. Creates the GitHub release with the generated notes and the release files.
+#
+# With dry_run, the workflow stops after step 2 and uploads the release files as a workflow
+# artifact. A dry run pushes nothing.
+#
+# The media_app package on ghcr.io must give this repository the Write role ("Manage
+# Actions access" in the settings of the package). Without the role, step 3 fails.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build the image and the release files, and push nothing"
+        type: boolean
+        default: false
+
+# Two runs at the same time would push two commits of .env to master.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # contents: the job pushes the commit of .env and the tag, and creates the release.
+    # packages: the job pushes the image to ghcr.io.
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE_NAME: ghcr.io/media-team/media_app
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Refuse a release from a branch other than master
+        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/master' }}
+        run: |
+          echo "Run this workflow on master, or set dry_run." >&2
+          exit 1
+
+      - name: Set the image tag and the release tag
+        run: |
+          IMAGE_TAG="$(git rev-parse --short "${GITHUB_SHA}")"
+          echo "IMAGE_TAG=${IMAGE_TAG}" >> "${GITHUB_ENV}"
+          echo "RELEASE_TAG=$(date -u +%Y-%m-%d)-${IMAGE_TAG}" >> "${GITHUB_ENV}"
+
+      # The check is before the push of the image, so that a second run on the same commit
+      # and the same day pushes nothing.
+      - name: Refuse a release tag that exists
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" > /dev/null; then
+            echo "The tag ${RELEASE_TAG} exists." >&2
+            exit 1
+          fi
+
+      # The source label connects the package on ghcr.io to this repository.
+      - name: Build the image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "${IMAGE_NAME}:${IMAGE_TAG}" \
+            app
+
+      # .env is written before the release files, because the release files contain .env.
+      - name: Write the image tag to .env
+        run: echo "MEDIA_DOCKER_IMAGE_TAG=${IMAGE_TAG}" > .env
+
+      - name: Create the release files
+        run: bash bin/release_assets.sh "${RELEASE_TAG}" release-assets "${IMAGE_NAME}:${IMAGE_TAG}"
+
+      - name: Upload the release files as a workflow artifact
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-assets
+          path: release-assets
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Push the image
+        if: ${{ !inputs.dry_run }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker push "${IMAGE_NAME}:${IMAGE_TAG}"
+
+      # The tag is on the commit of .env, so that the tree of a release tag refers to the
+      # image of the release.
+      - name: Push the commit of .env and the tag
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config --local user.name "media-team"
+          git config --local user.email "media-team@media-team.org"
+          git commit -m "Update envfile" .env
+          git tag "${RELEASE_TAG}"
+          git push --atomic origin "HEAD:${GITHUB_REF_NAME}" "refs/tags/${RELEASE_TAG}"
+
+      - name: Create the release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## Image"
+            echo
+            echo "\`${IMAGE_NAME}:${IMAGE_TAG}\`"
+            echo
+            echo "The \`.env\` file of this tag sets \`MEDIA_DOCKER_IMAGE_TAG=${IMAGE_TAG}\`."
+            echo
+            echo "## Files"
+            echo
+            echo "| File | Content |"
+            echo "|---|---|"
+            echo "| \`media_${RELEASE_TAG}_compose.tar.gz\` | \`docker-compose.yml\`, \`.env\`, and the Elasticsearch settings that \`docker-compose.yml\` mounts |"
+            echo "| \`media_app_${IMAGE_TAG}.tar.gz\` | The app image. Load the file with \`docker load\`. |"
+            echo "| \`config.schema.json\` | The JSON Schema of the config file |"
+            echo "| \`SHA256SUMS\` | The checksums of the files |"
+            echo
+          } > release-notes.md
+          gh release create "${RELEASE_TAG}" release-assets/* \
+            --title "${RELEASE_TAG}" \
+            --notes-file release-notes.md \
+            --generate-notes \
+            --verify-tag

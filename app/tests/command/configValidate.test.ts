@@ -10,8 +10,8 @@ describe('configValidate', () => {
     process.argv = [...PRE_ARGV]
   })
 
-  test('ok', () => {
+  test('ok', async () => {
     process.argv = [PRE_ARGV[0], PRE_ARGV[1], configTestFile]
-    expect(configValidate()).resolves.toBeUndefined()
+    await expect(configValidate()).resolves.toBeUndefined()
   })
 })

@@ -59,3 +59,5 @@ $ docker-compose up -d --build
 - システム管理者向け
   - [MeDIA App](./app/README.md)
   - [Elasticsearch](./Elasticsearch/README.md)
+- 開発者向け (英語)
+  - [docs/release.md](./docs/release.md): release の内容と、release を作る手順
