@@ -180,7 +180,12 @@ const fetchSampleCountOfPatients = async (
   dataConfig: Config,
   filterState: FilterState
 ): Promise<number> => {
-  const query = filterStateToQuery('patient', 'patient', dataConfig, filterState)
+  const query = filterStateToQuery(
+    'patient',
+    'patient',
+    dataConfig,
+    filterState
+  )
   const { sampleFilters, dataTypeFilters } = patientViewSampleFilters(
     dataConfig,
     filterState
