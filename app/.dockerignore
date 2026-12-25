@@ -9,6 +9,7 @@
 !nuxt.config.ts
 !package.json
 !README.md
+!server/**/*
 !src/**/*
 !tests/**/*
 !tsconfig.json

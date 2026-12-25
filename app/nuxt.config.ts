@@ -1,5 +1,11 @@
+import { Module } from '@nuxt/types'
 import { NuxtConfig } from '@nuxt/types/config'
 import colors from 'vuetify/es5/util/colors'
+import { isAllowedApiRequest, rejectApiRequest } from './server/apiGuard'
+
+const apiNotFoundModule: Module = function () {
+  this.addServerMiddleware({ prefix: false, handler: rejectApiRequest })
+}
 
 const config: NuxtConfig = {
   target: 'server',
@@ -29,33 +35,36 @@ const config: NuxtConfig = {
   ],
   components: true,
   buildModules: ['@nuxt/typescript-build', '@nuxtjs/vuetify'],
+  // The server middlewares run in the order of the modules. Basic auth is first, so that
+  // the proxy to Elasticsearch does not respond to a request without credentials.
+  // apiNotFoundModule is after the proxy, so that it receives only the requests that the
+  // proxy did not forward.
   modules: [
+    'nuxt-basic-auth-module',
     '@nuxtjs/axios',
     '@nuxtjs/proxy',
-    'nuxt-basic-auth-module',
+    apiNotFoundModule,
     'nuxt-clipboard2',
   ],
+  // The pages call /api/ on their own origin, so the browser adds the credentials of
+  // Basic auth. A header that is set here is fixed when the image is built.
   axios: {
     browserBaseURL: process.env.BROWSER_BASE_URL || undefined,
-    headers: {
-      get: {
-        Authorization:
-          'Basic ' +
-          Buffer.from(
-            process.env.BASIC_AUTH_USER + ':' + process.env.BASIC_AUTH_PASS
-          ).toString('base64'),
-      },
-    },
     proxy: process.env.BROWSER_BASE_URL !== '',
   },
-  proxy: {
-    '/api/': {
-      target: process.env.ES_URL || 'http://db:9200',
-      pathRewrite: {
-        '^/api/': '/',
+  proxy: [
+    [
+      isAllowedApiRequest,
+      {
+        target: process.env.ES_URL || 'http://db:9200',
+        pathRewrite: {
+          '^/api/': '/',
+        },
+        // A WebSocket upgrade does not pass through the Basic auth middleware.
+        ws: false,
       },
-    },
-  },
+    ],
+  ],
   vuetify: {
     theme: {
       themes: {

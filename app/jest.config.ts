@@ -16,6 +16,7 @@ const config: Config.InitialOptions = {
     '<rootDir>/src/**/*.vue',
     '<rootDir>/src/**/*.ts',
     '<rootDir>/command/**/*.ts',
+    '<rootDir>/server/**/*.ts',
   ],
 }
 

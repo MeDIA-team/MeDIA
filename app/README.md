@@ -22,6 +22,26 @@ environment:
 実際に browser でアクセスするときの url を適切に記述すればよい。
 例えば、内部 DNS などで、`https://media.example.com` をこのアプリに向けている際、それを記述する。
 
+### Basic 認証と `/api/`
+
+`BASIC_ENABLED` が `true` のとき、画面と `/api/` 以下の両方が Basic 認証を求める。
+`BASIC_ENABLED` が `false` のとき、画面と `/api/` 以下は認証なしで応答するので、アプリの port に届く範囲を絞る必要がある。
+
+`/api/` 以下は Elasticsearch への proxy である。
+画面が検索に使う下記の GET request だけを Elasticsearch に転送し、それ以外の request には 404 を返す。
+query parameter は `source` と `source_content_type` だけを受け付ける。
+
+- `/api/config/_search`
+- `/api/data/_search`
+- `/api/data/_mapping`
+- `/api/sample/_search`
+- `/api/sample/_count`
+- `/api/patient/_search`
+- `/api/patient/_count`
+
+index の作成や削除、entry の投入は `/api/` からは行えない。
+entry の投入は、後述の `yarn bulk` を app container 内で実行する。
+
 ## データの読み込み (config file and entry file)
 
 config file と entry file を理解している場合は、下記のコマンドで validate から bulk insert まですべて行うことが出来る。
