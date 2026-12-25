@@ -11,9 +11,9 @@ describe('configDumpSchemas', () => {
     process.argv = [...PRE_ARGV]
   })
 
-  test('ok', () => {
+  test('ok', async () => {
     process.argv = [PRE_ARGV[0], PRE_ARGV[1], configTestFile]
-    expect(configDumpSchemas()).resolves.toBeUndefined()
+    await expect(configDumpSchemas()).resolves.toBeUndefined()
     const schemaDirPath = path.resolve(__dirname, '../../schema')
     expect(fs.existsSync(`${schemaDirPath}/data.schema.json`)).toBeTruthy()
     expect(fs.existsSync(`${schemaDirPath}/patient.schema.json`)).toBeTruthy()
