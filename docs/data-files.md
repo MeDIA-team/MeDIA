@@ -69,6 +69,7 @@ The entry file is a JSON Lines file in UTF-8. Each line is one JSON object, and 
 
 The entry file follows these rules:
 
+- The entry file has no empty line, and the entry file does not start with a byte order mark (BOM).
 - If a value is unknown, then write `null` or omit the key. Do not write a placeholder such as `999` or `NA`. The app handles a placeholder as a real value, so the placeholder appears in the lists of values, and the placeholder matches a range.
 - The data entries that have the same `sampleId` are one sample. These data entries must have the same `patientId`, because a sample belongs to one patient.
 - Write the same values of the fields in every data entry of one sample. If the values of a field differ, then the sample has all of the values.

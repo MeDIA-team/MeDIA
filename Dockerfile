@@ -24,9 +24,10 @@ FROM node AS production-deps
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
-# The image that a deployment runs: the build output and the production dependencies.
-# The command starts the server without npm, because npm does not pass the stop signal
-# to the server.
+# The image that a deployment runs: the build output, the production dependencies, and
+# the sources of the commands. tsx runs the commands from the sources, so the image has
+# the sources that the commands import. The command of the image starts the server
+# without npm, because npm does not pass the stop signal to the server.
 FROM node AS runtime
 ENV NODE_ENV=production \
     PORT=8080 \
@@ -34,5 +35,8 @@ ENV NODE_ENV=production \
 COPY --from=production-deps /app/package.json /app/package-lock.json ./
 COPY --from=production-deps /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
+COPY tsconfig.json ./
+COPY app ./app
+COPY scripts ./scripts
 EXPOSE 8080
 CMD ["react-router-serve", "./build/server/index.js"]

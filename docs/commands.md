@@ -2,10 +2,11 @@
 
 This document describes the commands that validate and load the data files. [data-files.md](data-files.md) defines the formats of the config file and the entry file.
 
-Run the commands in the `app` container. A path in the arguments is a path in the container.
+Run the commands in the `app` container. A path in the arguments is a path in the container. The container mounts the directory `data/`, which is next to `compose.yml`, on `/app/data`. Therefore, put the files into `data/`, and write a path in the form `data/<file>`.
 
 ```bash
 docker compose exec app npm run <command> -- <arguments>
+docker compose exec app npm run data:validate -- data/config.json data/data.jsonl
 ```
 
 | Command | Arguments | Use |
@@ -18,7 +19,7 @@ If a command succeeds, then the exit status is 0. If a command fails, then the e
 
 ## Validate the files
 
-`data:validate` checks the config file against the JSON Schema and the rules of the config file. Then the command checks each line of the entry file against the config file and the rules of the entry file. For each error, the command prints the reason. For an error in the entry file, the command also prints the line number.
+`data:validate` checks the config file against the JSON Schema and the rules of the config file. Then the command checks each line of the entry file against the config file and the rules of the entry file. For each error, the command prints the reason. For an error in the entry file, the command also prints the line number. If the config file has an error, then the command does not check the entry file, because the rules of the entry file need the config file.
 
 ## Load the files
 

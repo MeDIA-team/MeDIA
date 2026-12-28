@@ -1,5 +1,5 @@
-# The deployment. The app runs from an image, and the container mounts nothing of the
-# repository. For development, compose.dev.yml is layered on this file.
+# The deployment. The app runs from an image, and the container mounts only the data
+# directory. For development, compose.dev.yml is layered on this file.
 services:
   app:
     build:
@@ -10,5 +10,9 @@ services:
     # app. To accept requests from other hosts, set MEDIA_BIND_HOST.
     ports:
       - "${MEDIA_BIND_HOST:-127.0.0.1}:${MEDIA_PORT:-8080}:8080"
+    # The files that a command reads and writes. A path in the arguments of a command is
+    # a path in the container.
+    volumes:
+      - ./data:/app/data
     restart: always
     init: true

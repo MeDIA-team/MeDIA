@@ -12,6 +12,11 @@ coverage
 docs
 screenshot
 tests/e2e
+data
+# The image does not run the tests. A file that only tests use has a name that starts with `_`.
+**/*.test.ts
+**/*.test.tsx
+app/**/_*.ts
 bin
 # Only the host reads these files, so a change to these files does not rebuild the image.
 compose*.yml
