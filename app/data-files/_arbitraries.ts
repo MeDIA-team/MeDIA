@@ -17,17 +17,19 @@ export function id(): fc.Arbitrary<string> {
 /** A config file that follows every rule. The config file has one data type or more. */
 export function validConfig(): fc.Arbitrary<Config> {
   const fieldType = fc.constantFrom<FieldType>("string", "integer", "date")
-  const fields = fc.uniqueArray(id().filter((value) => !KEYS.includes(value)), { maxLength: 5 })
-    .chain((ids) => fc.tuple(...ids.map((fieldId) => fc.record({ id: fc.constant(fieldId), label: text(), type: fieldType }))))
-  // Each data type is outside a group, or in one of two groups.
-  const tree = fc.uniqueArray(id(), { minLength: 3, maxLength: 8 }).chain(([first = "", second = "", ...rest]) =>
-    fc.tuple(...rest.map((leaf) => fc.tuple(fc.constant(leaf), fc.constantFrom(0, 1, 2), text()))).map((leaves): DataTypeNode[] => {
+  // The ids of two groups, of the data types, and of the fields. No two ids are the same.
+  const ids = fc.uniqueArray(id().filter((value) => !KEYS.includes(value)), { minLength: 3, maxLength: 13 })
+  return ids.chain(([first = "", second = "", ...rest]) => fc.integer({ min: 1, max: Math.min(rest.length, 6) }).chain((dataTypes) => {
+    const fields = fc.tuple(...rest.slice(dataTypes).map((fieldId) => fc.record({ id: fc.constant(fieldId), label: text(), type: fieldType })))
+    // Each data type is outside a group, or in one of the two groups.
+    const tree = fc.tuple(...rest.slice(0, dataTypes).map((leaf) => fc.tuple(fc.constant(leaf), fc.constantFrom(0, 1, 2), text()))).map((leaves): DataTypeNode[] => {
       const inGroup = (group: number) => leaves.filter(([, at]) => at === group).map(([leaf, , label]) => ({ id: leaf, label }))
       return [{ id: first, label: first, child: inGroup(1) }, ...inGroup(0), { id: second, label: second, child: inGroup(2) }]
+    })
+    return fc.tuple(fields, fc.shuffledSubarray(KEYS, { minLength: 3 }), tree, text()).map(([others, keys, dataType, label]): Config => ({
+      filter: { fields: [...keys.map((key): Field => ({ id: key, label: key, type: "string" })), ...others] },
+      selector: { dataAvailabilityLabel: label, dataType },
     }))
-  return fc.tuple(fields, fc.shuffledSubarray(KEYS, { minLength: 3 }), tree, text()).map(([others, keys, dataType, label]): Config => ({
-    filter: { fields: [...keys.map((key): Field => ({ id: key, label: key, type: "string" })), ...others] },
-    selector: { dataAvailabilityLabel: label, dataType },
   }))
 }
 

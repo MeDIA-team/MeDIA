@@ -26,14 +26,15 @@ If a command succeeds, then the exit status is 0. If a command fails, then the e
 `data:load` does these steps in order:
 
 1. The command validates the two files with the same checks as `data:validate`.
-2. The command writes a new database file. The new database file has the config file, all data entries, and the samples and the patients that the command creates from the data entries.
-3. The command replaces the current database file with the new database file.
+2. The command writes a new database file next to the current database file. The new database file has the config file, and the samples, the patients, and the meta fields that the command creates from the data entries.
+3. The command replaces the current database file, `data/media.duckdb`, with the new database file.
 
 The load follows these rules:
 
 - The command replaces all data. A data entry that is not in the entry file does not stay in the app. Therefore, always load the complete entry file. If you load the same two files again, then the data of the app do not change.
 - If a step fails, then the current database file does not change, and the web server continues to show the current data.
 - After step 3, the web server uses the new database file. You do not restart the `app` container.
+- Run one `data:load` command at a time. If two `data:load` commands run at the same time, then one command decides the data of the app, and the other command can fail. The database file never has a mix of the data of the two commands.
 
 ## Export from Elasticsearch
 

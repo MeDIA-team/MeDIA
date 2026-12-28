@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 
 import type { Config } from "./config"
 import { checkConfig } from "./config.server"
+import type { Entry } from "./entry"
 import { checkEntryFile, type EntryFileSummary } from "./entry-file"
 
 /** Writes one line of the output of a command. The caller adds the newline character. */
@@ -13,24 +14,39 @@ export interface ValidFiles {
   summary: EntryFileSummary
 }
 
+/** Receives each data entry that has no error, in the order of the entry file. */
+export type AcceptEntry = (entry: Entry, line: number) => void | Promise<void>
+
 /**
  * Checks a config file and an entry file, and writes one line for each error.
  *
  * Returns the config and the counts if the two files have no error, and `null` if a
  * file has an error. If the config file has an error, then the function does not check
  * the entry file, because the rules of the entry file need the config file.
+ *
+ * A caller that stores the data entries gives `start`. The function calls `start` one
+ * time if the config file has no error, and gives each data entry without an error to
+ * the function that `start` returns. Therefore, the caller stores the values that the
+ * checks read, and the caller reads the entry file only one time.
  */
-export async function validateFiles(configPath: string, entryPath: string, write: Write): Promise<ValidFiles | null> {
+export async function validateFiles(
+  configPath: string,
+  entryPath: string,
+  write: Write,
+  start?: (config: Config) => AcceptEntry | Promise<AcceptEntry>,
+): Promise<ValidFiles | null> {
   const config = await readConfig(configPath, write)
   if (config === null) {
     await write(`The command did not check ${entryPath}, because ${configPath} has an error.`)
     return null
   }
 
+  const accept = await start?.(config)
   let summary: EntryFileSummary
   try {
-    summary = await checkEntryFile(createReadStream(entryPath), config, (error) => write(`${entryPath}:${error.line}: ${error.reason}`))
+    summary = await checkEntryFile(createReadStream(entryPath), config, (error) => write(`${entryPath}:${error.line}: ${error.reason}`), accept)
   } catch (error) {
+    if (!isFileError(error)) throw error
     await write(`${entryPath}: ${unreadable(error)}`)
     return null
   }
@@ -64,6 +80,11 @@ async function readConfig(path: string, write: Write): Promise<Config | null> {
     return null
   }
   return value as Config
+}
+
+/** Whether the error is from the file system, and not from the function that receives the entries. */
+function isFileError(error: unknown): boolean {
+  return error instanceof Error && "syscall" in error
 }
 
 function unreadable(error: unknown): string {

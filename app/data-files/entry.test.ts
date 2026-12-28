@@ -115,6 +115,19 @@ describe("checkEntry", () => {
     expect(check({ ...KEYS, filepath: value })).toEqual(["The meta field \"filepath\" is not a string, a number, or a boolean."])
   })
 
+  it("reports a key and a value with half of a surrogate pair, which UTF-8 cannot store", () => {
+    // JSON can write half of a surrogate pair as an escape sequence.
+    const entry: unknown = JSON.parse(`{"patientId": "P\\ud800", "sampleId": "S001", "dataType": "bloodTest", "sex": "\\udc00x", "note\\ud83d": "a", "memo": "\\ud83d"}`)
+    expect(check(entry)).toEqual([
+      "The value of \"patientId\" is not valid Unicode text.",
+      "The value of \"sex\" is not valid Unicode text.",
+      "A key of the line is not valid Unicode text.",
+      "The value of \"memo\" is not valid Unicode text.",
+    ])
+    const pair: unknown = JSON.parse(`{"patientId": "P\\ud83d\\ude00", "sampleId": "S001", "dataType": "bloodTest", "note\\ud83d\\ude00": "\\ud83d\\ude00"}`)
+    expect(check(pair)).toEqual([])
+  })
+
   it("reports every error of an entry: the required keys first, and then the other keys in the order of the line", () => {
     expect(check({ samplingDate: "2020", filepath: [], dataType: "microbiome", age: "1", sampleId: "" })).toEqual([
       "\"patientId\" is required.",

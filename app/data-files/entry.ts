@@ -20,15 +20,21 @@ export function entryRules(config: Config): EntryRules {
   }
 }
 
+/** One parsed line of the entry file. */
+export type Entry = Record<string, unknown>
+
 /**
  * Checks one parsed line of the entry file against the rules that need only the line.
  *
  * Returns one sentence for each error. A value that is `null` is an unknown value, in
  * the same way as an absent key.
+ *
+ * JSON can write half of a surrogate pair as an escape sequence, and UTF-8 cannot store
+ * that text. The database would store another character, so such text is an error.
  */
 export function checkEntry(value: unknown, rules: EntryRules): string[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return ["The line is not a JSON object."]
-  const entry = value as Record<string, unknown>
+  const entry = value as Entry
   const errors: string[] = []
 
   for (const key of ["patientId", "sampleId"] as const) {
@@ -36,6 +42,7 @@ export function checkEntry(value: unknown, rules: EntryRules): string[] {
     if (id === undefined || id === null) errors.push(`"${key}" is required.`)
     else if (typeof id !== "string") errors.push(`"${key}" is not a string.`)
     else if (id === "") errors.push(`"${key}" is an empty string.`)
+    else if (!id.isWellFormed()) errors.push(`The value of "${key}" is not valid Unicode text.`)
   }
 
   const dataType = entry.dataType
@@ -54,6 +61,14 @@ export function checkEntry(value: unknown, rules: EntryRules): string[] {
   // read from the prototype of the object.
   for (const [key, fieldValue] of Object.entries(entry)) {
     if (keys.includes(key) || fieldValue === null) continue
+    if (!key.isWellFormed()) {
+      errors.push("A key of the line is not valid Unicode text.")
+      continue
+    }
+    if (typeof fieldValue === "string" && !fieldValue.isWellFormed()) {
+      errors.push(`The value of "${key}" is not valid Unicode text.`)
+      continue
+    }
     const type = rules.fieldTypes.get(key)
     if (type === undefined) {
       if (!["string", "number", "boolean"].includes(typeof fieldValue)) {

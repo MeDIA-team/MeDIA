@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 
 import { exampleConfig } from "./_config"
-import { checked, cut } from "./_entry-file"
+import { checked, chunksOf, cut } from "./_entry-file"
+import { checkEntryFile } from "./entry-file"
 
 const config = exampleConfig()
 const check = (content: string | readonly Uint8Array[]) => checked(content, config)
@@ -102,6 +103,18 @@ describe("checkEntryFile", () => {
   it("does not count a sample or a patient from a line without a valid patientId and sampleId", async () => {
     const file = [line({ patientId: "" }), line({ sampleId: null }), line({ patientId: 1, sampleId: "S9" }), line({ patientId: "P9", sampleId: "" })].join("\n")
     expect((await check(file)).summary).toEqual({ lines: 4, errors: 4, samples: 0, patients: 0 })
+  })
+
+  it("gives each line without an error to the function that receives the entries, and waits for the function", async () => {
+    const file = [line({ age: 1 }), line({ age: "x" }), "", line({ sampleId: "S2", patientId: "P2" }), line({ sampleId: "S2", patientId: "P3" })].join("\n")
+    const received: string[] = []
+    const summary = await checkEntryFile(chunksOf([bytes(file)]), config, () => undefined, async (entry, number) => {
+      received.push(`start ${number}`)
+      await Promise.resolve()
+      received.push(`end ${number} ${String(entry.sampleId)} ${String(entry.age)}`)
+    })
+    expect(received).toEqual(["start 1", "end 1 S1 1", "start 4", "end 4 S2 undefined"])
+    expect(summary).toEqual({ lines: 5, errors: 3, samples: 2, patients: 3 })
   })
 
   it("handles a sampleId with the name of a property of every object", async () => {

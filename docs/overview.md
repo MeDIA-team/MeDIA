@@ -27,7 +27,7 @@ MeDIA stores only metadata. A data entry tells that a piece of data of one data 
 | Data parser | A program of each site, in another repository. The data parser reads the source data of the site, and writes a config file and an entry file ([data-files.md](data-files.md)). |
 | `app` container | The only container of MeDIA. The container runs the web server, and you run the commands in the container ([commands.md](commands.md)). |
 | Load command | Validates the config file and the entry file, and writes the database file. |
-| Database file | One DuckDB file in the `app` container. The database file has the config file, the data entries, and the samples and the patients that the load command creates. |
+| Database file | One DuckDB file, `data/media.duckdb`. The database file has the config file, and the samples, the patients, and the meta fields that the load command creates from the data entries. |
 | Web server | A React Router application. The web server reads the database file, shows the views, and creates the TSV ([search.md](search.md)). |
 
 These rules involve more than one component:

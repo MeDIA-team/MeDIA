@@ -115,6 +115,39 @@ describe("validateFiles", () => {
     expect((await validate()).lines[0]).toBe(`${configPath}: The command cannot read the file (ENOTDIR).`)
   })
 
+  it("calls start one time with the config, and gives each data entry to the function that start returns", async () => {
+    const calls: unknown[] = []
+    const result = await validateFiles(configPath, entryPath, () => undefined, (config) => {
+      calls.push(config)
+      return (entry, line) => {
+        calls.push([line, entry.dataType])
+      }
+    })
+    expect(result).not.toBeNull()
+    expect(calls).toEqual([exampleConfig(), [1, "bloodTest"], [2, "16sSequencing"], [3, "bloodTest"]])
+  })
+
+  it("does not call start if the config file has an error", async () => {
+    writeFileSync(configPath, "{}")
+    let started = false
+    await validateFiles(configPath, entryPath, () => undefined, () => {
+      started = true
+      return () => undefined
+    })
+    expect(started).toBe(false)
+  })
+
+  it("rejects with the error of the function that receives the entries, and does not report the error as an error of the file", async () => {
+    const lines: string[] = []
+    const failure = new Error("the disk is full")
+    await expect(validateFiles(configPath, entryPath, (line) => {
+      lines.push(line)
+    }, () => () => {
+      throw failure
+    })).rejects.toBe(failure)
+    expect(lines).toEqual([])
+  })
+
   it("waits for the function that writes a line before the next line", async () => {
     writeFileSync(entryPath, "a\nb\nc\n")
     const order: string[] = []

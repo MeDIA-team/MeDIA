@@ -47,7 +47,7 @@ The config file is a JSON file. The config file defines the fields and the data 
 The JSON Schema of the config file is `app/config.schema.json`. The config file also follows these rules:
 
 - `filter.fields` has the three fields `patientId`, `sampleId`, and `dataType`, and the type of the three fields is `string`. The app creates the samples and the patients from `sampleId` and `patientId`, and the app applies the condition on data types to `dataType`.
-- An `id` is unique in `filter.fields`, and an `id` is unique in the tree of the data types. The TSV export uses the `id` values as the names of the columns.
+- An `id` is unique in `filter.fields`, and an `id` is unique in the tree of the data types. In addition, the `id` of a data type differs from the `id` of every field. The TSV export uses the `id` values as the names of the columns, so two equal `id` values would give two columns the same name.
 - The config file does not define the meta fields. The app reads the meta fields from the entry file.
 
 ## Entry file

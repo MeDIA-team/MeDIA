@@ -133,6 +133,23 @@ describe("checkConfig", () => {
     expect(checkConfig(config)).toEqual(["The id \"microbiome\" is in selector.dataType 2 times."])
   })
 
+  it("reports an id that a field and a data type have", () => {
+    const config = changed((loose) => {
+      loose.selector.dataType.push({ id: "sex", label: "Sex" }, { id: "group", label: "Group", child: [{ id: "patientId", label: "Patient" }] })
+    })
+    expect(checkConfig(config)).toEqual([
+      "The id \"sex\" is in filter.fields and in selector.dataType.",
+      "The id \"patientId\" is in filter.fields and in selector.dataType.",
+    ])
+  })
+
+  it("returns no error if a group of data types and a field have the same id", () => {
+    const config = changed((loose) => {
+      loose.selector.dataType.push({ id: "age", label: "Age", child: [{ id: "ageData", label: "Age data" }] })
+    })
+    expect(checkConfig(config)).toEqual([])
+  })
+
   it("reports every error, not only the first error", () => {
     const config = changed((loose) => {
       delete loose.filter.fields[3]?.label
@@ -148,7 +165,7 @@ describe("checkConfig", () => {
   it("has fields and data types with the id of a property of every object", () => {
     const config = changed((loose) => {
       loose.filter.fields.push({ id: "constructor", label: "Constructor", type: "string" }, { id: "__proto__", label: "Proto", type: "date" })
-      loose.selector.dataType.push({ id: "toString", label: "To string" }, { id: "__proto__", label: "Proto" })
+      loose.selector.dataType.push({ id: "toString", label: "To string" }, { id: "valueOf", label: "Value of" })
     })
     expect(checkConfig(config)).toEqual([])
   })

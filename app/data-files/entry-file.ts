@@ -1,5 +1,5 @@
 import type { Config } from "./config"
-import { checkEntry, entryRules } from "./entry"
+import { checkEntry, entryRules, type Entry } from "./entry"
 
 export interface EntryFileError {
   /** The number of the line in the entry file. The first line is 1. */
@@ -54,7 +54,8 @@ function joined(parts: readonly Uint8Array[], last: Uint8Array): Uint8Array {
 
 /**
  * Checks every line of an entry file against the config file and the rules of the entry
- * file, and reports each error when the function finds the error.
+ * file, and reports each error when the function finds the error. The function gives
+ * each line without an error to `accept`.
  *
  * The function keeps one item for each sample and one item for each patient, and does
  * not keep the lines. Therefore, the memory that the function uses does not depend on
@@ -64,6 +65,7 @@ export async function checkEntryFile(
   chunks: AsyncIterable<Uint8Array>,
   config: Config,
   report: (error: EntryFileError) => void | Promise<void>,
+  accept?: (entry: Entry, line: number) => void | Promise<void>,
 ): Promise<EntryFileSummary> {
   const rules = entryRules(config)
   // Without `fatal`, the decoder replaces a wrong byte with U+FFFD, and the app shows the
@@ -72,43 +74,47 @@ export async function checkEntryFile(
   const firstLineOfSample = new Map<string, { patientId: string, line: number }>()
   const patients = new Set<string>()
 
-  function reasons(bytes: Uint8Array, line: number): string[] {
+  /** The errors of one line, and the entry if the line is a JSON object. */
+  function checked(bytes: Uint8Array, line: number): { reasons: string[], entry?: Entry } {
     let text: string
     try {
       text = decoder.decode(bytes)
     } catch {
-      return ["The line is not valid UTF-8."]
+      return { reasons: ["The line is not valid UTF-8."] }
     }
-    if (line === 1 && text.startsWith("\uFEFF")) return ["The file starts with a byte order mark (BOM). Remove the byte order mark."]
-    if (text.trim() === "") return ["The line is empty."]
+    if (line === 1 && text.startsWith("\uFEFF")) return { reasons: ["The file starts with a byte order mark (BOM). Remove the byte order mark."] }
+    if (text.trim() === "") return { reasons: ["The line is empty."] }
     let value: unknown
     try {
       value = JSON.parse(text)
     } catch {
-      return ["The line is not valid JSON."]
+      return { reasons: ["The line is not valid JSON."] }
     }
-    const found = checkEntry(value, rules)
-    if (typeof value !== "object" || value === null) return found
-    const { patientId, sampleId } = value as Record<string, unknown>
-    if (typeof patientId !== "string" || patientId === "" || typeof sampleId !== "string" || sampleId === "") return found
+    const reasons = checkEntry(value, rules)
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return { reasons }
+    const entry = value as Entry
+    const { patientId, sampleId } = entry
+    if (typeof patientId !== "string" || patientId === "" || typeof sampleId !== "string" || sampleId === "") return { reasons, entry }
     patients.add(patientId)
     const first = firstLineOfSample.get(sampleId)
     if (first === undefined) {
       firstLineOfSample.set(sampleId, { patientId, line })
     } else if (first.patientId !== patientId) {
-      found.push(`The sample "${sampleId}" has the patientId "${patientId}", but line ${first.line} has the patientId "${first.patientId}" for the same sample.`)
+      reasons.push(`The sample "${sampleId}" has the patientId "${patientId}", but line ${first.line} has the patientId "${first.patientId}" for the same sample.`)
     }
-    return found
+    return { reasons, entry }
   }
 
   let line = 0
   let errors = 0
   for await (const bytes of lines(chunks)) {
     line += 1
-    for (const reason of reasons(bytes, line)) {
+    const { reasons, entry } = checked(bytes, line)
+    for (const reason of reasons) {
       errors += 1
       await report({ line, reason })
     }
+    if (reasons.length === 0 && entry !== undefined) await accept?.(entry, line)
   }
   return { lines: line, errors, samples: firstLineOfSample.size, patients: patients.size }
 }

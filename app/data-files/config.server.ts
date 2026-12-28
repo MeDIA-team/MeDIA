@@ -30,8 +30,15 @@ export function checkConfig(value: unknown): string[] {
   for (const [id, count] of repeated(fields.map((field) => field.id))) {
     errors.push(`The id "${id}" is in filter.fields ${count} times.`)
   }
-  for (const [id, count] of repeated(dataTypeNodes(config.selector.dataType).map((node) => node.id))) {
+  const nodes = dataTypeNodes(config.selector.dataType)
+  for (const [id, count] of repeated(nodes.map((node) => node.id))) {
     errors.push(`The id "${id}" is in selector.dataType ${count} times.`)
+  }
+  // A group of data types is not a column of the TSV export, so the rule is only for the data types.
+  const fieldIds = new Set(fields.map((field) => field.id))
+  const dataTypeIds = new Set(nodes.filter((node) => node.child === undefined).map((node) => node.id))
+  for (const id of dataTypeIds) {
+    if (fieldIds.has(id)) errors.push(`The id "${id}" is in filter.fields and in selector.dataType.`)
   }
   return errors
 }

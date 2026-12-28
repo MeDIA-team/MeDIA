@@ -1,0 +1,74 @@
+import { execFile } from "node:child_process"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+
+import { exampleConfig } from "../app/data-files/_config"
+import { readDatabase } from "../app/database/_database"
+import { expectedContent } from "../app/database/_expected"
+
+const ROOT = join(import.meta.dirname, "..")
+const ENTRIES = [
+  { patientId: "P1", sampleId: "S1", dataType: "bloodTest", age: 34, IgE: "1200" },
+  { patientId: "P2", sampleId: "S2", dataType: "16sSequencing" },
+]
+
+let dir: string
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "media-data-load-"))
+  writeFileSync(join(dir, "config.json"), JSON.stringify(exampleConfig()))
+  writeFileSync(join(dir, "data.jsonl"), ENTRIES.map((entry) => JSON.stringify(entry) + "\n").join(""))
+})
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+})
+
+/**
+ * Runs the script in a directory of the test. The script writes the database file below
+ * the directory in which the script runs, and `npm run` runs a script in the directory
+ * of `package.json`. Therefore, `npm run data:load` would replace the data of the developer.
+ */
+function run(args: string[]): Promise<{ status: number, stdout: string, stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "scripts/data-load.ts"), ...args], { cwd: dir }, (error, stdout, stderr) => {
+      resolve({ status: error === null ? 0 : Number(error.code), stdout, stderr })
+    })
+  })
+}
+
+describe("the data:load script", () => {
+  it("is the script that npm run data:load runs", () => {
+    const scripts = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts
+    expect(scripts["data:load"]).toBe("tsx scripts/data-load.ts")
+  })
+
+  it("ends with the status 0 and writes data/media.duckdb below the directory in which the script runs", async () => {
+    expect(await run(["config.json", "data.jsonl"])).toEqual({
+      status: 0,
+      stdout: "The two files have no error: 2 data entries, 2 samples, 2 patients.\nLoaded the two files into data/media.duckdb.\n",
+      stderr: "",
+    })
+    expect(await readDatabase(join(dir, "data/media.duckdb"))).toEqual(expectedContent(exampleConfig(), ENTRIES, 1))
+  })
+
+  it("ends with the status 1 and writes no database file if the entry file has an error", async () => {
+    writeFileSync(join(dir, "data.jsonl"), "{}\n")
+    const result = await run(["config.json", "data.jsonl"])
+    expect(result.status).toBe(1)
+    expect(result.stdout.split("\n").slice(-3)).toEqual(["3 errors in data.jsonl.", "The command did not change data/media.duckdb.", ""])
+    expect(existsSync(join(dir, "data/media.duckdb"))).toBe(false)
+  })
+
+  it.each([
+    ["no argument", []],
+    ["one argument", ["config.json"]],
+    ["three arguments", ["config.json", "data.jsonl", "more"]],
+  ])("ends with the status 1 and writes the usage for %s", async (_name, args) => {
+    expect(await run(args)).toEqual({ status: 1, stdout: "", stderr: "Usage: npm run data:load -- <config file> <entry file>\n" })
+    expect(existsSync(join(dir, "data"))).toBe(false)
+  })
+})
