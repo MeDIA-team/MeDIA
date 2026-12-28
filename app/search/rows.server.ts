@@ -43,8 +43,24 @@ export interface Page {
   offset: number
 }
 
+/** The rows of a view that one query reads, and the order of the rows. */
+export interface ShownRequest {
+  view: View
+  conditions: Conditions
+  /**
+   * `null` for the rows that match the conditions. With ids, the rows are the rows with
+   * these ids, also the rows that do not match the conditions: patient ids for the
+   * Patients view, and sample ids for the Samples view.
+   */
+  selected: readonly string[] | null
+  /** `null` for the default order of the view. */
+  sort: Sort | null
+  /** `null` for all rows. */
+  page: { limit: number, offset: number } | null
+}
+
 /** The column of the table `meta` that identifies a row of the view. */
-const ROW_ID = { patients: "patient_id", samples: "sample_id" } as const satisfies Record<View, string>
+export const ROW_ID = { patients: "patient_id", samples: "sample_id" } as const satisfies Record<View, string>
 
 /** The default order of a view, on a row `row`. Every other order uses the default order for the rows with the same value. */
 function defaultOrder(view: View, row: string): string {
@@ -72,11 +88,12 @@ function sortValue(config: Config, view: View, sort: Sort, row: string, paramete
       return `(SELECT ${pick}(x.value) FROM meta x WHERE x.${ROW_ID[view]} = ${row}.${ROW_ID[view]} AND x.data_type = ${parameters.text(by.dataType)} AND x.key = ${parameters.text(by.key)})`
     case "matchingSamples":
       if (view !== "patients") throw new Error("Only the Patients view has the number of matching samples.")
-      return "h.matching"
+      return `${row}.matching`
   }
 }
 
-function availability(config: Config, dataType: string, row: string, parameters: Parameters): string {
+/** Whether the row `row` of the table of a view has a data entry of the data type. */
+export function availability(config: Config, dataType: string, row: string, parameters: Parameters): string {
   // No row has a data type that the config file does not have.
   return dataTypeIds(config).includes(dataType) ? `list_contains(${row}.data_types, ${parameters.text(dataType)})` : "FALSE"
 }
@@ -89,7 +106,7 @@ function cell(config: Config, view: View, column: Exclude<Column, { kind: "meta"
 }
 
 /**
- * The join that gives the cells of a column of a meta field to the rows `r` of the page.
+ * The join that gives the cells of a column of a meta field to the rows `r` of a page.
  *
  * The join reads the meta fields of only the rows of the page. A subquery for each row
  * would have the same result, but DuckDB would collect the values of all rows of the
@@ -100,7 +117,7 @@ function metaCells(view: View, column: Extract<Column, { kind: "meta" }>, name: 
   return `
     LEFT JOIN (
       SELECT x.${id} AS id, list(DISTINCT x.value ORDER BY x.value) AS cell FROM meta x
-      WHERE x.data_type = ${parameters.text(column.dataType)} AND x.key = ${parameters.text(column.key)} AND x.${id} IN (SELECT ${id} FROM paged)
+      WHERE x.data_type = ${parameters.text(column.dataType)} AND x.key = ${parameters.text(column.key)} AND x.${id} IN (SELECT ${id} FROM shown)
       GROUP BY x.${id}
     ) ${name} ON ${name}.id = r.${id}`
 }
@@ -112,7 +129,59 @@ function decodeCell(config: Config, column: Column, value: unknown): Cell {
 }
 
 /**
- * Reads one page of the rows of a view.
+ * The text of a query that returns the rows of the table of a view that a request lists.
+ * A row of the Patients view also has `matching`, the number of samples of the patient
+ * that match the conditions.
+ */
+function listedRows(config: Config, request: ShownRequest, parameters: Parameters): string {
+  const { view, conditions, selected } = request
+  if (view === "samples") {
+    return selected === null
+      ? matchedSamples(config, view, conditions, parameters)
+      : `SELECT s.* FROM sample s WHERE s.sample_id IN ${parameters.ids(selected)}`
+  }
+  const matching = `(SELECT patient_id, count(*) AS matching FROM (${matchedSamples(config, view, conditions, parameters)}) GROUP BY patient_id) h ON h.patient_id = p.patient_id`
+  return selected === null
+    ? `SELECT p.*, h.matching FROM patient p JOIN ${matching}`
+    // A selected patient without a matching sample has the number 0.
+    : `SELECT p.*, coalesce(h.matching, 0) AS matching FROM patient p LEFT JOIN ${matching} WHERE p.patient_id IN ${parameters.ids(selected)}`
+}
+
+export interface Shown {
+  /**
+   * The start of a query, which defines `shown`: the rows of the table of the view that
+   * the request shows. A row of the Patients view also has `matching`.
+   */
+  with: string
+  /**
+   * The order of the request, for a query that reads the rows `r` of `shown`. A query
+   * that joins `shown` sorts its result, because a join does not promise to keep the
+   * order of its rows.
+   */
+  order: string
+}
+
+/**
+ * The rows that a request shows: the rows of one page, or all rows.
+ *
+ * The function throws for a request that the config file does not allow.
+ */
+export function shownRows(config: Config, request: ShownRequest, parameters: Parameters): Shown {
+  const { view, sort, page } = request
+  const order = (row: string): string => {
+    const first = sort === null ? "" : `sort_value ${sort.descending ? "DESC" : "ASC"} NULLS LAST, `
+    return first + defaultOrder(view, row)
+  }
+  const sorted = sort === null ? "" : `, ${sortValue(config, view, sort, "l", parameters)} AS sort_value`
+  const paged = page === null ? "" : ` ORDER BY ${order("l")} LIMIT ${parameters.count(page.limit)} OFFSET ${parameters.count(page.offset)}`
+  return {
+    with: `WITH listed AS (${listedRows(config, request, parameters)}), shown AS (SELECT l.*${sorted} FROM listed l${paged})`,
+    order: order("r"),
+  }
+}
+
+/**
+ * Reads one page of the rows of a view that match the conditions.
  *
  * The query first finds the rows of the page, and then reads the cells of only these
  * rows. Therefore, the time for the columns does not grow with the number of matching rows.
@@ -120,19 +189,7 @@ function decodeCell(config: Config, column: Column, value: unknown): Cell {
 async function pageRows(database: Database, view: View, conditions: Conditions, page: Page): Promise<Row[]> {
   const { config } = database
   const parameters = createParameters()
-  // The page has the rows in the order, and the last step sorts the rows of the page
-  // again, because a join does not promise to keep the order of its rows.
-  const order = (row: string): string => {
-    const first = page.sort === null ? "" : `sort_value ${page.sort.descending ? "DESC" : "ASC"} NULLS LAST, `
-    return first + defaultOrder(view, row)
-  }
-  const sorted = (row: string): string => (page.sort === null ? "" : `, ${sortValue(config, view, page.sort, row, parameters)} AS sort_value`)
-  const source = view === "patients"
-    ? `SELECT p.*, h.matching${sorted("p")}
-       FROM patient p
-       JOIN (SELECT patient_id, count(*) AS matching FROM matched GROUP BY patient_id) h ON h.patient_id = p.patient_id
-       ORDER BY ${order("p")}`
-    : `SELECT m.*${sorted("m")} FROM matched m ORDER BY ${order("m")}`
+  const shown = shownRows(config, { view, conditions, selected: null, sort: page.sort, page }, parameters)
   const joins: string[] = []
   const cells = page.columns.map((column, index) => {
     if (column.kind !== "meta") return `, ${cell(config, view, column, "r", parameters)} AS c${index}`
@@ -140,11 +197,10 @@ async function pageRows(database: Database, view: View, conditions: Conditions, 
     return `, coalesce(m${index}.cell, CAST([] AS VARCHAR[])) AS c${index}`
   }).join("")
   return parameters.run(database, `
-    WITH matched AS (${matchedSamples(config, view, conditions, parameters)}),
-    paged AS (${source} LIMIT ${parameters.count(page.limit)} OFFSET ${parameters.count(page.offset)})
+    ${shown.with}
     SELECT r.patient_id${view === "patients" ? ", r.matching, r.samples" : ", r.sample_id"}${cells}
-    FROM paged r${joins.join("")}
-    ORDER BY ${order("r")}`)
+    FROM shown r${joins.join("")}
+    ORDER BY ${shown.order}`)
 }
 
 function cellsOf(config: Config, page: Page, row: Row): Cell[] {

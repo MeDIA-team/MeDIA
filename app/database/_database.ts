@@ -1,3 +1,5 @@
+import { readdirSync, readlinkSync } from "node:fs"
+
 import { DuckDBInstance } from "@duckdb/node-api"
 
 export interface DatabaseContent {
@@ -30,4 +32,22 @@ export async function readDatabase(path: string): Promise<DatabaseContent> {
     connection.closeSync()
     instance.closeSync()
   }
+}
+
+/**
+ * The files in the directory that this process has open. The operating system adds
+ * ` (deleted)` to the path of a file that was replaced.
+ */
+export function openFiles(dir: string): string[] {
+  return readdirSync("/proc/self/fd")
+    .map((descriptor) => {
+      try {
+        return readlinkSync(`/proc/self/fd/${descriptor}`)
+      } catch {
+        // The descriptor of the directory listing itself is closed already.
+        return ""
+      }
+    })
+    .filter((target) => target.startsWith(dir))
+    .sort()
 }

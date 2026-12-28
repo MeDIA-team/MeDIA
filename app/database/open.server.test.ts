@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { mkdtempSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { exampleConfig } from "../data-files/_config"
 
+import { openFiles as openFilesIn } from "./_database"
 import { loadFiles } from "./load.server"
 import { databaseFile, type Database, type DatabaseFile, type Opened } from "./open.server"
 import { DATABASE_FORMAT } from "./schema"
@@ -46,22 +47,14 @@ async function sampleIds(database: Database): Promise<unknown[]> {
   return (await database.query("SELECT sample_id FROM sample ORDER BY sample_id")).map((row) => row.sample_id)
 }
 
-/**
- * The files of the test directory that this process has open. The operating system adds
- * ` (deleted)` to the path of a file that was replaced.
- */
+/** The files of the test directory that this process has open. */
 function openFiles(): string[] {
-  return readdirSync("/proc/self/fd")
-    .map((descriptor) => {
-      try {
-        return readlinkSync(`/proc/self/fd/${descriptor}`)
-      } catch {
-        // The descriptor of the directory listing itself is closed already.
-        return ""
-      }
-    })
-    .filter((target) => target.startsWith(dir))
-    .sort()
+  return openFilesIn(dir)
+}
+
+/** The sample ids `S0000`, `S0001`, and so on. A result with 5000 rows has more than one part. */
+function manySampleIds(count: number): string[] {
+  return Array.from({ length: count }, (_, index) => `S${String(index).padStart(4, "0")}`)
 }
 
 describe("databaseFile", () => {
@@ -258,5 +251,187 @@ describe("databaseFile", () => {
     expect(await sampleIds(reader.database)).toEqual(["S1"])
     reader.release()
     expect(openFiles()).toEqual([])
+  })
+})
+
+describe("the stream of a database", () => {
+  it("returns the rows of a query in more than one part, in the order of the query", async () => {
+    const ids = manySampleIds(5000)
+    await load(ids)
+    const { database, release } = ready(await file.open())
+    try {
+      const parts: string[][] = []
+      for await (const rows of database.stream("SELECT sample_id FROM sample ORDER BY sample_id DESC")) {
+        parts.push(rows.map((row) => row.sample_id as string))
+      }
+      expect(parts.length).toBeGreaterThan(1)
+      expect(parts.every((part) => part.length > 0)).toBe(true)
+      expect(parts.flat()).toEqual(ids.toReversed())
+    } finally {
+      release()
+    }
+  })
+
+  it("returns no part for a query without a row", async () => {
+    await load(["S1"])
+    const { database, release } = ready(await file.open())
+    try {
+      const parts: unknown[] = []
+      for await (const rows of database.stream("SELECT sample_id FROM sample WHERE sample_id = $id", { id: "S2" })) parts.push(rows)
+      expect(parts).toEqual([])
+    } finally {
+      release()
+    }
+  })
+
+  it("passes the values of a query as parameters", async () => {
+    await load(["S1", "S'2"])
+    const { database, release } = ready(await file.open())
+    try {
+      const parts: unknown[] = []
+      for await (const rows of database.stream("SELECT sample_id FROM sample WHERE sample_id = $id", { id: "S'2" })) parts.push(rows)
+      expect(parts).toEqual([[{ sample_id: "S'2" }]])
+    } finally {
+      release()
+    }
+  })
+
+  it("runs other queries and other streams while a result is not read to the end", async () => {
+    const ids = manySampleIds(5000)
+    await load(ids)
+    const { database, release } = ready(await file.open())
+    const first = database.stream("SELECT sample_id FROM sample ORDER BY sample_id")
+    const second = database.stream("SELECT sample_id FROM sample ORDER BY sample_id DESC")
+    try {
+      const firstPart = await first.next()
+      const secondPart = await second.next()
+      expect(firstPart.value?.[0]).toEqual({ sample_id: "S0000" })
+      expect(secondPart.value?.[0]).toEqual({ sample_id: "S4999" })
+      expect(await database.query("SELECT count(*) AS samples FROM sample")).toEqual([{ samples: "5000" }])
+      // Each stream continues at its own place.
+      const rest: string[] = []
+      for await (const rows of first) rest.push(...rows.map((row) => row.sample_id as string))
+      expect([...(firstPart.value ?? []).map((row) => row.sample_id), ...rest]).toEqual(ids)
+    } finally {
+      await first.return()
+      await second.return()
+      release()
+    }
+  })
+
+  it("returns the rows from before to the end if a load replaces the file while the caller reads the result", async () => {
+    const ids = manySampleIds(5000)
+    await load(ids)
+    const before = ready(await file.open())
+    const read: string[] = []
+    try {
+      const stream = before.database.stream("SELECT sample_id FROM sample ORDER BY sample_id")
+      const firstPart = await stream.next()
+      read.push(...(firstPart.value ?? []).map((row) => row.sample_id as string))
+      await load(["S1"])
+      ready(await file.open()).release()
+      for await (const rows of stream) read.push(...rows.map((row) => row.sample_id as string))
+    } finally {
+      before.release()
+    }
+    expect(read).toEqual(ids)
+    expect(openFiles()).toEqual([databasePath])
+  })
+
+  it("closes the result if the caller stops before the last part, so the file from before closes", async () => {
+    await load(manySampleIds(5000))
+    const { database, release } = ready(await file.open())
+    // After this call, the file closes when the request calls release.
+    file.close()
+    const stream = database.stream("SELECT sample_id FROM sample ORDER BY sample_id")
+    expect((await stream.next()).done).toBe(false)
+    await stream.return()
+    release()
+    expect(openFiles()).toEqual([])
+  })
+
+  it("closes the result after the last part", async () => {
+    await load(manySampleIds(5000))
+    const { database, release } = ready(await file.open())
+    file.close()
+    let rows = 0
+    for await (const part of database.stream("SELECT sample_id FROM sample")) rows += part.length
+    expect(rows).toBe(5000)
+    release()
+    expect(openFiles()).toEqual([])
+  })
+
+  it("rejects at the first part for a query that DuckDB does not accept, and closes the connection", async () => {
+    await load(["S1"])
+    const { database, release } = ready(await file.open())
+    file.close()
+    await expect(database.stream("SELECT nothing FROM sample").next()).rejects.toThrow("nothing")
+    expect(await sampleIds(database)).toEqual(["S1"])
+    release()
+    expect(openFiles()).toEqual([])
+  })
+})
+
+describe("the lists of ids of a query", () => {
+  const PICKED = "SELECT sample_id FROM sample WHERE sample_id IN (SELECT id FROM temp.picked) ORDER BY sample_id"
+
+  it("gives each list to the query as a temporary table with the column id", async () => {
+    await load(["S1", "S2", "S'3", "S4"])
+    const { database, release } = ready(await file.open())
+    try {
+      // The list has an id two times, and an id that no sample has.
+      expect(await database.query(PICKED, undefined, undefined, { picked: ["S2", "S'3", "S2", "S9"] })).toEqual([{ sample_id: "S'3" }, { sample_id: "S2" }])
+      expect(await database.query(PICKED, undefined, undefined, { picked: [] })).toEqual([])
+      expect(await database.query(
+        "SELECT sample_id FROM sample WHERE sample_id IN (SELECT id FROM temp.first) AND sample_id NOT IN (SELECT id FROM temp.second2) AND sample_id <> $id ORDER BY sample_id",
+        { id: "S4" },
+        undefined,
+        { first: ["S1", "S2", "S4"], second2: ["S2"] },
+      )).toEqual([{ sample_id: "S1" }])
+    } finally {
+      release()
+    }
+  })
+
+  it("gives a list with more ids than one part of a result to a stream", async () => {
+    const ids = manySampleIds(5000)
+    await load(ids)
+    const { database, release } = ready(await file.open())
+    try {
+      const picked = ids.filter((_, index) => index % 2 === 0)
+      const read: unknown[] = []
+      for await (const rows of database.stream(PICKED, undefined, undefined, { picked })) read.push(...rows.map((row) => row.sample_id))
+      expect(read).toEqual(picked)
+    } finally {
+      release()
+    }
+  })
+
+  it("does not show the list of one query to another query", async () => {
+    await load(["S1", "S2"])
+    const { database, release } = ready(await file.open())
+    try {
+      const stream = database.stream(PICKED, undefined, undefined, { picked: ["S1"] })
+      expect((await stream.next()).value).toEqual([{ sample_id: "S1" }])
+      // The other queries run while the connection of the stream has the table, and after the connection is closed.
+      await expect(database.query(PICKED)).rejects.toThrow("picked")
+      expect(await database.query(PICKED, undefined, undefined, { picked: ["S2"] })).toEqual([{ sample_id: "S2" }])
+      await stream.return()
+      await expect(database.query(PICKED)).rejects.toThrow("picked")
+    } finally {
+      release()
+    }
+  })
+
+  it.each(["", "Picked", "1st", "a b", "x; DROP TABLE sample", "temp.x", "x\"y"])("rejects the name %j of a list, because the name is a part of the text of a query", async (name) => {
+    await load(["S1"])
+    const { database, release } = ready(await file.open())
+    try {
+      await expect(database.query("SELECT 1", undefined, undefined, { [name]: ["S1"] })).rejects.toThrow("is not a name of a list of ids")
+      await expect(database.stream("SELECT 1", undefined, undefined, { [name]: ["S1"] }).next()).rejects.toThrow("is not a name of a list of ids")
+      expect(await sampleIds(database)).toEqual(["S1"])
+    } finally {
+      release()
+    }
   })
 })

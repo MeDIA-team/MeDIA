@@ -82,7 +82,7 @@ export function fieldTests(config: Config, view: View, conditions: Conditions, p
   ].filter((test) => test !== null)
   // Only the Samples view has the condition on the selected patients.
   if (view === "samples" && conditions.selectedPatients !== null) {
-    tests.push(`s.patient_id IN (SELECT unnest(${parameters.texts(conditions.selectedPatients)}))`)
+    tests.push(`s.patient_id IN ${parameters.ids(conditions.selectedPatients)}`)
   }
   return tests.length === 0 ? "TRUE" : tests.join(" AND ")
 }

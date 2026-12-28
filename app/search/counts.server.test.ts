@@ -100,11 +100,12 @@ describe("the conditions", () => {
   })
 
   it("do not match a text with half of a surrogate pair to the replacement character that the database would store", async () => {
-    const entries = [...ENTRIES, { patientId: "P5", sampleId: "S8", dataType: "bloodTest", sex: "\uFFFD" }]
+    const entries = [...ENTRIES, { patientId: "P5", sampleId: "S8", dataType: "bloodTest", sex: "\uFFFD" }, { patientId: "\uFFFD", sampleId: "S9", dataType: "bloodTest" }]
     await withDatabase(exampleConfig(), entries, async (database) => {
       const ids = (sex: string) => matchingIds(database, "samples", conditions({ values: [{ field: "sex", values: [sex], noValue: false }] }))
       expect(await ids("\uFFFD")).toEqual(["S8"])
       expect(await ids("\uD800")).toEqual([])
+      expect(await matchingIds(database, "samples", conditions({ selectedPatients: ["\uFFFD"] }))).toEqual(["S9"])
       expect(await matchingIds(database, "samples", conditions({ selectedPatients: ["\uD800", "P3"] }))).toEqual(["S5"])
     })
   })

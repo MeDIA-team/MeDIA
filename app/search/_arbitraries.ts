@@ -12,10 +12,11 @@ const ABSENT = Symbol("absent")
 /**
  * A short text of a few characters, so that two texts often have a common part, or
  * differ only in the case of a letter. The characters include a letter with an accent, a
- * full-width letter, and a character outside the Basic Multilingual Plane.
+ * full-width letter, a character outside the Basic Multilingual Plane, and the three
+ * characters that a cell of the TSV export cannot have.
  */
 function word(): fc.Arbitrary<string> {
-  return fc.string({ unit: fc.constantFrom("a", "A", "b", "B", "\u00E9", "\u00C9", "\u3042", "\uFF21", "\u{20BB7}", "1", "\t"), maxLength: 4 })
+  return fc.string({ unit: fc.constantFrom("a", "A", "b", "B", "\u00E9", "\u00C9", "\u3042", "\uFF21", "\u{20BB7}", "1", "\t", "\n", "\r"), maxLength: 4 })
 }
 
 function valueOf(field: Field): fc.Arbitrary<string | number> {
@@ -37,6 +38,8 @@ export interface Search {
   patientSort: Sort | null
   limit: number
   offset: number
+  /** The ids of the selected rows of each view, for the export of only the selected rows. */
+  selectedRows: { patients: string[], samples: string[] }
 }
 
 export interface World {
@@ -154,6 +157,10 @@ function search(config: Config, pool: Pools): fc.Arbitrary<Search> {
   )
   const sort = (by: fc.Arbitrary<SortKey>): fc.Arbitrary<Sort | null> => fc.option(fc.record({ by, descending: fc.boolean() }), { nil: null })
 
+  // Some of the ids, sometimes each id two times, and sometimes an id that no row has.
+  const selectedIds = (ids: readonly string[]): fc.Arbitrary<string[]> => fc.tuple(fc.subarray([...ids, ""]), fc.boolean())
+    .map(([picked, twice]) => (twice ? [...picked, ...picked] : picked))
+
   // A field other than `patientId` and `sampleId` can have samples without a value, so the request is more often for such a field.
   const valueField = fc.oneof(...stringFields.map((field) => ({ weight: KEYS.includes(field.id) ? 1 : 4, arbitrary: fc.constant(field) })))
   return valueField.chain((valueField) => fc.record({
@@ -173,6 +180,7 @@ function search(config: Config, pool: Pools): fc.Arbitrary<Search> {
     patientSort: sort(fc.oneof({ weight: 4, arbitrary: column }, { weight: 1, arbitrary: fc.constant<SortKey>({ kind: "matchingSamples" }) })),
     limit: fc.nat(6),
     offset: fc.nat(6),
+    selectedRows: fc.record({ patients: selectedIds(pool.patientIds), samples: selectedIds(pool.sampleIds) }),
   }))
 }
 

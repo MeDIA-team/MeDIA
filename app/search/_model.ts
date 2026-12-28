@@ -181,8 +181,33 @@ function paged(config: Config, page: Page, rows: readonly ModelRow[]): ModelRow[
   return sorted(config, page.sort, rows).slice(page.offset, page.offset + page.limit)
 }
 
+/**
+ * The rows of the Samples view: the samples that match the conditions, or the samples
+ * with the selected ids, also the samples that do not match the conditions.
+ */
+function sampleModelRows(samples: readonly ModelSample[], conditions: Conditions, selected: readonly string[] | null): ModelRow[] {
+  const listed = selected === null ? matching(samples, "samples", conditions) : samples.filter((sample) => selected.includes(sample.sampleId))
+  return listed.map((sample) => ({ patientId: sample.patientId, sampleId: sample.sampleId, samples: [sample], matchingSamples: 1 }))
+}
+
+/**
+ * The rows of the Patients view: the patients with a sample that matches the conditions,
+ * or the patients with the selected ids, also the patients without a matching sample.
+ */
+function patientModelRows(samples: readonly ModelSample[], conditions: Conditions, selected: readonly string[] | null): ModelRow[] {
+  const matched = matching(samples, "patients", conditions)
+  const listed = selected === null ? patientIds(matched) : patientIds(samples).filter((patientId) => selected.includes(patientId))
+  return listed.map((patientId) => ({
+    patientId,
+    sampleId: "",
+    // The row describes the patient, so the row has the samples that do not match the conditions too.
+    samples: samples.filter((sample) => sample.patientId === patientId),
+    matchingSamples: matched.filter((sample) => sample.patientId === patientId).length,
+  }))
+}
+
 export function expectedSampleRows(config: Config, samples: readonly ModelSample[], conditions: Conditions, page: Page): SampleRow[] {
-  const rows = matching(samples, "samples", conditions).map((sample): ModelRow => ({ patientId: sample.patientId, sampleId: sample.sampleId, samples: [sample], matchingSamples: 1 }))
+  const rows = sampleModelRows(samples, conditions, null)
   return paged(config, page, rows).map((row) => ({
     patientId: row.patientId,
     sampleId: row.sampleId,
@@ -191,14 +216,7 @@ export function expectedSampleRows(config: Config, samples: readonly ModelSample
 }
 
 export function expectedPatientRows(config: Config, samples: readonly ModelSample[], conditions: Conditions, page: Page): PatientRow[] {
-  const matched = matching(samples, "patients", conditions)
-  const rows = patientIds(matched).map((patientId): ModelRow => ({
-    patientId,
-    sampleId: "",
-    // The row describes the patient, so the row has the samples that do not match the conditions too.
-    samples: samples.filter((sample) => sample.patientId === patientId),
-    matchingSamples: matched.filter((sample) => sample.patientId === patientId).length,
-  }))
+  const rows = patientModelRows(samples, conditions, null)
   return paged(config, page, rows).map((row) => ({
     patientId: row.patientId,
     matchingSamples: row.matchingSamples,
@@ -211,4 +229,26 @@ export function expectedMatchingIds(samples: readonly ModelSample[], view: View,
   const matched = matching(samples, view, conditions)
   if (view === "patients") return patientIds(matched)
   return [...matched].sort((a, b) => byCodePoints(a.patientId, b.patientId) || byCodePoints(a.sampleId, b.sampleId)).map((sample) => sample.sampleId)
+}
+
+/** The text of a cell of the TSV, or of a name in the first line: each tab character, line feed, and carriage return is one space. */
+function tsvText(text: string): string {
+  return Array.from(text, (character) => (["\t", "\n", "\r"].includes(character) ? " " : character)).join("")
+}
+
+/**
+ * The TSV export of a view: all rows that match the conditions, or the rows with the
+ * selected ids, in the sort order. The text starts with a byte order mark.
+ */
+export function expectedTsv(config: Config, samples: readonly ModelSample[], view: View, conditions: Conditions, selected: readonly string[] | null, columns: readonly Column[], sort: Sort | null): string {
+  const rows = view === "samples" ? sampleModelRows(samples, conditions, selected) : patientModelRows(samples, conditions, selected)
+  const names = columns.map((column) => {
+    if (column.kind === "field") return column.field
+    return column.kind === "availability" ? column.dataType : `${column.dataType}: ${column.key}`
+  })
+  const lines = [names, ...sorted(config, sort, rows).map((row) => columns.map((column) => {
+    const cell = cellOf(config, column, row.samples)
+    return typeof cell === "boolean" ? String(cell) : cell.map(String).join(", ")
+  }))]
+  return "\uFEFF" + lines.map((cells) => cells.map(tsvText).join("\t") + "\n").join("")
 }

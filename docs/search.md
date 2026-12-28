@@ -103,13 +103,15 @@ Therefore, if you open the URL of a view again, then you see the same conditions
 
 ## TSV export
 
-Each view exports the result as TSV. The web server creates the TSV.
+Each view exports the result as TSV. The web server creates the TSV. The web server reads the rows from the database file in parts, and sends each part before the web server reads the next part. Therefore, an export of all rows does not have to fit in the memory of the web server.
 
-- The TSV has all rows that match the conditions, in the current sort order. The TSV is not limited to the current page.
+- The TSV has all rows that match the conditions. The TSV is not limited to the current page.
 - In each view, you can also export only the selected rows. This TSV has every selected row, including a row that does not match the current conditions.
+- The rows are in the current sort order.
 - The TSV has the columns that you chose for the table.
+- The file is UTF-8 text, and each line ends with a line feed. The file starts with a byte order mark (BOM). With the BOM, a spreadsheet program reads the file as UTF-8. Without the BOM, some spreadsheet programs read the file in another encoding, and text that is not ASCII is wrong.
 - The first line has the IDs of the columns, not the labels: the `id` of a field, the `id` of a data type, or `<id of the data type>: <meta field>`.
 - A cell of a data availability column is `true` or `false`.
 - If a cell has no value, then the cell is empty.
 - If a cell has more than one value, then the cell has each different value one time, in ascending order, joined with `, `.
-- The web server replaces each tab character and each newline character in a value with one space, because a tab character would add a column and a newline character would add a row.
+- The web server replaces each tab character, each line feed, and each carriage return in a cell with one space, also in the first line. TSV has no way to quote a cell, so a tab character would add a column, and a line feed or a carriage return would add a row.

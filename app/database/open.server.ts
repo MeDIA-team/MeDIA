@@ -1,6 +1,6 @@
 import { statSync } from "node:fs"
 
-import { DuckDBInstance, type DuckDBType, type DuckDBValue, type Json } from "@duckdb/node-api"
+import { DuckDBInstance, type DuckDBConnection, type DuckDBType, type DuckDBValue, type Json } from "@duckdb/node-api"
 
 import type { Config } from "../data-files/config"
 
@@ -9,6 +9,17 @@ import { machineDuckdbOptions } from "./settings.server"
 
 /** One row of a result. An integer of 64 bits is a string, and a date is a string in the form `YYYY-MM-DD`. */
 export type Row = Record<string, Json>
+
+/**
+ * The lists of ids of one query, by the name of the list. The query reads the list
+ * `<name>` as the column `id` of the temporary table `temp.<name>`.
+ *
+ * A list with many ids is not a value of the query. As a value, a list needs several
+ * hundred bytes of memory for each id, and the memory limit of DuckDB does not count
+ * this memory. With the ids of every sample of a large data set, the operating system
+ * ends the web server in a container with a small memory limit.
+ */
+export type IdLists = Record<string, readonly string[]>
 
 /** The content of the database file at the time of one request. */
 export interface Database {
@@ -20,13 +31,25 @@ export interface Database {
    * Each call uses a connection of its own. Two queries on one connection run one after
    * the other, and two queries on two connections run at the same time.
    */
-  query: (sql: string, values?: Record<string, DuckDBValue>, types?: Record<string, DuckDBType>) => Promise<Row[]>
+  query: (sql: string, values?: Record<string, DuckDBValue>, types?: Record<string, DuckDBType>, ids?: IdLists) => Promise<Row[]>
+  /**
+   * Runs one query, and returns the rows in parts, in the order of the query.
+   *
+   * The call reads the next part only when the caller asks for the next part. Therefore,
+   * a result with many rows never has to fit in the memory of the web server.
+   *
+   * Each call uses a connection of its own, because a connection cannot start another
+   * query while a result of the connection is not read to the end. The connection closes
+   * when the caller reads the last part, and when the caller stops before the last part.
+   */
+  stream: (sql: string, values?: Record<string, DuckDBValue>, types?: Record<string, DuckDBType>, ids?: IdLists) => AsyncGenerator<Row[], void, void>
 }
 
 /**
  * What a request finds at the path of the database file.
  *
- * - `ready`: The request can read the data. The request calls `release` after its last query.
+ * - `ready`: The request can read the data. The request calls `release` after its last query,
+ *   and after the end of every result that the request reads in parts.
  * - `missing`: The file does not exist, because no load command finished.
  * - `otherFormat`: The tables of the file have another version than the version that this
  *   code reads. A load command of another version of the app wrote the file.
@@ -107,7 +130,11 @@ export function databaseFile(path: string): DatabaseFile {
     let released = false
     return {
       status: "ready",
-      database: { config, query: (sql, values, types) => query(instance, sql, values, types) },
+      database: {
+        config,
+        query: (sql, values, types, ids) => query(instance, sql, values, types, ids),
+        stream: (sql, values, types, ids) => stream(instance, sql, values, types, ids),
+      },
       release: () => {
         if (released) return
         released = true
@@ -155,10 +182,48 @@ function closeIfUnused(content: Content): void {
   content.instance = null
 }
 
-async function query(instance: DuckDBInstance, sql: string, values?: Record<string, DuckDBValue>, types?: Record<string, DuckDBType>): Promise<Row[]> {
+/**
+ * Creates the temporary table of each list of ids. A temporary table belongs to one
+ * connection, and DuckDB removes the table when the connection closes.
+ */
+async function createIdTables(connection: DuckDBConnection, lists: IdLists = {}): Promise<void> {
+  for (const [name, ids] of Object.entries(lists)) {
+    // The name is a part of the text of a query.
+    if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`${JSON.stringify(name)} is not a name of a list of ids.`)
+    await connection.run(`CREATE TEMP TABLE ${name} (id VARCHAR)`)
+    const appender = await connection.createAppender(name, null, "temp")
+    try {
+      for (const id of ids) {
+        appender.appendVarchar(id)
+        appender.endRow()
+      }
+    } finally {
+      appender.closeSync()
+    }
+  }
+}
+
+async function query(instance: DuckDBInstance, sql: string, values?: Record<string, DuckDBValue>, types?: Record<string, DuckDBType>, ids?: IdLists): Promise<Row[]> {
   const connection = await instance.connect()
   try {
+    await createIdTables(connection, ids)
     return (await connection.runAndReadAll(sql, values, types)).getRowObjectsJson()
+  } finally {
+    connection.closeSync()
+  }
+}
+
+async function* stream(instance: DuckDBInstance, sql: string, values?: Record<string, DuckDBValue>, types?: Record<string, DuckDBType>, ids?: IdLists): AsyncGenerator<Row[], void, void> {
+  const connection = await instance.connect()
+  try {
+    await createIdTables(connection, ids)
+    const result = await connection.stream(sql, values, types)
+    try {
+      yield* result.yieldRowObjectJson()
+    } finally {
+      // A result that is not read to the end keeps the database file open, also after the connection is closed.
+      result.closeSync()
+    }
   } finally {
     connection.closeSync()
   }

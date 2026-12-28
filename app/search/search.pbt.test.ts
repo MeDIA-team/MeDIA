@@ -3,16 +3,18 @@ import { describe, expect, it } from "vitest"
 
 import { world } from "./_arbitraries"
 import { withDatabase } from "./_database"
-import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedMatchingIds, expectedPatientRows, expectedSampleRows, modelSamples } from "./_model"
+import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedMatchingIds, expectedPatientRows, expectedSampleRows, expectedTsv, modelSamples } from "./_model"
+import { joined } from "./_text"
 import { counts, dataTypeCounts, fieldValues } from "./counts.server"
 import { matchingIds, patientRows, sampleRows } from "./rows.server"
+import { tsv } from "./tsv.server"
 
 describe("the search", () => {
   it("returns, for every data set and every request, the result that the rules of the search give for the data entries", async () => {
     await fc.assert(fc.property(world(), async ({ config, entries, searches }) => {
       const samples = modelSamples(config, entries)
       await withDatabase(config, entries, async (database) => {
-        for (const [index, { conditions, fieldId, valueSearch, columns, sampleSort, patientSort, limit, offset }] of searches.entries()) {
+        for (const [index, { conditions, fieldId, valueSearch, columns, sampleSort, patientSort, limit, offset, selectedRows }] of searches.entries()) {
           // The report of a failure has all requests of the data set, so the message tells which request and which function failed.
           const of = (result: string): string => `request ${index}: ${result}`
           for (const view of ["patients", "samples"] as const) {
@@ -20,6 +22,11 @@ describe("the search", () => {
             expect(await fieldValues(database, view, conditions, fieldId, valueSearch), of(`values of the field in the ${view} view`)).toEqual(expectedFieldValues(samples, view, conditions, fieldId, valueSearch))
             expect(await dataTypeCounts(database, view, conditions), of(`counts of the data types in the ${view} view`)).toEqual(expectedDataTypeCounts(config, samples, view, conditions))
             expect(await matchingIds(database, view, conditions), of(`ids of the ${view} view`)).toEqual(expectedMatchingIds(samples, view, conditions))
+            const sort = view === "patients" ? patientSort : sampleSort
+            for (const selected of [null, selectedRows[view]]) {
+              expect(await joined(tsv(database, { view, conditions, selected, columns, sort })), of(`TSV of the ${selected === null ? "matching" : "selected"} rows of the ${view} view`))
+                .toBe(expectedTsv(config, samples, view, conditions, selected, columns, sort))
+            }
           }
           const samplePage = { columns, sort: sampleSort, limit, offset }
           expect(await sampleRows(database, conditions, samplePage), of("rows of the samples view")).toEqual(expectedSampleRows(config, samples, conditions, samplePage))
