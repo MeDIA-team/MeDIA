@@ -12,7 +12,7 @@ The failure that a test finds decides the kind of the test. The tool does not de
 | Unit | The code does not do what the specification defines | vitest | `*.test.ts`, `*.test.tsx` |
 | End-to-end (e2e) | A view does not appear, or an operation does not finish | Playwright, against a running instance | `tests/e2e/*.spec.ts` |
 
-- Put a test file next to the file that the test checks. vitest collects the test files only in `app/` and `scripts/`.
+- Put a test file next to the file that the test checks. vitest collects the test files in `app/` and `scripts/`, and the files `tests/*.test.ts`. Playwright collects the files in `tests/e2e/`.
 - A unit test of a component renders the component to a string. The unit tests have no DOM environment, so the e2e tests check what a component does after the hydration.
 - If only tests use a helper or a fixture, then start the name of the file with `_`.
 - Write a test name in the form `describe("<target>")` and `it("<condition and expected result>")`. Write the invariant in the name without making the invariant weaker.

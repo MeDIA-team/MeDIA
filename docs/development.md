@@ -16,6 +16,18 @@ docker compose up -d                                 # Start the app.
 - The app is at `http://localhost:8080`. To change the address or the port on the host, set `MEDIA_BIND_HOST` or `MEDIA_PORT` in `.env` ([overview.md](overview.md)).
 - To start again from the beginning, remove the volumes with `docker compose down -v`, build the image again with `docker compose build --pull --no-cache app`, and then do the three steps again.
 
+## Example data
+
+The app has no data until you load a config file and an entry file ([commands.md](commands.md)). To work without the data of a site, create synthetic data and load the data:
+
+```bash
+docker compose exec app npx tsx tests/example-data.ts data/example                                # Write config.json and data.jsonl into data/example/.
+docker compose exec app npm run data:load -- data/example/config.json data/example/data.jsonl     # Load the two files.
+```
+
+- The arguments of the script are `<output directory> [<number of patients> [<seed>]]`. The default is 1000 patients and the seed 1.
+- The same number of patients and the same seed give the same two files. Therefore, a test can count an expected value from the same data entries (`exampleEntries` in `tests/example-data.ts`).
+
 ## Daily commands
 
 ```bash

@@ -65,8 +65,8 @@ const CONTENT: DatabaseContent = {
     { patient_id: "P2", sample_id: "S3", f0: [], f1: [], f2: [], data_types: ["bloodTest"] },
   ],
   patient: [
-    { patient_id: "P1", f0: ["female"], f1: ["9", "34", "35"], f2: ["2020-04-01"], data_types: ["16sSequencing", "bloodTest"], samples: "2" },
-    { patient_id: "P2", f0: [], f1: [], f2: [], data_types: ["bloodTest"], samples: "1" },
+    { patient_id: "P1", sample_ids: ["S1", "S2"], f0: ["female"], f1: ["9", "34", "35"], f2: ["2020-04-01"], data_types: ["16sSequencing", "bloodTest"], samples: "2" },
+    { patient_id: "P2", sample_ids: ["S3"], f0: [], f1: [], f2: [], data_types: ["bloodTest"], samples: "1" },
   ],
   meta: [
     { patient_id: "P1", sample_id: "S1", data_type: "16sSequencing", key: "filepath", value: "/data/S1.fastq.gz" },
@@ -259,10 +259,8 @@ describe("loadFiles", () => {
       loadFiles(otherConfigPath, otherEntryPath, databasePath, () => undefined),
     ])
     expect(results).toContain(true)
-    const content = await readDatabase(databasePath)
-    const first = JSON.stringify(content) === JSON.stringify(CONTENT)
-    const second = JSON.stringify(content) === JSON.stringify(expectedContent(exampleConfig(), OTHER_ENTRIES, 1))
-    expect([first, second].filter(Boolean)).toHaveLength(1)
+    // The load that ends last decides the data. The rows are the rows of one of the two loads.
+    expect([CONTENT, expectedContent(exampleConfig(), OTHER_ENTRIES, 1)]).toContainEqual(await readDatabase(databasePath))
     expect(readdirSync(dir).filter((name) => name.includes(".tmp"))).toEqual([])
     expect(existsSync(databasePath)).toBe(true)
   })

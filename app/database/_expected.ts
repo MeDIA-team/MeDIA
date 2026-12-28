@@ -44,7 +44,10 @@ export function expectedContent(config: Config, entries: readonly Record<string,
     .map(([sampleId, group]) => ({ sample_id: sampleId, patient_id: String(group[0]?.patientId), ...lists(group) }))
     .sort((a, b) => byColumns([a.patient_id, a.sample_id], [b.patient_id, b.sample_id]))
   const patient = [...groupBy("patientId")]
-    .map(([patientId, group]) => ({ patient_id: patientId, ...lists(group), samples: String(new Set(group.map((entry) => entry.sampleId)).size) }))
+    .map(([patientId, group]) => {
+      const sampleIds = [...new Set(group.map((entry) => String(entry.sampleId)))].sort(byCodePoints)
+      return { patient_id: patientId, sample_ids: sampleIds, ...lists(group), samples: String(sampleIds.length) }
+    })
     .sort((a, b) => byCodePoints(a.patient_id, b.patient_id))
 
   const metaRows = new Map<string, string[]>()

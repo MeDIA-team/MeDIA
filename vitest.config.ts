@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     environment: "node",
     // The tests render a component to a string, so the tests include `.tsx` files.
-    include: ["app/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
+    // Playwright collects `tests/e2e/*.spec.ts`, so a test of a helper of the end-to-end tests is directly in `tests/`.
+    include: ["app/**/*.test.{ts,tsx}", "scripts/**/*.test.ts", "tests/*.test.ts"],
   },
 })

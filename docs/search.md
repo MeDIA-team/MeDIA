@@ -65,6 +65,7 @@ Above the table, each view shows the number of matching patients and the number 
 Next to each value of a condition, each view shows a count. The Patients view counts patients, and the Samples view counts samples.
 
 - The count of a value is the number of rows that match if the value is the only value in the condition of the field. The conditions of the other fields do not change. The count does not use the current condition of the field itself. If the count used the current condition of the field, then, after you select one value, every other value of the field would have the count 0, and you could not compare the values.
+- For a `string` field, a view lists the values that the field has in the database file, up to a fixed number of values. If the field has more values, then you enter text, and the web server returns the values that contain the text. The web server does not send every value of a field to the browser, because a field such as `patientId` has one value for each patient.
 - In the modes "All in one sample" and "All in one patient", the count of a data type follows another rule. The Samples view counts the matching samples that have the data type, and the Patients view counts the patients of these samples. In these two modes, each selected data type makes the result smaller, so the count shows how much of the current result has the data type.
 
 ## Rows and columns
@@ -85,6 +86,11 @@ You choose the columns of each view. A column is one of three kinds:
 | Meta field of a data type | The values of the meta field in the data entries of the data type |
 
 You sort the rows by one column, in ascending order or in descending order. The default order is `patientId` in the Patients view, and `patientId` and then `sampleId` in the Samples view. The table shows the rows in pages.
+
+- If a cell has more than one value, then the ascending order uses the smallest value of the cell, and the descending order uses the largest value of the cell.
+- In both orders, the rows that have no value in the column are last.
+- The order of text is the order of the Unicode code points. For example, an uppercase letter is before a lowercase letter, and `10` is before `9`. The values of a meta field are text, also if a data entry has a number.
+- If two rows have the same value in the column, then the default order decides the order of the two rows. Therefore, a row is on one page only.
 
 ## State
 

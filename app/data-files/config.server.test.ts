@@ -150,6 +150,21 @@ describe("checkConfig", () => {
     expect(checkConfig(config)).toEqual([])
   })
 
+  it("reports an id and a label with half of a surrogate pair, which UTF-8 cannot store", () => {
+    // JSON can write half of a surrogate pair as an escape sequence.
+    const config = JSON.parse(JSON.stringify(exampleConfig()).replace("\"sex\"", "\"se\\ud800x\"").replace("\"Blood test\"", "\"Blood\\udc00\"")) as unknown
+    expect(checkConfig(config)).toEqual([
+      "filter.fields[3].id is not valid Unicode text.",
+      "selector.dataType[1].label is not valid Unicode text.",
+    ])
+  })
+
+  it("returns no error for an id with a character outside the Basic Multilingual Plane", () => {
+    expect(checkConfig(changed((config) => {
+      config.selector.dataType.push({ id: "\u{20BB7}", label: "\u{1F9EA}" })
+    }))).toEqual([])
+  })
+
   it("reports every error, not only the first error", () => {
     const config = changed((loose) => {
       delete loose.filter.fields[3]?.label

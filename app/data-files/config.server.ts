@@ -17,7 +17,7 @@ export function checkConfig(value: unknown): string[] {
   if (!matchesSchema(value)) return (matchesSchema.errors ?? []).map(sentence)
   const config = value as unknown as Config
 
-  const errors: string[] = []
+  const errors = illFormedTexts(value, "")
   const fields = config.filter.fields
   for (const id of KEY_FIELD_IDS) {
     const field = fields.find((candidate) => candidate.id === id)
@@ -41,6 +41,20 @@ export function checkConfig(value: unknown): string[] {
     if (fieldIds.has(id)) errors.push(`The id "${id}" is in filter.fields and in selector.dataType.`)
   }
   return errors
+}
+
+/**
+ * One sentence for each text of the config file that is not valid Unicode text.
+ *
+ * JSON can write half of a surrogate pair as an escape sequence, and UTF-8 cannot store
+ * that text. The database would store another character, so an `id` with such text would
+ * differ from the `dataType` of the data entries.
+ */
+function illFormedTexts(value: unknown, place: string): string[] {
+  if (typeof value === "string") return value.isWellFormed() ? [] : [`${place} is not valid Unicode text.`]
+  if (Array.isArray(value)) return value.flatMap((item, index) => illFormedTexts(item, `${place}[${index}]`))
+  if (typeof value !== "object" || value === null) return []
+  return Object.entries(value).flatMap(([key, item]) => illFormedTexts(item, place === "" ? key : `${place}.${key}`))
 }
 
 /** The values that are in the list more than one time, with the number of times. */

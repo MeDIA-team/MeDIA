@@ -168,6 +168,7 @@ async function openStaging(path: string, config: Config): Promise<Staging> {
         CREATE TABLE patient AS
         SELECT
           patient_id,
+          list_sort(list(DISTINCT sample_id)) AS sample_ids,
           ${lists}
           list_sort(list(DISTINCT data_type)) AS data_types,
           count(DISTINCT sample_id) AS samples
