@@ -1,0 +1,71 @@
+# Overview
+
+This document describes the purpose of MeDIA, the components, the flow of the data, the terms, and the settings of the app.
+
+## Purpose
+
+MeDIA helps you to make a list of samples. The main use has three steps:
+
+1. In the Patients view, you add conditions, and you check the number of matching patients and the number of matching samples.
+2. You select patients by hand.
+3. In the Samples view, you show the samples of the selected patients, and you add conditions such as data types. Then you export all matching samples, or only the samples that you select by hand, as tab-separated values (TSV). For example, you attach the TSV to an application for the use of the samples.
+
+You can also use the Samples view alone, to search all samples with conditions.
+
+MeDIA stores only metadata. A data entry tells that a piece of data of one data type exists for one sample, and the data entry can have values such as a file path. The data stay in the systems of the site.
+
+## Components
+
+```
+ source data --> data parser --+--> config file --+
+                               |                  +--> load command --> database file --> web server --> browser
+                               +--> entry file ---+
+```
+
+| Component | Responsibility |
+|---|---|
+| Data parser | A program of each site, in another repository. The data parser reads the source data of the site, and writes a config file and an entry file ([data-files.md](data-files.md)). |
+| `app` container | The only container of MeDIA. The container runs the web server, and you run the commands in the container ([commands.md](commands.md)). |
+| Load command | Validates the config file and the entry file, and writes the database file. |
+| Database file | One DuckDB file in the `app` container. The database file has the config file, the data entries, and the samples and the patients that the load command creates. |
+| Web server | A React Router application. The web server reads the database file, shows the views, and creates the TSV ([search.md](search.md)). |
+
+These rules involve more than one component:
+
+- A data parser writes only data entries. The load command creates the samples and the patients from the data entries. If a data parser also wrote samples and patients, then the samples and the patients could disagree with the data entries, and the counts in the views would be wrong.
+- The load command stores the config file in the database file together with the data entries. Therefore, the labels and the data types in the views always belong to the loaded data entries.
+- Only the load command writes the database file. The web server opens the database file for reading only.
+- The browser sends requests only to the web server.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Patient | A person from whom a site collects data. `patientId` identifies a patient. |
+| Sample | The data entries that have the same `sampleId`. A sample belongs to one patient. Usually, a sample is one sampling from one patient on one date. |
+| Data entry | One record of metadata. A data entry tells that a piece of data of one data type exists for one sample. A data entry is one line of the entry file. |
+| Data type | A type of data, for example a blood test or 16S sequencing. The config file defines the data types as a tree. |
+| Field | An attribute of a data entry that a condition can use, for example the sex, the age, or the sampling date. The config file defines the fields. |
+| Meta field | An attribute of a data entry that belongs to the data type of the data entry, for example a file path. The config file does not define the meta fields. |
+| Config file | The file that defines the fields and the data types of a site. |
+| Entry file | The file that has all data entries of a site. |
+| Data availability | Whether a sample or a patient has at least one data entry of a data type. |
+| Condition | A restriction on the values of one field. The views show the samples and the patients that match all conditions. |
+| Patients view | The view in which each row is a patient. |
+| Samples view | The view in which each row is a sample. |
+| Selected patients | The patients that you select in the Patients view. |
+| Selected samples | The samples that you select in the Samples view. |
+
+## Settings
+
+You set the app with environment variables of the `app` container.
+
+| Variable | Meaning |
+|---|---|
+| `BASIC_ENABLED` | If the value is `true`, then the web server requires Basic authentication. |
+| `BASIC_AUTH_USER` | The user name of the Basic authentication |
+| `BASIC_AUTH_PASS` | The password of the Basic authentication |
+
+- If `BASIC_ENABLED` is `true`, then every path of the web server requires the authentication, including the TSV export.
+- If `BASIC_ENABLED` is `true` and the user name or the password is empty, then the web server does not start. The settings have no default password, so that a deployment cannot run with a password that everyone knows.
+- If `BASIC_ENABLED` is not `true`, then the web server answers every request without authentication. In that case, limit the hosts that can connect to the port of the app.

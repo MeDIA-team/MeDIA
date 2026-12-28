@@ -1,0 +1,109 @@
+# Search
+
+This document defines what the Patients view and the Samples view show: the conditions, the selected rows, the counts, the rows and the columns, the state in a URL, and the export as tab-separated values (TSV). [overview.md](overview.md) defines the terms.
+
+## Two views with the same conditions
+
+The Patients view lists patients, and the Samples view lists samples. The two views use the same conditions. If you move from one view to the other view, then the conditions stay.
+
+The web server evaluates the conditions on samples:
+
+- The Samples view shows the samples that match the conditions.
+- The Patients view shows the patients that have at least one sample that matches the conditions.
+
+Therefore, the number of matching patients and the number of matching samples are the same in the two views. You narrow the patients in the Patients view, and then you see the matching samples in the Samples view without entering the conditions again.
+
+The two views have different colors, so that you can see which view is open. The Patients view is pink, and the Samples view is blue.
+
+## Conditions
+
+A sample matches the conditions if the sample matches the condition of every field that has a condition (AND). A sample matches the condition of one field if the sample matches one of the values of the condition (OR).
+
+| Type of the field | Condition | A sample matches if |
+|---|---|---|
+| `string` | One or more values | The sample has one of the values. |
+| `integer`, `date` | A range. The lower limit or the upper limit can be empty. | The sample has a value in the range. The range includes the two limits. |
+
+- A sample can have more than one value of a field ([data-files.md](data-files.md)). The sample matches if one of the values matches.
+- For a `string` field, you can also select "no value". "No value" matches the samples that have no value of the field.
+- A sample that has no value of a field does not match a range of the field.
+- The condition of the field `dataType` also has a mode ([Condition on data types](#condition-on-data-types)).
+
+## Condition on data types
+
+The condition on data types has three modes. The mode decides how the web server combines the selected data types. The default mode is "All in one sample".
+
+| Mode | A sample matches the condition on data types if |
+|---|---|
+| All in one sample | The sample has all selected data types. |
+| All in one patient | The sample has at least one selected data type. In addition, for each selected data type, the patient of the sample has a sample that has the data type and that matches the conditions of the other fields. |
+| Any | The sample has at least one selected data type. |
+
+Use "All in one patient" to find the patients that have the selected data types in different samples. For example, a patient has a blood test in one sample and 16S sequencing in another sample.
+
+In the mode "All in one patient", the conditions of the other fields apply to each sample that has a selected data type, because values such as the age and the sampling date belong to a sample. For example, if the sampling date has the lower limit `2020-01-01`, then a patient matches only if the sample with the blood test and the sample with the 16S sequencing both have a sampling date on or after `2020-01-01`.
+
+## Selected patients and selected samples
+
+In the Patients view, you select patients. In the Samples view, you select samples. If the conditions change, then the two selections stay.
+
+| Selection | Use |
+|---|---|
+| Selected patients | A condition of the Samples view, and the TSV export of the Patients view |
+| Selected samples | The TSV export of the Samples view |
+
+The Samples view has one more condition: only the samples of the selected patients. The web server combines this condition with the other conditions (AND). The Patients view does not have this condition. Therefore, while this condition is active, the counts of the Samples view differ from the counts of the Patients view.
+
+- The browser stores the IDs of the selected patients and the IDs of the selected samples. The web server does not store the IDs.
+- The browser sends the IDs in the body of a request. While the condition on the selected patients is active, each request has the IDs of the selected patients. A request for a TSV export of the selected rows has the IDs of the selected rows.
+- The IDs are in the body and not in the URL, because the maximum length of a URL would limit the number of selected rows. The app sets no limit on the number of selected rows.
+
+## Counts
+
+Above the table, each view shows the number of matching patients and the number of matching samples, together with the number of all patients and the number of all samples in the database file.
+
+Next to each value of a condition, each view shows a count. The Patients view counts patients, and the Samples view counts samples.
+
+- The count of a value is the number of rows that match if the value is the only value in the condition of the field. The conditions of the other fields do not change. The count does not use the current condition of the field itself. If the count used the current condition of the field, then, after you select one value, every other value of the field would have the count 0, and you could not compare the values.
+- In the modes "All in one sample" and "All in one patient", the count of a data type follows another rule. The Samples view counts the matching samples that have the data type, and the Patients view counts the patients of these samples. In these two modes, each selected data type makes the result smaller, so the count shows how much of the current result has the data type.
+
+## Rows and columns
+
+| View | Content of a row |
+|---|---|
+| Samples view | The values of one sample |
+| Patients view | The values of all samples of one patient, and the number of samples of the patient that match the conditions |
+
+A row of the Patients view includes the samples that do not match the conditions, because the row describes the patient. If a cell has more than one value, then the cell shows each different value one time.
+
+You choose the columns of each view. A column is one of three kinds:
+
+| Kind of column | Content of a cell |
+|---|---|
+| Field | The values of the field |
+| Data availability of a data type | Whether the row has at least one data entry of the data type |
+| Meta field of a data type | The values of the meta field in the data entries of the data type |
+
+You sort the rows by one column, in ascending order or in descending order. The default order is `patientId` in the Patients view, and `patientId` and then `sampleId` in the Samples view. The table shows the rows in pages.
+
+## State
+
+| State | Location |
+|---|---|
+| The conditions, the mode of the condition on data types, whether the condition on the selected patients is active, the sort order, the page, and the columns | The URL |
+| The selected patients and the selected samples | The storage of the browser |
+
+Therefore, if you open the URL of a view again, then you see the same conditions, the same columns, and the same order. The two selections are the only state that a URL does not reproduce.
+
+## TSV export
+
+Each view exports the result as TSV. The web server creates the TSV.
+
+- The TSV has all rows that match the conditions, in the current sort order. The TSV is not limited to the current page.
+- In each view, you can also export only the selected rows. This TSV has every selected row, including a row that does not match the current conditions.
+- The TSV has the columns that you chose for the table.
+- The first line has the IDs of the columns, not the labels: the `id` of a field, the `id` of a data type, or `<id of the data type>: <meta field>`.
+- A cell of a data availability column is `true` or `false`.
+- If a cell has no value, then the cell is empty.
+- If a cell has more than one value, then the cell has each different value one time, in ascending order, joined with `, `.
+- The web server replaces each tab character and each newline character in a value with one space, because a tab character would add a column and a newline character would add a row.

@@ -1,0 +1,75 @@
+# Data files
+
+A data parser writes two files for MeDIA: a config file and an entry file. This document defines the formats of the two files. [commands.md](commands.md) describes the commands that validate and load the two files. [overview.md](overview.md) defines the terms.
+
+## Config file
+
+The config file is a JSON file. The config file defines the fields and the data types of a site.
+
+```json
+{
+  "filter": {
+    "fields": [
+      { "id": "patientId", "label": "Patient ID", "type": "string" },
+      { "id": "sampleId", "label": "Sample ID", "type": "string" },
+      { "id": "sex", "label": "Sex", "type": "string" },
+      { "id": "age", "label": "Age", "type": "integer" },
+      { "id": "samplingDate", "label": "Sampling date", "type": "date" },
+      { "id": "dataType", "label": "Data type", "type": "string" }
+    ]
+  },
+  "selector": {
+    "dataAvailabilityLabel": "Data availability",
+    "dataType": [
+      {
+        "id": "microbiome",
+        "label": "Microbiome",
+        "child": [
+          { "id": "16sSequencing", "label": "16S Sequencing" },
+          { "id": "metagenomeSequencing", "label": "Metagenome Sequencing" }
+        ]
+      },
+      { "id": "bloodTest", "label": "Blood test" }
+    ]
+  }
+}
+```
+
+| Item | Content |
+|---|---|
+| `filter.fields[]` | The fields. Each field has `id`, `label`, and `type`. |
+| `filter.fields[].id` | The key of the field in a data entry |
+| `filter.fields[].label` | The name of the field in the views |
+| `filter.fields[].type` | `string`, `integer`, or `date`. The type decides the kind of condition that the field has ([search.md](search.md)). |
+| `selector.dataType[]` | The tree of the data types. Each item has `id` and `label`. An item with `child` is a group of data types. An item without `child` is a data type. |
+| `selector.dataAvailabilityLabel` | The name, in the views, of a column that shows the data availability of a data type |
+
+The JSON Schema of the config file is `app/config.schema.json`. The config file also follows these rules:
+
+- `filter.fields` has the three fields `patientId`, `sampleId`, and `dataType`, and the type of the three fields is `string`. The app creates the samples and the patients from `sampleId` and `patientId`, and the app applies the condition on data types to `dataType`.
+- An `id` is unique in `filter.fields`, and an `id` is unique in the tree of the data types. The TSV export uses the `id` values as the names of the columns.
+- The config file does not define the meta fields. The app reads the meta fields from the entry file.
+
+## Entry file
+
+The entry file is a JSON Lines file in UTF-8. Each line is one JSON object, and each JSON object is one data entry. A data entry tells that a piece of data of one data type exists for one sample.
+
+```json
+{"patientId": "P001", "sampleId": "R101-20200401", "dataType": "16sSequencing", "sex": "female", "age": 34, "samplingDate": "2020-04-01", "filepath": "/data/16s/R101-20200401.fastq.gz"}
+{"patientId": "P001", "sampleId": "R101-20200401", "dataType": "bloodTest", "sex": "female", "age": 34, "samplingDate": "2020-04-01", "IgE": "1200"}
+{"patientId": "P002", "sampleId": "R205-20210115", "dataType": "bloodTest", "sex": null, "samplingDate": "2021-01-15"}
+```
+
+| Key | Value |
+|---|---|
+| `patientId`, `sampleId` | A string that is not empty. The two keys are required. |
+| `dataType` | The `id` of a data type of the config file. The key is required. The `id` of a group of data types is not a valid value. |
+| The `id` of another field | A value of the type of the field: a string for `string`, an integer for `integer`, and a string in the form `YYYY-MM-DD` for `date` |
+| Any other key | A meta field of the data type of the data entry. The value is a string, a number, or a boolean. |
+
+The entry file follows these rules:
+
+- If a value is unknown, then write `null` or omit the key. Do not write a placeholder such as `999` or `NA`. The app handles a placeholder as a real value, so the placeholder appears in the lists of values, and the placeholder matches a range.
+- The data entries that have the same `sampleId` are one sample. These data entries must have the same `patientId`, because a sample belongs to one patient.
+- Write the same values of the fields in every data entry of one sample. If the values of a field differ, then the sample has all of the values.
+- A sample can have more than one data entry of the same data type, for example one data entry for each file.

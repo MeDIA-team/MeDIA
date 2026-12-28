@@ -1,0 +1,44 @@
+# Commands
+
+This document describes the commands that validate and load the data files. [data-files.md](data-files.md) defines the formats of the config file and the entry file.
+
+Run the commands in the `app` container. A path in the arguments is a path in the container.
+
+```bash
+docker compose exec app npm run <command> -- <arguments>
+```
+
+| Command | Arguments | Use |
+|---|---|---|
+| `data:validate` | `<config file> <entry file>` | Check the two files. The command does not change the data of the app. |
+| `data:load` | `<config file> <entry file>` | Replace all data of the app with the content of the two files. |
+| `es:export` | `<Elasticsearch URL> <output directory>` | Move the data of a deployment that uses Elasticsearch. The command writes a config file and an entry file from the Elasticsearch indices. |
+
+If a command succeeds, then the exit status is 0. If a command fails, then the exit status is not 0.
+
+## Validate the files
+
+`data:validate` checks the config file against the JSON Schema and the rules of the config file. Then the command checks each line of the entry file against the config file and the rules of the entry file. For each error, the command prints the reason. For an error in the entry file, the command also prints the line number.
+
+## Load the files
+
+`data:load` does these steps in order:
+
+1. The command validates the two files with the same checks as `data:validate`.
+2. The command writes a new database file. The new database file has the config file, all data entries, and the samples and the patients that the command creates from the data entries.
+3. The command replaces the current database file with the new database file.
+
+The load follows these rules:
+
+- The command replaces all data. A data entry that is not in the entry file does not stay in the app. Therefore, always load the complete entry file. If you load the same two files again, then the data of the app do not change.
+- If a step fails, then the current database file does not change, and the web server continues to show the current data.
+- After step 3, the web server uses the new database file. You do not restart the `app` container.
+
+## Export from Elasticsearch
+
+A MeDIA deployment that uses Elasticsearch keeps the data in Elasticsearch indices. To move the data of such a deployment into the database file, run `es:export`, and then load the two files that the command writes.
+
+`es:export` reads the `config` index and the `data` index. The command writes `config.json` and `data.jsonl` into the output directory, in the formats of [data-files.md](data-files.md). The export follows these rules:
+
+- The command does not read the `sample` index and the `patient` index, because the load command creates the samples and the patients from the data entries.
+- The command does not change the values of the data entries. If the data entries have placeholders for unknown values, then the placeholders stay. To remove the placeholders, change the data parser and create the entry file again.

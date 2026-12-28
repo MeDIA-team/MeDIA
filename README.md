@@ -1,59 +1,21 @@
 # MeDIA: Medical Data Integration Assistant
 
-A system to support the integration and management of multimodal medical data.
+MeDIA is a web application to find patients and samples in multimodal medical data. A site collects several types of data from the samples of each patient, for example medical records, blood tests, and sequencing data. MeDIA shows which types of data exist for each patient and for each sample. In MeDIA, you narrow the patients with conditions, select patients, and export the list of the samples of the selected patients as tab-separated values (TSV).
 
-![MeDIA screenshot](./screenshot/patient_view_filter_short.png)
+MeDIA stores only metadata, for example a sampling date and a file path. A data parser of each site creates the metadata from the source data of the site. The data parsers are in other repositories.
 
-The MeDIA system has two components:
+## Documentation
 
-- MeDIA App
-  - A web application that provides the user interface to browse and extract the integrated data
-- Elasticsearch
-  - A data store that provides search API, running behind the MeDIA app
+The documents in `docs/` are the specification of MeDIA. If you change the specification, then change the documents first.
 
-## Prerequisites
+| File | When to open the file |
+|---|---|
+| [docs/overview.md](docs/overview.md) | You want to know the purpose of MeDIA, the components, the flow of the data, the terms, and the settings of the app. |
+| [docs/data-files.md](docs/data-files.md) | You write or change a data parser, and you need the formats of the config file and the entry file. |
+| [docs/commands.md](docs/commands.md) | You validate or load the data files, or you change how the app loads the data files. |
+| [docs/search.md](docs/search.md) | You change what the views show: the conditions, the selected rows, the counts, the rows and the columns, the state in a URL, and the TSV export. |
+| [docs/release.md](docs/release.md) | You create a release, or you want to know the content of a release. |
 
-- [Docker](https://www.docker.com)
-- [docker-compose](https://docs.docker.com/compose/)
+## License
 
-### Kernel option
-
-Change Kernel options if necessary for Elasticsearch and Nuxt.js as follows:
-
-```bash
-# For Elasticsearch
-$ sysctl -w vm.max_map_count=262144
-
-# For Nuxt.js
-$ sysctl -w fs.inotify.max_user_watches=524288
-
-# Reload sysctl
-$ sysctl -p
-```
-
-### RAM size for Elasticsearch
-
-[`docker-compose.yml`](./docker-compose.yml) assigns 16GB heap memory to the Elasticsearch container. The system will fail to launch if your computer does not allow Docker to use enough amount of RAM. Change the volume e.g. `-Xms4g -Xmx4g` to change the assigned RAM volume, but may fail to load a large size data.
-
-## Launch the system
-
-If the data is loaded
-
-```bash
-$ git clone git@github.com:MeDIA-team/MeDIA.git
-$ cd MeDIA
-$ mkdir -p -m 777 Elasticsearch/data # Create data directory
-$ docker network create media_network
-$ docker-compose up -d --build
-```
-
-## Documents (in Japanese)
-
-- User guide: [ui-docs.md](./ui-docs.md)
-- For admin:
-  - [MeDIA App](./app/README.md)
-  - [Elasticsearch](./Elasticsearch/README.md)
-
-## Documents (in English)
-
-- [docs/release.md](./docs/release.md): the content of a release, and the procedure to create a release
+Apache License 2.0 ([LICENSE.txt](LICENSE.txt)).
