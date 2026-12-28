@@ -1,0 +1,58 @@
+# Development, layered on compose.yml. The line COMPOSE_FILE=compose.yml:compose.dev.yml
+# in .env loads this file, so every command is the plain `docker compose ...`.
+#
+# The app runs the dev server from the sources on a bind mount. Run every development
+# command in the app container.
+services:
+  app:
+    build:
+      target: dev
+    image: media_app:dev
+    environment:
+      NODE_ENV: development
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+    restart: "no"
+
+  # The end-to-end tests. The tests drive a browser against a running instance.
+  #
+  # The service has a profile, because the browser image is much larger than the app
+  # image and no other work needs the browser image.
+  #
+  # The service has its own modules. The app image and the browser image use different
+  # distributions, so a package with a compiled binary can differ between the two.
+  #
+  # The tag of the image is the version of @playwright/test in package-lock.json,
+  # because @playwright/test starts only the browsers of its own version.
+  e2e:
+    profiles: ["e2e"]
+    image: mcr.microsoft.com/playwright:v1.66.1-noble
+    working_dir: /app
+    # The service shares the network of the app container, so `localhost` in this
+    # container is the app. The browser cannot use the host name `app`: the browser
+    # has the top-level domain `app` in its list of HTTPS-only domains, and changes
+    # `http://app` to `https://app`.
+    network_mode: "service:app"
+    environment:
+      # The instance that the tests drive. The default is the app container.
+      MEDIA_E2E_BASE_URL: ${MEDIA_E2E_BASE_URL:-http://localhost:8080}
+    volumes:
+      - .:/app
+      - e2e_modules:/app/node_modules
+    command:
+      - sh
+      - -c
+      - |
+        installed=$$(node -p "require('./node_modules/@playwright/test/package.json').version" 2>/dev/null)
+        locked=$$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
+        # The Node.js of the browser image is older than the version that package.json
+        # requires, and .npmrc makes npm refuse that. Therefore, this install does not
+        # check the version.
+        [ "$$installed" = "$$locked" ] || npm ci --no-audit --no-fund --engine-strict=false
+        npx playwright test
+    init: true
+
+volumes:
+  node_modules:
+  e2e_modules:

@@ -1,0 +1,14 @@
+# The deployment. The app runs from an image, and the container mounts nothing of the
+# repository. For development, compose.dev.yml is layered on this file.
+services:
+  app:
+    build:
+      context: .
+      target: runtime
+    image: ghcr.io/media-team/media_app:${MEDIA_DOCKER_IMAGE_TAG:-dev}
+    # The default address is the loopback address, so that only this host reaches the
+    # app. To accept requests from other hosts, set MEDIA_BIND_HOST.
+    ports:
+      - "${MEDIA_BIND_HOST:-127.0.0.1}:${MEDIA_PORT:-8080}:8080"
+    restart: always
+    init: true

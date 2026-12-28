@@ -1,0 +1,49 @@
+# Testing
+
+This document defines the kinds of tests, the rules for a new test, what a test can replace with a mock, and how the tests stay independent. [development.md](development.md) has the commands that run the tests.
+
+## Kinds of tests
+
+The failure that a test finds decides the kind of the test. The tool does not decide the kind.
+
+| Kind | Failure that the test finds | Tool | File name |
+|---|---|---|---|
+| Property | Two rules contradict each other, or the code misses a boundary | fast-check | `*.pbt.test.ts`. A unit test file can also have a property. |
+| Unit | The code does not do what the specification defines | vitest | `*.test.ts`, `*.test.tsx` |
+| End-to-end (e2e) | A view does not appear, or an operation does not finish | Playwright, against a running instance | `tests/e2e/*.spec.ts` |
+
+- Put a test file next to the file that the test checks. vitest collects the test files only in `app/` and `scripts/`.
+- A unit test of a component renders the component to a string. The unit tests have no DOM environment, so the e2e tests check what a component does after the hydration.
+- If only tests use a helper or a fixture, then start the name of the file with `_`.
+- Write a test name in the form `describe("<target>")` and `it("<condition and expected result>")`. Write the invariant in the name without making the invariant weaker.
+
+## Rules for a new test
+
+A test exists to find a bug. Before you add a test, search for a test of the same invariant.
+
+- To fix a bug, first write a test that fails because of the bug. Write the test in the lowest layer that reproduces the bug: a unit test, and then an e2e test.
+- Include boundary values, error cases, and cases in which a result must be absent.
+- Do not create an expected value with the code that the test checks. Count the expected value from the source data with separate code. For example, a test of a count reads the entry file and counts the samples.
+- If a unit test and a property check the same rule, then keep the property. Keep a unit test for an input that the property cannot create, or for a boundary that a random input rarely meets.
+- "The function does not throw" is not a property. A property is a relation between the input and the output.
+- Import fast-check as `import * as fc from "fast-check"`, and give `fc.string()` a `unit`. Without a `unit`, `fc.string()` creates only printable ASCII characters, so a property never meets a tab character, a newline character, or Japanese text. ESLint reports an `fc.string()` without a `unit` as an error.
+- Do not write a test that checks only the order of calls, a test of an invariant that the lint, the types, or another test checks, or a test of a detail of a view that does not matter to a user.
+- If a test fails only sometimes, then find the cause. Do not hide the failure with a retry.
+
+A rule that is either true or false for the sources is a test, not a sentence in a document. `scripts/compose.test.ts` reads the compose files, `Dockerfile`, and `vite.config.ts`, and checks the version of the browser image and the port of the app.
+
+## Mock boundary
+
+A test can replace only the outside of MeDIA with a mock: the Elasticsearch that `es:export` reads, the time, and random numbers.
+
+A test does not replace DuckDB with a mock. The conditions and the counts are queries on the database file, so a test with a mock cannot find a wrong query. A test that needs data writes a real database file.
+
+## Independence of the tests
+
+The tests share no state, and the result of a test does not depend on the order of the tests. A test that needs a file creates the file in a temporary directory of its own.
+
+The e2e tests follow these rules:
+
+- The e2e tests do not build the app and do not start the app. The tests get the address of a running instance from the environment variable `MEDIA_E2E_BASE_URL`. Therefore, the same tests run against the dev server and against a deployment.
+- The e2e tests run one at a time, because the instance has one set of data. Playwright does not retry a failed test.
+- After a test opens a page, the test waits for the attribute `data-hydrated` of the `html` element before the test clicks an element (`openScreen` in `tests/e2e/_screen.ts`). A click before the hydration reaches only the HTML of the server, and the scripts of the page do not handle the click. Do not wait for `networkidle`.

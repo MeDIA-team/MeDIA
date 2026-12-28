@@ -58,10 +58,12 @@ These rules involve more than one component:
 
 ## Settings
 
-You set the app with environment variables of the `app` container.
+You set the app with variables in the `.env` file. Docker Compose reads the `.env` file in the directory of `compose.yml`.
 
 | Variable | Meaning |
 |---|---|
+| `MEDIA_BIND_HOST` | The address of the host on which Docker Compose publishes the app. The default is `127.0.0.1`. |
+| `MEDIA_PORT` | The port of the host on which Docker Compose publishes the app. The default is `8080`. |
 | `BASIC_ENABLED` | If the value is `true`, then the web server requires Basic authentication. |
 | `BASIC_AUTH_USER` | The user name of the Basic authentication |
 | `BASIC_AUTH_PASS` | The password of the Basic authentication |
@@ -69,3 +71,4 @@ You set the app with environment variables of the `app` container.
 - If `BASIC_ENABLED` is `true`, then every path of the web server requires the authentication, including the TSV export.
 - If `BASIC_ENABLED` is `true` and the user name or the password is empty, then the web server does not start. The settings have no default password, so that a deployment cannot run with a password that everyone knows.
 - If `BASIC_ENABLED` is not `true`, then the web server answers every request without authentication. In that case, limit the hosts that can connect to the port of the app.
+- With the default `MEDIA_BIND_HOST`, only the host itself can connect to the app. To accept requests from other hosts, set `MEDIA_BIND_HOST` to an address of the host, or to `0.0.0.0` for every address.

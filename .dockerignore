@@ -1,0 +1,21 @@
+.git
+.github
+.env
+.claude
+node_modules
+build
+.react-router
+test-results
+playwright-report
+coverage
+.playwright-cli
+docs
+screenshot
+tests/e2e
+bin
+# Only the host reads these files, so a change to these files does not rebuild the image.
+compose*.yml
+env.*
+README.md
+LICENSE.txt
+ui-docs.md
