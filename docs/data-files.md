@@ -37,7 +37,7 @@ The config file is a JSON file. The config file defines the fields and the data 
 
 | Item | Content |
 |---|---|
-| `filter.fields[]` | The fields. Each field has `id`, `label`, and `type`. |
+| `filter.fields[]` | The fields. Each field has `id`, `label`, and `type`. The views show the conditions and the columns in the order of the fields. Only the condition on data types has a fixed place: the condition on data types is first. |
 | `filter.fields[].id` | The key of the field in a data entry |
 | `filter.fields[].label` | The name of the field in the views |
 | `filter.fields[].type` | `string`, `integer`, or `date`. The type decides the kind of condition that the field has ([search.md](search.md)). |

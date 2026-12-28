@@ -1,1 +1,25 @@
 @import "tailwindcss";
+
+/*
+  The colors of a view. An element with the attribute `data-view` sets the colors of its
+  content, so that a person sees which view is open. The Patients view is pink, and the
+  Samples view is blue. The two colors have the same lightness and the same chroma.
+*/
+[data-view="patients"] {
+  --view: #903c61;
+  --view-tint: #fdebef;
+  --view-line: #f4c1cf;
+}
+
+[data-view="samples"] {
+  --view: #285e9f;
+  --view-tint: #e8f1fe;
+  --view-line: #b8d3f9;
+}
+
+@theme inline {
+  --color-view: var(--view);
+  --color-view-tint: var(--view-tint);
+  --color-view-line: var(--view-line);
+  --font-sans: system-ui, "Noto Sans CJK JP", "Noto Sans JP", sans-serif;
+}

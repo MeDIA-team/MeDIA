@@ -70,4 +70,5 @@ docker compose --profile e2e run --rm -e MEDIA_E2E_BASE_URL=<origin> e2e    # Ru
 ```
 
 - Start the `app` container first. The `e2e` container shares the network of the `app` container, so `http://localhost:8080` in the `e2e` container is the app.
+- Load the synthetic data of [Example data](#example-data) first, with the default number of patients and the default seed. The tests count each expected value from the same data entries, so the tests fail with other data ([testing.md](testing.md)).
 - If a test fails, then Playwright writes a trace of the test into `test-results/`.

@@ -7,6 +7,11 @@ import type { Route } from "./+types/root"
 
 import "./app.css"
 
+/** The title of a page that has no title of its own, for example the page of an error. */
+export function meta() {
+  return [{ title: "MeDIA" }]
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   useHydratedAttribute()
   return (
@@ -14,7 +19,6 @@ export function Layout({ children }: { children: ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>MeDIA</title>
         <Meta />
         <Links />
       </head>

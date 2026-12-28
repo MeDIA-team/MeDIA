@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test"
 
-import { openScreen } from "./_screen"
+import { openScreen, viewLink } from "./_screen"
 
-test("the first page shows the name of the app", async ({ page }) => {
+test("the first page is the Patients view", async ({ page }) => {
   await openScreen(page, "/")
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("MeDIA")
+  await expect(page).toHaveURL(/\/patients$/)
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MeDIA")
+  await expect(viewLink(page, "Patients")).toHaveAttribute("aria-current", "page")
 })

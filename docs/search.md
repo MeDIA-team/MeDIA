@@ -54,9 +54,10 @@ In the Patients view, you select patients. In the Samples view, you select sampl
 
 The Samples view has one more condition: only the samples of the selected patients. The web server combines this condition with the other conditions (AND). The Patients view does not have this condition. Therefore, while this condition is active, the counts of the Samples view differ from the counts of the Patients view.
 
-- The browser stores the IDs of the selected patients and the IDs of the selected samples. The web server does not store the IDs.
+- The browser stores the IDs of the selected patients and the IDs of the selected samples in the local storage. The web server does not store the IDs. Therefore, the two selections are the same in every tab of the browser, and the two selections stay after you close the browser.
 - The browser sends the IDs in the body of a request. While the condition on the selected patients is active, each request has the IDs of the selected patients. A request for a TSV export of the selected rows has the IDs of the selected rows.
 - The IDs are in the body and not in the URL, because the maximum length of a URL would limit the number of selected rows. The app sets no limit on the number of selected rows.
+- The local storage of a browser has a maximum size. If the IDs do not fit, then the selection does not change, and the view shows a message.
 
 ## Counts
 
@@ -75,9 +76,9 @@ Next to each value of a condition, each view shows a count. The Patients view co
 | Samples view | The values of one sample |
 | Patients view | The values of all samples of one patient, and the number of samples of the patient that match the conditions |
 
-A row of the Patients view includes the samples that do not match the conditions, because the row describes the patient. If a cell has more than one value, then the cell shows each different value one time.
+A row of the Patients view includes the samples that do not match the conditions, because the row describes the patient. If a cell has more than one value, then the cell has each different value one time. The table shortens a cell that has more than three values. For an `integer` field or a `date` field, the cell shows the smallest value and the largest value. For another column, the cell shows three values, and you open the other values.
 
-You choose the columns of each view. A column is one of three kinds:
+The Patients view always shows the number of matching samples of each patient. You choose the other columns of each view. A column is one of three kinds:
 
 | Kind of column | Content of a cell |
 |---|---|
@@ -85,7 +86,7 @@ You choose the columns of each view. A column is one of three kinds:
 | Data availability of a data type | Whether the row has at least one data entry of the data type |
 | Meta field of a data type | The values of the meta field in the data entries of the data type |
 
-You sort the rows by one column, in ascending order or in descending order. The default order is `patientId` in the Patients view, and `patientId` and then `sampleId` in the Samples view. The table shows the rows in pages.
+You sort the rows by one column, in ascending order or in descending order. In the Patients view, you can also sort the rows by the number of matching samples. The default order is `patientId` in the Patients view, and `patientId` and then `sampleId` in the Samples view. The table shows the rows in pages.
 
 - If a cell has more than one value, then the ascending order uses the smallest value of the cell, and the descending order uses the largest value of the cell.
 - In both orders, the rows that have no value in the column are last.
@@ -96,10 +97,13 @@ You sort the rows by one column, in ascending order or in descending order. The 
 
 | State | Location |
 |---|---|
-| The conditions, the mode of the condition on data types, whether the condition on the selected patients is active, the sort order, the page, and the columns | The URL |
-| The selected patients and the selected samples | The storage of the browser |
+| The conditions, the mode of the condition on data types, whether the condition on the selected patients is active, the sort order, the page, the number of rows of a page, and the columns | The URL |
+| The selected patients and the selected samples | The local storage of the browser |
 
 Therefore, if you open the URL of a view again, then you see the same conditions, the same columns, and the same order. The two selections are the only state that a URL does not reproduce.
+
+- The URL of a view has the sort order, the page, the number of rows of a page, and the columns of both views. Therefore, if you move to the other view and then come back, then the table of the first view is the same as before.
+- If a URL has a condition, a column, or a sort order that the data in the database file do not have, then the view shows an error and does not show a result. For example, a load command with another config file removes a field after you saved the URL. If the view ignored the condition, then the counts would belong to other conditions than the conditions in the URL.
 
 ## TSV export
 
@@ -108,7 +112,7 @@ Each view exports the result as TSV. The web server creates the TSV. The web ser
 - The TSV has all rows that match the conditions. The TSV is not limited to the current page.
 - In each view, you can also export only the selected rows. This TSV has every selected row, including a row that does not match the current conditions.
 - The rows are in the current sort order.
-- The TSV has the columns that you chose for the table.
+- The TSV has the columns that you chose for the table. The TSV of the Patients view does not have the number of matching samples. The first line has the `id` values of the config file, and a name for the number could be the same as the `id` of a field.
 - The file is UTF-8 text, and each line ends with a line feed. The file starts with a byte order mark (BOM). With the BOM, a spreadsheet program reads the file as UTF-8. Without the BOM, some spreadsheet programs read the file in another encoding, and text that is not ASCII is wrong.
 - The first line has the IDs of the columns, not the labels: the `id` of a field, the `id` of a data type, or `<id of the data type>: <meta field>`.
 - A cell of a data availability column is `true` or `false`.
