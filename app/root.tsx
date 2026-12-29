@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router"
 
+import { ExportFrame } from "~/components/export-tsv"
 import { useHydratedAttribute } from "~/hydrated"
 
 import type { Route } from "./+types/root"
@@ -24,6 +25,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </head>
       <body>
         {children}
+        <ExportFrame />
         <ScrollRestoration />
         <Scripts />
       </body>

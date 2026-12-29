@@ -5,8 +5,9 @@ import { browserTexts } from "~/browser-storage"
 import { useHydrated } from "~/hydrated"
 import { chosenColumns, sameColumns, tokensOf } from "~/search/columns"
 import type { Column, View } from "~/search/conditions"
-import { hrefAfterColumns, hrefOf, matchingIdsHref, readState, withSelectedPatients, type UrlState } from "~/search/state"
+import { hrefAfterColumns, hrefOf, matchingIdsHref, readState, tsvHref, withSelectedPatients, type UrlState } from "~/search/state"
 import { COLUMNS_KEY, parseColumns, writeColumns } from "~/search/stored-columns"
+import { onTsvProblem, storedTsvBody, type TsvRows } from "~/search/tsv-request"
 import { requestMatchingIds } from "~/search/view-request"
 import type { ViewData, ViewResult } from "~/search/view.server"
 
@@ -15,6 +16,7 @@ import { ConditionChips } from "./condition-chips"
 import { ConditionsPane } from "./conditions-pane"
 import { CountsSummary } from "./counts"
 import { DataTable } from "./data-table"
+import { EXPORT_PROBLEM_TEXT, ExportTsv, exportText } from "./export-tsv"
 import { Pager } from "./pager"
 import { SelectionBar } from "./selection-bar"
 import { TopBar } from "./top-bar"
@@ -63,6 +65,9 @@ export function linkState(data: Ready, next: { pathname: string, search: string 
  * another tab, the view asks for the result again. The view also asks again after the
  * selected patients change in another tab, while the result has only the samples of the
  * selected patients.
+ *
+ * Each of the two TSV exports has its button next to the number of its rows: all
+ * matching rows next to the counts, and the selected rows in the line of the selected rows.
  *
  * @param patientsText The text of the storage with the selected patients whose ids the request of the result had, or `null` for a request without ids.
  */
@@ -114,13 +119,33 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
     return requestMatchingIds(matchingIdsHref(view, state), { selectedPatients }, signal)
   })
 
+  const matching = view === "patients" ? result.counts.patients : result.counts.samples
+  const [exportFailed, setExportFailed] = useState(false)
+  useEffect(() => onTsvProblem(() => {
+    setExportFailed(true)
+  }), [])
+  const exportOf = (rows: TsvRows): ReactNode => (
+    <ExportTsv
+      href={tsvHref(view, state)}
+      body={() => storedTsvBody(view, rows, state.selectedPatients, new Date())}
+      noColumn={chosen.length === 0}
+      onPress={() => {
+        setExportFailed(false)
+      }}
+    >
+      {exportText(view, rows, rows === "matching" ? matching : selection.ids.size)}
+    </ExportTsv>
+  )
+
   return (
     <div className="grid grid-cols-[290px_minmax(0,1fr)_230px] items-start gap-3">
       <ConditionsPane view={view} config={config} state={state} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} />
       <section className="rounded-lg border border-gray-200 bg-white">
-        <div className="border-b border-gray-100 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-gray-100 px-3 py-2">
           <CountsSummary view={view} counts={result.counts} />
+          {exportOf("matching")}
         </div>
+        {exportFailed && <p role="alert" className="border-b border-gray-100 px-3 py-2 text-xs text-red-700">{EXPORT_PROBLEM_TEXT}</p>}
         <ConditionChips view={view} config={config} state={state} selectedPatients={patients.ids.size} />
         <SelectionBar
           view={view}
@@ -129,12 +154,13 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
           canUndo={selection.canUndo}
           problem={selection.problem}
           samplesHref={view === "patients" ? hrefOf("samples", withSelectedPatients(state, true)) : null}
+          exportSelected={exportOf("selected")}
           onSelectAll={selection.selectAll}
           onClear={selection.clear}
           onUndo={selection.undo}
         />
         <DataTable config={config} state={state} result={result} selection={selection} noSelectedPatient={view === "samples" && state.selectedPatients && patients.ids.size === 0} />
-        <Pager view={view} state={state} page={result.page} lastPage={result.lastPage} total={view === "patients" ? result.counts.patients : result.counts.samples} />
+        <Pager view={view} state={state} page={result.page} lastPage={result.lastPage} total={matching} />
       </section>
       <ColumnsPane view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={choose} />
     </div>

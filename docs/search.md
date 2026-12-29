@@ -112,6 +112,8 @@ Therefore, if you open the URL of a view again, then you see the same conditions
 
 Each view exports the result as TSV. The web server creates the TSV. The web server reads the rows from the database file in parts, and sends each part before the web server reads the next part. Therefore, an export of all rows does not have to fit in the memory of the web server.
 
+The browser asks for the TSV with a form, and the browser saves the response as a file. Therefore, an export of all rows does not have to fit in the memory of the page either. If a script of the page asked for the TSV, then the page would have the whole TSV in its memory before the page could save a file.
+
 - The TSV has all rows that match the conditions. The TSV is not limited to the current page.
 - In each view, you can also export only the selected rows. This TSV has every selected row, including a row that does not match the current conditions.
 - The rows are in the current sort order.

@@ -296,8 +296,19 @@ export function writeState(state: UrlState): URLSearchParams {
 
 /** The path and the query of a view with the state. */
 export function hrefOf(view: View, state: UrlState): string {
+  return withQuery(`/${view}`, state)
+}
+
+/** The state with the conditions of the given state, and with the default table of each view. */
+function onlyConditions(state: UrlState): UrlState {
+  const { values, ranges, dataTypes, selectedPatients } = state
+  return { ...emptyState(), values, ranges, dataTypes, selectedPatients }
+}
+
+/** The path of an address with the query of a state. */
+function withQuery(path: string, state: UrlState): string {
   const query = writeState(state).toString()
-  return `/${view}${query === "" ? "" : `?${query}`}`
+  return `${path}${query === "" ? "" : `?${query}`}`
 }
 
 /** The names of a request for the values of a field, next to the names of the conditions. */
@@ -309,8 +320,7 @@ export const VALUES_REQUEST = { view: "view", field: "field", text: "text" } as 
  * state, so the address stays the same if only a table changes.
  */
 export function valuesHref(view: View, state: UrlState, fieldId: string, text: string): string {
-  const { values, ranges, dataTypes, selectedPatients } = state
-  const params = writeState({ ...emptyState(), values, ranges, dataTypes, selectedPatients })
+  const params = writeState(onlyConditions(state))
   params.set(VALUES_REQUEST.view, view)
   params.set(VALUES_REQUEST.field, fieldId)
   params.set(VALUES_REQUEST.text, text)
@@ -322,9 +332,16 @@ export function valuesHref(view: View, state: UrlState, fieldId: string, text: s
  * the state. Like `valuesHref`, the address has only the conditions of the state.
  */
 export function matchingIdsHref(view: View, state: UrlState): string {
-  const { values, ranges, dataTypes, selectedPatients } = state
-  const query = writeState({ ...emptyState(), values, ranges, dataTypes, selectedPatients }).toString()
-  return `/matching-ids/${view}${query === "" ? "" : `?${query}`}`
+  return withQuery(`/matching-ids/${view}`, onlyConditions(state))
+}
+
+/**
+ * The address that returns the TSV export of a view: the conditions of the state, and
+ * the sort order of the table of the view. The export has every row, so the address has
+ * no page, and the other view does not change the export.
+ */
+export function tsvHref(view: View, state: UrlState): string {
+  return withQuery(`/tsv/${view}`, withTable(onlyConditions(state), view, { sort: state[view].sort }))
 }
 
 /**

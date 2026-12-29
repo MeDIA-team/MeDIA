@@ -8,14 +8,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { exampleConfig } from "../data-files/_config"
 import { openFiles } from "../database/_database"
 import { loadFiles } from "../database/load.server"
-import { databaseFile, type DatabaseFile } from "../database/open.server"
+import { databaseFile, type Database, type DatabaseFile } from "../database/open.server"
 
 import { withDatabase } from "./_database"
 import { ENTRIES, conditions } from "./_example"
 import { defaultColumns } from "./columns"
 import type { Column, View } from "./conditions"
 import { emptyState, withTable, type UrlState } from "./state"
-import { LISTED_VALUES, allEnded, loadMatchingIds, loadValues, loadView, valueCounts, viewResult } from "./view.server"
+import type { TsvBody } from "./tsv-request"
+import { LISTED_VALUES, allEnded, loadMatchingIds, loadTsv, loadValues, loadView, valueCounts, viewResult } from "./view.server"
 
 const CONFIG = exampleConfig()
 const field = (id: string): Column => ({ kind: "field", field: id })
@@ -554,5 +555,262 @@ describe("loadMatchingIds", () => {
 
   it("answers with the status 503 if no load command finished", async () => {
     expect(await request("patients", "")).toEqual({ httpStatus: 503, data: { status: "missing" } })
+  })
+})
+
+describe("loadTsv", () => {
+  let dir: string
+  let databasePath: string
+  let file: DatabaseFile
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "media-tsv-"))
+    databasePath = join(dir, "media.duckdb")
+    file = databaseFile(databasePath)
+  })
+
+  afterEach(() => {
+    file.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  async function load(entries: readonly Record<string, unknown>[] = ENTRIES): Promise<void> {
+    writeFileSync(join(dir, "config.json"), JSON.stringify(CONFIG))
+    writeFileSync(join(dir, "data.jsonl"), entries.map((entry) => JSON.stringify(entry) + "\n").join(""))
+    expect(await loadFiles(join(dir, "config.json"), join(dir, "data.jsonl"), databasePath, () => undefined)).toBe(true)
+  }
+
+  /** The body of a request for all matching rows of a browser without stored columns, changed in the given parts. */
+  const body = (changed: Partial<TsvBody> = {}): TsvBody => ({ columns: null, selectedPatients: [], rows: null, time: "2026-12-30T093005", ...changed })
+
+  /** The file of the answer to a request. The test fails for an answer without a file. */
+  async function fileOf(view: View, query: string, changed: Partial<TsvBody> = {}, from: DatabaseFile = file): Promise<ReadableStream<Uint8Array>> {
+    const { httpStatus, data } = await loadTsv(from, view, new URLSearchParams(query), body(changed))
+    if (data.status !== "ready") throw new Error(data.status)
+    expect(httpStatus).toBe(200)
+    return data.file
+  }
+
+  /** The text of the bytes of a file. A decoder removes a byte order mark by default, and the test checks the byte order mark. */
+  async function decoded(exported: ReadableStream<Uint8Array>): Promise<string> {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await new Response(exported).arrayBuffer())
+  }
+
+  /** The text of the file of the answer to a request. */
+  async function textOf(view: View, query: string, changed: Partial<TsvBody> = {}): Promise<string> {
+    return decoded(await fileOf(view, query, changed))
+  }
+
+  /** The lines of the file after the first line. */
+  async function linesOf(view: View, query: string, changed: Partial<TsvBody> = {}): Promise<string[]> {
+    return (await textOf(view, query, changed)).split("\n").slice(1, -1)
+  }
+
+  /** 5000 samples `S0000` to `S4999`. Each sample has a patient of its own, so the samples are in the default order. An export of 5000 rows has three parts. */
+  const MANY_SAMPLES = Array.from({ length: 5000 }, (_, index) => {
+    const number = String(index).padStart(4, "0")
+    return { patientId: `P${number}`, sampleId: `S${number}`, dataType: "bloodTest" }
+  })
+
+  /** Waits until the work that is ready to run has run. */
+  const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
+
+  /**
+   * The database file of the test, with a count of the parts that an export read, and
+   * with a count of the releases. With `failAt`, the read of the part with that number
+   * fails, as a database file on a disk that fails.
+   */
+  function watched(failAt: number | null = null): { file: DatabaseFile, parts: () => number, releases: () => number } {
+    let parts = 0
+    let releases = 0
+    const watchedFile: DatabaseFile = {
+      close: file.close,
+      open: async () => {
+        const opened = await file.open()
+        if (opened.status !== "ready") return opened
+        const stream: Database["stream"] = async function* (...query) {
+          for await (const rows of opened.database.stream(...query)) {
+            parts += 1
+            if (parts === failAt) throw new Error("The disk failed.")
+            yield rows
+          }
+        }
+        return {
+          status: "ready",
+          database: { ...opened.database, stream },
+          release: () => {
+            releases += 1
+            opened.release()
+          },
+        }
+      },
+    }
+    return { file: watchedFile, parts: () => parts, releases: () => releases }
+  }
+
+  it("answers with the file of all samples that match the conditions of the URL, with the columns of the body, in the sort order of the Samples view", async () => {
+    await load()
+    // The female samples are S1 with the age 30, S2 with 31, S6 with 30 and 35, and S7 with 9. The descending order uses the largest age.
+    const text = await textOf("samples", "v.sex=female&s.sort=f%3Aage&s.desc=1&p.sort=n", { columns: ["a:bloodTest", "f:age", "f:sampleId"] })
+    expect(text).toBe("\uFEFFsampleId\tage\tbloodTest\nS6\t30, 35\tfalse\nS2\t31\tfalse\nS1\t30\ttrue\nS7\t9\ttrue\n")
+  })
+
+  it("answers with the file of all patients with a matching sample, in the sort order of the Patients view", async () => {
+    await load()
+    // The samples with an age of 30 or more are S1 and S2 of P1, S3 and S4 of P2, and S6 of P4.
+    const text = await textOf("patients", "min.age=30&p.sort=n&s.sort=f%3Aage&s.desc=1", { columns: ["f:patientId", "f:sex"] })
+    expect(text).toBe("\uFEFFpatientId\tsex\nP4\tfemale\nP1\tfemale\nP2\tmale\n")
+  })
+
+  it("answers with the rows of every page, and not only of the page of the URL", async () => {
+    await load(MANY)
+    expect(await linesOf("patients", "p.size=10&p.page=2&min.age=3", { columns: ["f:patientId"] })).toEqual(MANY.slice(2).map((entry) => entry.patientId))
+  })
+
+  it("has the default columns of the view for a browser without stored columns, and ignores a column that the data do not have", async () => {
+    await load()
+    expect((await textOf("patients", "")).split("\n")[0]).toBe("\uFEFFpatientId\tsex\tage\tsamplingDate")
+    expect((await textOf("samples", "")).split("\n")[0]).toBe("\uFEFFpatientId\tsampleId\tsex\tage\tsamplingDate")
+    expect(await textOf("patients", "", { columns: ["f:height", "f:sex", "m:[\"bloodTest\",\"none\"]", "n"] })).toBe("\uFEFFsex\nfemale\nmale\n\nfemale\n")
+  })
+
+  it("has a column of a meta field, with the values of the samples of the row", async () => {
+    await load()
+    const text = await textOf("patients", "", { columns: ["f:patientId", "m:[\"16sSequencing\",\"filepath\"]"] })
+    expect(text).toBe("\uFEFFpatientId\t16sSequencing: filepath\nP1\t/data/S2.fastq\nP2\t/data/S3_1.fastq, /data/S3_2.fastq\nP3\t\nP4\t/data/S6.fastq\n")
+  })
+
+  it("answers with only the selected rows of the body, also a row that does not match the conditions, in the sort order of the URL", async () => {
+    await load()
+    // S1 is a female sample, and the data have no sample S0.
+    expect(await linesOf("samples", "v.sex=male&s.sort=f%3AsampleId&s.desc=1", { columns: ["f:sampleId", "f:sex"], rows: ["S1", "S4", "S0"] })).toEqual(["S4\tmale", "S1\tfemale"])
+    expect(await linesOf("patients", "v.sex=male", { columns: ["f:patientId"], rows: ["P3", "P1"] })).toEqual(["P1", "P3"])
+  })
+
+  it("answers with a file without a row for selected rows without an id, and not with all matching rows", async () => {
+    await load()
+    expect(await textOf("samples", "", { columns: ["f:sampleId"], rows: [] })).toBe("\uFEFFsampleId\n")
+  })
+
+  it("has the samples of the selected patients of the body for the active condition on the selected patients, and only in the Samples view", async () => {
+    await load()
+    const columns = ["f:sampleId"]
+    expect(await linesOf("samples", "selected=1", { columns, selectedPatients: ["P4", "P2"] })).toEqual(["S3", "S4", "S6", "S7"])
+    expect(await linesOf("samples", "selected=1&dt=bloodTest", { columns, selectedPatients: ["P4", "P2"] })).toEqual(["S3", "S7"])
+    expect(await linesOf("samples", "selected=1", { columns })).toEqual([])
+    expect(await linesOf("samples", "", { columns, selectedPatients: ["P4"] })).toEqual(["S1", "S2", "S3", "S4", "S5", "S6", "S7"])
+    expect(await linesOf("patients", "selected=1", { columns: ["f:patientId"], selectedPatients: ["P4"] })).toEqual(["P1", "P2", "P3", "P4"])
+    // The selected rows do not have to match the conditions, so a selected sample of another patient is in the file.
+    expect(await linesOf("samples", "selected=1", { columns, selectedPatients: ["P4"], rows: ["S1", "S7"] })).toEqual(["S1", "S7"])
+  })
+
+  it("answers with the status 400 and the problems for a URL with a part that the data do not have", async () => {
+    await load()
+    expect(await loadTsv(file, "samples", new URLSearchParams("v.height=1"), body())).toEqual({ httpStatus: 400, data: { status: "invalidUrl", problems: ["The data have no field \"height\"."] } })
+    expect((await loadTsv(file, "samples", new URLSearchParams("s.sort=n"), body())).httpStatus).toBe(400)
+  })
+
+  it("answers with the status 503 if no load command finished", async () => {
+    expect(await loadTsv(file, "patients", new URLSearchParams(), body())).toEqual({ httpStatus: 503, data: { status: "missing" } })
+  })
+
+  it("reads the next part of the export only after the caller reads a part, so that a slow download does not fill the memory", async () => {
+    await load(MANY_SAMPLES)
+    const database = watched()
+    const reader = (await fileOf("samples", "", { columns: ["f:sampleId"] }, database.file)).getReader()
+    await settled()
+    // The answer comes after the first part.
+    expect(database.parts()).toBe(1)
+    const first = new TextDecoder("utf-8", { ignoreBOM: true }).decode((await reader.read()).value)
+    expect(first.startsWith("\uFEFFsampleId\nS0000\n")).toBe(true)
+    // The first part does not have every row.
+    expect(first.endsWith("\nS4999\n")).toBe(false)
+    await settled()
+    expect(database.parts()).toBe(2)
+    await settled()
+    expect(database.parts()).toBe(2)
+    expect(database.releases()).toBe(0)
+    await reader.cancel()
+  })
+
+  it("reads the data of the request to the end after a load command replaces the database file, and then does not keep the replaced file open", async () => {
+    await load(MANY_SAMPLES)
+    const database = watched()
+    const exported = await fileOf("samples", "", { columns: ["f:sampleId"] }, database.file)
+    await load()
+    // The next request opens the new file. The export still reads the replaced file.
+    expect((await loadView(file, "samples", new URLSearchParams(), NO_COLUMNS)).data).toMatchObject({ result: { counts: { allSamples: 7 } } })
+    expect(openFiles(dir)).toEqual([databasePath, `${databasePath} (deleted)`])
+    expect(database.releases()).toBe(0)
+
+    expect((await decoded(exported)).split("\n").slice(1, -1)).toEqual(MANY_SAMPLES.map((entry) => entry.sampleId))
+    expect(database.releases()).toBe(1)
+    expect(openFiles(dir)).toEqual([databasePath])
+  })
+
+  it("stops the export, and does not keep a replaced database file open, after the caller cancels the file before the last part", async () => {
+    await load(MANY_SAMPLES)
+    const database = watched()
+    const reader = (await fileOf("samples", "", { columns: ["f:sampleId"] }, database.file)).getReader()
+    await reader.read()
+    await load()
+    await loadView(file, "samples", new URLSearchParams(), NO_COLUMNS)
+    expect(openFiles(dir)).toEqual([databasePath, `${databasePath} (deleted)`])
+
+    await reader.cancel()
+    expect(database.releases()).toBe(1)
+    expect(openFiles(dir)).toEqual([databasePath])
+    // The export has three parts, and the caller read one part.
+    expect(database.parts()).toBeLessThan(3)
+  })
+
+  it("does not keep a replaced database file open after the caller cancels a file that the caller did not read, which is a download that stops before its first part", async () => {
+    await load(MANY_SAMPLES)
+    const database = watched()
+    const exported = await fileOf("samples", "", { columns: ["f:sampleId"] }, database.file)
+    await exported.cancel()
+    expect(database.releases()).toBe(1)
+    await load()
+    await loadView(file, "samples", new URLSearchParams(), NO_COLUMNS)
+    expect(openFiles(dir)).toEqual([databasePath])
+  })
+
+  it("releases the database file one time, also if the caller cancels the file while the export reads a part", async () => {
+    await load(MANY_SAMPLES)
+    const database = watched()
+    const reader = (await fileOf("samples", "", { columns: ["f:sampleId"] }, database.file)).getReader()
+    // The read of the first part starts the read of the second part from the database file.
+    await reader.read()
+    await Promise.all([reader.cancel(), reader.cancel()])
+    await settled()
+    expect(database.releases()).toBe(1)
+  })
+
+  it("fails without a file, and releases the database file, if the query fails before the first part", async () => {
+    await load(MANY_SAMPLES)
+    const database = watched(1)
+    await expect(loadTsv(database.file, "samples", new URLSearchParams(), body())).rejects.toThrow("The disk failed.")
+    expect(database.releases()).toBe(1)
+    await load()
+    await loadView(file, "samples", new URLSearchParams(), NO_COLUMNS)
+    expect(openFiles(dir)).toEqual([databasePath])
+  })
+
+  it("ends the file with the failure, and releases the database file, if the query fails after the first part", async () => {
+    await load(MANY_SAMPLES)
+    const database = watched(2)
+    const exported = await fileOf("samples", "", { columns: ["f:sampleId"] }, database.file)
+    await expect(new Response(exported).text()).rejects.toThrow("The disk failed.")
+    expect(database.releases()).toBe(1)
+  })
+
+  it("does not keep a replaced database file open after a request with a problem", async () => {
+    await load()
+    const database = watched()
+    expect((await loadTsv(database.file, "samples", new URLSearchParams("v.height=1"), body())).httpStatus).toBe(400)
+    expect(database.releases()).toBe(1)
+    await load(MANY)
+    await loadView(file, "patients", new URLSearchParams(), NO_COLUMNS)
+    expect(openFiles(dir)).toEqual([databasePath])
   })
 })

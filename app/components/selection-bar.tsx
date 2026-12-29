@@ -50,14 +50,16 @@ function BarButton({ onPress, disabled = false, busy = false, children }: { onPr
  * @param selectingAll Whether the view waits for the ids of the matching rows.
  * @param canUndo Whether the last change was "Select all" or "Clear the selection".
  * @param samplesHref The address of the Samples view with the active condition on the selected patients, or `null` for a view without the link.
+ * @param exportSelected The button that exports the selected rows. The line shows the button only with a selected row, because an export of no row is a file without a row.
  */
-export function SelectionBar({ view, count, selectingAll, canUndo, problem, samplesHref, onSelectAll, onClear, onUndo }: {
+export function SelectionBar({ view, count, selectingAll, canUndo, problem, samplesHref, exportSelected, onSelectAll, onClear, onUndo }: {
   view: View
   count: number
   selectingAll: boolean
   canUndo: boolean
   problem: SelectionProblem | null
   samplesHref: string | null
+  exportSelected: ReactNode
   onSelectAll: () => void
   onClear: () => void
   onUndo: () => void
@@ -69,11 +71,16 @@ export function SelectionBar({ view, count, selectingAll, canUndo, problem, samp
         <BarButton onPress={onSelectAll} disabled={selectingAll} busy={selectingAll}>Select all</BarButton>
         {count > 0 && <BarButton onPress={onClear}>Clear the selection</BarButton>}
         {canUndo && <BarButton onPress={onUndo}>Undo</BarButton>}
-        {samplesHref !== null && count > 0 && (
-          <Link to={samplesHref} className="ml-auto rounded-md bg-view px-3 py-1 text-xs whitespace-nowrap text-white hover:opacity-90">
-            {"Samples of the selected patients "}
-            <span aria-hidden="true">→</span>
-          </Link>
+        {count > 0 && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {exportSelected}
+            {samplesHref !== null && (
+              <Link to={samplesHref} className="rounded-md bg-view px-3 py-1 text-xs whitespace-nowrap text-white hover:opacity-90">
+                {"Samples of the selected patients "}
+                <span aria-hidden="true">→</span>
+              </Link>
+            )}
+          </div>
         )}
       </div>
       {problem !== null && <p role="alert" className="mt-1 text-xs text-red-700">{problemText(view, problem)}</p>}

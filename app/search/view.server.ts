@@ -7,6 +7,8 @@ import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue, type Counts, t
 import { metaFields } from "./meta-fields.server"
 import { matchingIds, patientRows, sampleRows, type Page, type PatientRow, type SampleRow } from "./rows.server"
 import { VALUES_REQUEST, conditionsOf, readState, valueFields, type UrlState } from "./state"
+import type { TsvBody } from "./tsv-request"
+import { tsv } from "./tsv.server"
 import type { SelectionBody, ViewBody } from "./view-request"
 
 /** The largest number of values of a field that a view lists. */
@@ -141,24 +143,49 @@ interface Opened {
   state: UrlState
 }
 
-type Answered<T> = { answered: true, answer: T } | { answered: false, httpStatus: number, refusal: Refusal }
+interface Refused {
+  answered: false
+  httpStatus: number
+  refusal: Refusal
+}
+
+type Answered<T> = { answered: true, answer: T } | Refused
 
 /**
- * Answers a request from the content that the database file has now, and from the state
- * in the query of the URL.
+ * Opens the content that the database file has now, and reads the state in the query of
+ * the URL.
+ *
+ * The caller calls `release` after its last query. Without the release, a database file
+ * that a load command replaced stays open. A request that the function refuses reads no
+ * data, so the function releases the database file itself.
  */
-async function answerFrom<T>(file: DatabaseFile, params: URLSearchParams, answer: (opened: Opened) => Promise<T>): Promise<Answered<T>> {
+async function openFor(file: DatabaseFile, params: URLSearchParams): Promise<{ answered: true, opened: Opened, release: () => void } | Refused> {
   const opened = await file.open()
   if (opened.status !== "ready") return { answered: false, httpStatus: 503, refusal: { status: opened.status } }
   try {
     const { database } = opened
     const fields = await metaFields(database)
     const read = readState(database.config, fields, params)
-    if (!read.ok) return { answered: false, httpStatus: 400, refusal: { status: "invalidUrl", problems: read.problems } }
-    return { answered: true, answer: await answer({ database, metaFields: fields, state: read.state }) }
-  } finally {
-    // Without the release, a database file that a load command replaced stays open.
+    if (read.ok) return { answered: true, opened: { database, metaFields: fields, state: read.state }, release: opened.release }
     opened.release()
+    return { answered: false, httpStatus: 400, refusal: { status: "invalidUrl", problems: read.problems } }
+  } catch (error) {
+    opened.release()
+    throw error
+  }
+}
+
+/**
+ * Answers a request from the content that the database file has now, and from the state
+ * in the query of the URL.
+ */
+async function answerFrom<T>(file: DatabaseFile, params: URLSearchParams, answer: (opened: Opened) => Promise<T>): Promise<Answered<T>> {
+  const request = await openFor(file, params)
+  if (!request.answered) return request
+  try {
+    return { answered: true, answer: await answer(request.opened) }
+  } finally {
+    request.release()
   }
 }
 
@@ -244,4 +271,102 @@ export async function loadMatchingIds(file: DatabaseFile, view: View, params: UR
     return { status: "ready", ids: await matchingIds(database, view, conditionsOf(state, view, body.selectedPatients)) }
   })
   return response.answered ? { httpStatus: 200, data: response.answer } : { httpStatus: response.httpStatus, data: response.refusal }
+}
+
+/** What a request for a TSV export gets. */
+export type TsvData =
+  /**
+   * The text of the file in UTF-8, in parts. The export reads the database file until
+   * the caller reads the last part, or until the caller cancels `file`.
+   */
+  | { status: "ready", file: ReadableStream<Uint8Array> }
+  | Refusal
+
+export interface TsvResponse {
+  /** The status of the HTTP response. */
+  httpStatus: number
+  data: TsvData
+}
+
+/**
+ * The parts of a text as the body of a response.
+ *
+ * The body asks for the next part only after the caller reads a part, so a slow download
+ * does not fill the memory of the web server. `end` runs one time: after the last part,
+ * after a failure, or when the caller cancels the body, which the web server does for a
+ * person who stops the download.
+ *
+ * @param first The first part, which the caller of this function read already, or `undefined` for a text without a part.
+ * @param end Ends the work for the body.
+ */
+function responseBody(first: string | undefined, parts: AsyncGenerator<string, void, void>, end: () => void): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+  let ready = first
+  let ended = false
+  const endOnce = async (): Promise<void> => {
+    if (ended) return
+    ended = true
+    try {
+      // A generator that did not reach its end stops its query here.
+      await parts.return()
+    } finally {
+      end()
+    }
+  }
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        let part = ready
+        ready = undefined
+        if (part === undefined) {
+          const next = await parts.next()
+          if (next.done === true) {
+            await endOnce()
+            controller.close()
+            return
+          }
+          part = next.value
+        }
+        controller.enqueue(encoder.encode(part))
+      } catch (error) {
+        // Also for a part that arrives after the caller cancelled the body: a cancelled body refuses a part.
+        await endOnce()
+        controller.error(error)
+      }
+    },
+    cancel: endOnce,
+  })
+}
+
+/**
+ * Answers a request for the TSV export of a view: the rows for the conditions and the
+ * sort order of the URL, with the columns of the table of the view.
+ *
+ * The answer comes after the first part of the export. Therefore, a request that the
+ * query cannot answer fails here, and gets a status of a failure, and not a part of a file.
+ *
+ * The export keeps the database file open after the function returns, until the end of
+ * `file`. A response always reads `file` to the end or cancels `file`.
+ *
+ * @param params The query of the URL.
+ * @param body The body of the request. A body without rows asks for all rows that match the conditions.
+ */
+export async function loadTsv(file: DatabaseFile, view: View, params: URLSearchParams, body: TsvBody): Promise<TsvResponse> {
+  const request = await openFor(file, params)
+  if (!request.answered) return { httpStatus: request.httpStatus, data: request.refusal }
+  const { database, metaFields: fields, state } = request.opened
+  try {
+    const parts = tsv(database, {
+      view,
+      conditions: conditionsOf(state, view, body.selectedPatients),
+      selected: body.rows,
+      columns: chosenColumns(database.config, fields, view, body.columns),
+      sort: state[view].sort,
+    })
+    const first = await parts.next()
+    return { httpStatus: 200, data: { status: "ready", file: responseBody(first.done === true ? undefined : first.value, parts, request.release) } }
+  } catch (error) {
+    request.release()
+    throw error
+  }
 }

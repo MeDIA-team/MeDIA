@@ -146,3 +146,15 @@ export async function storeSelection(page: Page, view: "patients" | "samples", i
 export function selectedPatientsText(page: Page): Locator {
   return page.locator("header").getByText(/^Selected patients: /)
 }
+
+/** Stores the texts as the columns of a view, as the app does. The page must be a page of the app, and a view shows the columns after it opens again. */
+export async function storeColumns(page: Page, view: "patients" | "samples", tokens: readonly string[]): Promise<void> {
+  await page.evaluate(([key, text]) => {
+    window.localStorage.setItem(key ?? "", text ?? "")
+  }, [`media.columns.${view}`, JSON.stringify(tokens)])
+}
+
+/** The button that exports rows of a view as TSV: all matching rows, next to the counts, or the selected rows, in the line of the selected rows. */
+export function exportButton(page: Page, rows: "matching" | "selected"): Locator {
+  return page.locator("main section").getByRole("button", { name: new RegExp(`^Export TSV \\(.* ${rows} `) })
+}

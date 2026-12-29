@@ -15,6 +15,7 @@ import {
   nextSort,
   parseLimit,
   readState,
+  tsvHref,
   valueFields,
   valuesHref,
   withDataType,
@@ -472,6 +473,24 @@ describe("matchingIdsHref", () => {
 
   it("has no query for a state without a condition", () => {
     expect(matchingIdsHref("patients", stateOf("p.page=3&s.size=100"))).toBe("/matching-ids/patients")
+  })
+})
+
+describe("tsvHref", () => {
+  it("has the view, the conditions, and the sort order of the table of the view, and not the pages and not the table of the other view", () => {
+    const state = stateOf("v.sex=male&min.age=20&dt=bloodTest&mode=any&selected=1&p.sort=n&p.desc=1&p.page=3&p.size=10&s.sort=f%3Aage&s.page=2&s.size=100")
+    expect(tsvHref("patients", state)).toBe("/tsv/patients?dt=bloodTest&mode=any&v.sex=male&min.age=20&selected=1&p.sort=n&p.desc=1")
+    expect(tsvHref("samples", state)).toBe("/tsv/samples?dt=bloodTest&mode=any&v.sex=male&min.age=20&selected=1&s.sort=f%3Aage")
+  })
+
+  it("has no query for a state without a condition and with the default order", () => {
+    expect(tsvHref("samples", stateOf("p.sort=n&s.page=3&s.size=100"))).toBe("/tsv/samples")
+  })
+
+  it("is an address that readState reads as the conditions and the sort order of the state", () => {
+    const state = stateOf("v.sex=male&none=sex&max.samplingDate=2020-01-01&dt=16sSequencing&s.sort=m%3A%5B%2216sSequencing%22%2C%22filepath%22%5D&s.desc=1&s.page=4")
+    const read = readState(CONFIG, META_FIELDS, new URL(tsvHref("samples", state), "http://localhost").searchParams)
+    expect(read).toEqual({ ok: true, state: { ...state, samples: { ...state.samples, page: 1 } } })
   })
 })
 

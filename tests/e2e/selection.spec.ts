@@ -63,7 +63,7 @@ test("a press on the checkbox of a row selects the patient, and the selected pat
   await expect(selectedPatientsText(page)).toHaveText("Selected patients: 2")
   expect(await rowStates(page)).toEqual(FIRST_PAGE.map((id) => id === first || id === third))
   expect(await storedSelection(page, "patients")).toEqual([third, first])
-  await expect(bar.getByRole("button")).toHaveText(["Select all", "Clear the selection"])
+  await expect(bar.getByRole("button")).toHaveText(["Select all", "Clear the selection", "Export TSV (2 selected patients)"])
 
   // A second press removes the patient.
   await rowBox(page, "patients", third).click()
@@ -399,7 +399,7 @@ test("the Samples view selects samples, and Select all adds the samples of the s
   expect(await storedSelection(page, "samples")).toEqual([hidden, samples[1], ...samples.filter((_, index) => index !== 1)])
   expect(await rowStates(page)).toEqual(samples.map(() => true))
   // The line of the selected samples has no link to the samples of the selected patients.
-  await expect(selectionBar(page, "samples").getByRole("button")).toHaveText(["Select all", "Clear the selection", "Undo"])
+  await expect(selectionBar(page, "samples").getByRole("button")).toHaveText(["Select all", "Clear the selection", "Undo", `Export TSV (${count(samples.length + 1)} selected samples)`])
   await expect(selectionBar(page, "samples").getByRole("link")).toHaveCount(0)
 
   await selectionBar(page, "samples").getByRole("button", { name: "Clear the selection" }).click()

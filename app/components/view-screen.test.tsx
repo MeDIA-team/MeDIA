@@ -32,6 +32,18 @@ function screen(data: ViewData): string {
 
 const PATIENTS: ViewResult = { ...RESULT, view: "patients", columns: [], rows: [{ patientId: "P2", matchingSamples: 2, samples: 2, cells: [] }] }
 
+/** The forms of the HTML: the address, the method, the frame of the response, and the button. */
+function formsIn(html: string): { action: string, method: string, target: string, text: string, enabled: boolean }[] {
+  const attribute = (attributes: string, name: string): string => (new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? "").replaceAll("&amp;", "&")
+  return [...html.matchAll(/<form\b([^>]*)>(.*?)<\/form>/gs)].map(([, attributes = "", content = ""]) => ({
+    action: attribute(attributes, "action"),
+    method: attribute(attributes, "method"),
+    target: attribute(attributes, "target"),
+    text: textOf(content),
+    enabled: !(/<button\b[^>]*>/.exec(content)?.[0] ?? "").includes(" disabled=\"\""),
+  }))
+}
+
 describe("ViewScreen", () => {
   it("shows the counts, the table, and the pages of a result", () => {
     const text = textOf(screen(ready(RESULT)))
@@ -93,6 +105,26 @@ describe("ViewScreen", () => {
       { name: "Select the sample S4", text: "", state: "off" },
     ])
     expect(textOf(screen(ready(PATIENTS)))).toContain("0 patients selected Select all")
+  })
+
+  it("offers the TSV export of all matching rows next to the counts, with the number of matching rows of the view, at the address of the conditions and the sort order of the view", () => {
+    const sorted: UrlState = withTable(withTable(STATE, "samples", { sort: { by: { kind: "field", field: "age" }, descending: true }, page: 2 }), "patients", { sort: { by: { kind: "matchingSamples" }, descending: false } })
+    const samples = screen(ready(RESULT, sorted))
+    expect(formsIn(samples)).toEqual([{ action: "/tsv/samples?v.sex=male&s.sort=f%3Aage&s.desc=1", method: "post", target: "tsv-export", text: "Export TSV (2 matching samples)", enabled: true }])
+    expect(samples.indexOf("2 matching samples")).toBeLessThan(samples.indexOf("0 samples selected"))
+    const patients = screen(ready(PATIENTS, sorted))
+    expect(formsIn(patients)).toEqual([{ action: "/tsv/patients?v.sex=male&p.sort=n", method: "post", target: "tsv-export", text: "Export TSV (1 matching patient)", enabled: true }])
+    expect(samples).not.toContain("role=\"alert\"")
+  })
+
+  it("does not offer the TSV export of the selected rows without a selected row, which is the view before the browser reads its storage", () => {
+    expect(textOf(screen(ready(RESULT)))).not.toContain("selected samples)")
+    expect(textOf(screen(ready(PATIENTS)))).not.toContain("selected patients)")
+  })
+
+  it("offers no TSV export without a result", () => {
+    expect(formsIn(screen({ status: "missing", view: "patients" }))).toEqual([])
+    expect(formsIn(screen({ status: "invalidUrl", view: "samples", problems: ["a problem"] }))).toEqual([])
   })
 
   it("has no number of selected patients in the bar at the top before the browser reads its storage, because a number would be wrong for a moment", () => {
