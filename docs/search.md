@@ -52,7 +52,7 @@ In the Patients view, you select patients. In the Samples view, you select sampl
 | Selected patients | A condition of the Samples view, and the TSV export of the Patients view |
 | Selected samples | The TSV export of the Samples view |
 
-The Samples view has one more condition: only the samples of the selected patients. The web server combines this condition with the other conditions (AND). The Patients view does not have this condition. Therefore, while this condition is active, the counts of the Samples view differ from the counts of the Patients view.
+The Samples view has one more condition: only the samples of the selected patients. The web server combines this condition with the other conditions (AND). If no patient is selected, then no sample matches this condition. The Patients view does not have this condition. Therefore, while this condition is active, the counts of the Samples view differ from the counts of the Patients view.
 
 - The browser stores the IDs of the selected patients and the IDs of the selected samples in the local storage. The web server does not store the IDs. Therefore, the two selections are the same in every tab of the browser, and the two selections stay after you close the browser.
 - The browser sends the IDs in the body of a request. While the condition on the selected patients is active, each request has the IDs of the selected patients. A request for a TSV export of the selected rows has the IDs of the selected rows.

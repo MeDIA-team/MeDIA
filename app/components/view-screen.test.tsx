@@ -22,13 +22,15 @@ const RESULT: ViewResult = {
   rows: [{ patientId: "P2", sampleId: "S3", cells: [["S3"]] }, { patientId: "P2", sampleId: "S4", cells: [["S4"]] }],
 }
 
-function ready(result: ViewResult | null): Extract<ViewData, { status: "ready" }> {
-  return { status: "ready", view: "samples", config: exampleConfig(), metaFields: [], state: STATE, result }
+function ready(result: ViewResult, state: UrlState = STATE): Extract<ViewData, { status: "ready" }> {
+  return { status: "ready", view: result.view, config: exampleConfig(), metaFields: [], state, result }
 }
 
 function screen(data: ViewData): string {
-  return render(<ViewScreen data={data} />, `/${data.view}`)
+  return render(<ViewScreen data={data} patientsText={null} />, `/${data.view}`)
 }
+
+const PATIENTS: ViewResult = { ...RESULT, view: "patients", columns: [], rows: [{ patientId: "P2", matchingSamples: 2, samples: 2, cells: [] }] }
 
 describe("ViewScreen", () => {
   it("shows the counts, the table, and the pages of a result", () => {
@@ -81,11 +83,38 @@ describe("ViewScreen", () => {
     expect(hrefOfLink(html, "Samples")).toBe("/samples?v.sex=male&s.size=10")
   })
 
-  it("tells that the browser loads the result for the condition on the selected patients, for a request without the ids", () => {
-    const html = screen(ready(null))
-    expect(textOf(html)).toContain("Loading the samples of the selected patients…")
-    expect(html).not.toContain("<table")
-    expect(html).not.toContain("<aside")
+  it("shows the selected rows between the conditions and the table, with no selected row before the browser reads its storage", () => {
+    const html = screen(ready(RESULT))
+    expect(textOf(html)).toContain("Sex: male × Clear all 0 samples selected Select all")
+    expect(html.indexOf("0 samples selected")).toBeLessThan(html.indexOf("<table"))
+    expect(checkButtonsIn(/<table.*<\/table>/s.exec(html)?.[0] ?? "")).toEqual([
+      { name: "Select the samples of this page", text: "", state: "off" },
+      { name: "Select the sample S3", text: "", state: "off" },
+      { name: "Select the sample S4", text: "", state: "off" },
+    ])
+    expect(textOf(screen(ready(PATIENTS)))).toContain("0 patients selected Select all")
+  })
+
+  it("has no number of selected patients in the bar at the top before the browser reads its storage, because a number would be wrong for a moment", () => {
+    expect(textOf(screen(ready(RESULT)))).not.toContain("Selected patients:")
+    expect(textOf(screen({ status: "missing", view: "patients" }))).not.toContain("Selected patients")
+  })
+
+  it("shows the condition on the selected patients in the Samples view: in the Conditions pane, above the table, and in place of the text for no matching row", () => {
+    const active: UrlState = { ...STATE, selectedPatients: true }
+    const html = screen(ready({ ...RESULT, counts: { ...RESULT.counts, patients: 0, samples: 0 }, rows: [] }, active))
+    expect(checkboxesIn(groupOf(html, "Selected patients"))).toEqual([{ text: "Only the samples of the selected patients", href: "/samples?v.sex=male&s.size=10", checked: true, count: "" }])
+    expect(textOf(html)).toContain("Selected patients: 0 × Sex: male × Clear all")
+    expect(textOf(html)).toContain("No patient is selected, so no sample matches the condition on the selected patients.")
+    // A table without a row for another reason has the text for no matching row.
+    expect(textOf(screen(ready({ ...RESULT, rows: [] })))).toContain("No sample matches the conditions.")
+  })
+
+  it("does not show the condition on the selected patients in the Patients view, which does not have the condition", () => {
+    const html = screen(ready({ ...PATIENTS, rows: [] }, { ...STATE, selectedPatients: true }))
+    expect(html).not.toContain("Only the samples of the selected patients")
+    expect(textOf(html)).not.toContain("Selected patients")
+    expect(textOf(html)).toContain("No patient matches the conditions.")
   })
 
   it("shows the problems of a URL and no result, with a link to the view without conditions", () => {

@@ -2,12 +2,12 @@ import type { Config } from "../data-files/config"
 import type { Database, DatabaseFile } from "../database/open.server"
 
 import { chosenColumns, type MetaFields } from "./columns"
-import type { Column, Conditions, View } from "./conditions"
+import { VIEWS, type Column, type Conditions, type View } from "./conditions"
 import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue, type Counts, type FieldValues, type ValueCount } from "./counts.server"
 import { metaFields } from "./meta-fields.server"
-import { patientRows, sampleRows, type Page, type PatientRow, type SampleRow } from "./rows.server"
+import { matchingIds, patientRows, sampleRows, type Page, type PatientRow, type SampleRow } from "./rows.server"
 import { VALUES_REQUEST, conditionsOf, readState, valueFields, type UrlState } from "./state"
-import type { ViewBody } from "./view-request"
+import type { SelectionBody, ViewBody } from "./view-request"
 
 /** The largest number of values of a field that a view lists. */
 export const LISTED_VALUES = 30
@@ -126,11 +126,7 @@ type Refusal =
 
 /** What a request of a view gets. */
 export type ViewData =
-  /**
-   * `result` is `null` if the condition on the selected patients is active and the
-   * request has no ids of the selected patients. Only the browser has the ids.
-   */
-  | { status: "ready", view: View, config: Config, metaFields: MetaFields, state: UrlState, result: ViewResult | null }
+  | { status: "ready", view: View, config: Config, metaFields: MetaFields, state: UrlState, result: ViewResult }
   | (Refusal & { view: View })
 
 export interface ViewResponse {
@@ -173,14 +169,12 @@ async function answerFrom<T>(file: DatabaseFile, params: URLSearchParams, answer
  * the data have, and no problem for another column.
  *
  * @param params The query of the URL.
- * @param body The body of the request.
- * @param selectedPatients The ids of the selected patients, or `null` for a request without the ids.
+ * @param body The body of the request. A body without ids has no selected patient, so no sample matches the condition on the selected patients.
  */
-export async function loadView(file: DatabaseFile, view: View, params: URLSearchParams, body: ViewBody, selectedPatients: readonly string[] | null): Promise<ViewResponse> {
+export async function loadView(file: DatabaseFile, view: View, params: URLSearchParams, body: ViewBody): Promise<ViewResponse> {
   const response = await answerFrom(file, params, async ({ database, metaFields: fields, state }): Promise<ViewData> => {
-    const needsIds = view === "samples" && state.selectedPatients && selectedPatients === null
     const columns = chosenColumns(database.config, fields, view, body.columns)
-    const result = needsIds ? null : await viewResult(database, view, state, columns, selectedPatients ?? [])
+    const result = await viewResult(database, view, state, columns, body.selectedPatients)
     return { status: "ready", view, config: database.config, metaFields: fields, state, result }
   })
   if (response.answered) return { httpStatus: 200, data: response.answer }
@@ -189,11 +183,8 @@ export async function loadView(file: DatabaseFile, view: View, params: URLSearch
 
 /** What a request for the values of a field gets. */
 export type ValuesData =
-  /**
-   * The values of the field that contain the text. `values` is `null` if the condition on
-   * the selected patients is active and the request has no ids.
-   */
-  | { status: "ready", field: string, text: string, values: FieldValues | null }
+  /** The values of the field that contain the text. */
+  | { status: "ready", field: string, text: string, values: FieldValues }
   | Refusal
 
 export interface ValuesResponse {
@@ -202,16 +193,14 @@ export interface ValuesResponse {
   data: ValuesData
 }
 
-const VIEWS: readonly View[] = ["patients", "samples"]
-
 /**
  * Answers a request for the values of a `string` field that contain a text, with the
  * counts for the conditions of the URL. The answer has up to `LISTED_VALUES` values.
  *
  * @param params The query of the URL: the conditions of a view, and the names of `VALUES_REQUEST`.
- * @param selectedPatients The ids of the selected patients in the body of the request, or `null` for a request without a body.
+ * @param body The body of the request.
  */
-export async function loadValues(file: DatabaseFile, params: URLSearchParams, selectedPatients: readonly string[] | null): Promise<ValuesResponse> {
+export async function loadValues(file: DatabaseFile, params: URLSearchParams, body: SelectionBody): Promise<ValuesResponse> {
   const response = await answerFrom(file, params, async ({ database, state }): Promise<ValuesResponse> => {
     const viewText = params.get(VALUES_REQUEST.view)
     const fieldId = params.get(VALUES_REQUEST.field)
@@ -225,11 +214,34 @@ export async function loadValues(file: DatabaseFile, params: URLSearchParams, se
       return { httpStatus: 400, data: { status: "invalidUrl", problems } }
     }
     const text = params.get(VALUES_REQUEST.text) ?? ""
-    const needsIds = view === "samples" && state.selectedPatients && selectedPatients === null
-    const values = needsIds
-      ? null
-      : await fieldValues(database, view, conditionsOf(state, view, selectedPatients ?? []), field.id, { contains: text, limit: LISTED_VALUES })
+    const values = await fieldValues(database, view, conditionsOf(state, view, body.selectedPatients), field.id, { contains: text, limit: LISTED_VALUES })
     return { httpStatus: 200, data: { status: "ready", field: field.id, text, values } }
   })
   return response.answered ? response.answer : { httpStatus: response.httpStatus, data: response.refusal }
+}
+
+/** What a request for the ids of the matching rows of a view gets. */
+export type MatchingIdsData =
+  /** The ids of all rows of the view that match the conditions: patient ids for the Patients view, and sample ids for the Samples view. */
+  | { status: "ready", ids: string[] }
+  | Refusal
+
+export interface MatchingIdsResponse {
+  /** The status of the HTTP response. */
+  httpStatus: number
+  data: MatchingIdsData
+}
+
+/**
+ * Answers a request for the ids of all rows of a view that match the conditions of the
+ * URL. A view selects all matching rows with these ids, also the rows of the other pages.
+ *
+ * @param params The query of the URL.
+ * @param body The body of the request.
+ */
+export async function loadMatchingIds(file: DatabaseFile, view: View, params: URLSearchParams, body: SelectionBody): Promise<MatchingIdsResponse> {
+  const response = await answerFrom(file, params, async ({ database, state }): Promise<MatchingIdsData> => {
+    return { status: "ready", ids: await matchingIds(database, view, conditionsOf(state, view, body.selectedPatients)) }
+  })
+  return response.answered ? { httpStatus: 200, data: response.answer } : { httpStatus: response.httpStatus, data: response.refusal }
 }

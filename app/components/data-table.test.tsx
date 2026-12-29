@@ -8,7 +8,7 @@ import type { Cell, PatientRow, SampleRow } from "~/search/rows.server"
 import { emptyState, withTable, type UrlState } from "~/search/state"
 import type { ViewResult } from "~/search/view.server"
 
-import { hrefOfLink, linksIn, render, textOf } from "./_render"
+import { checkButtonsIn, hrefOfLink, linksIn, render, textOf } from "./_render"
 import { CellContent, DataTable, columnLabel } from "./data-table"
 
 const CONFIG = exampleConfig()
@@ -26,14 +26,25 @@ function samples(columns: Column[], rows: SampleRow[]): ViewResult {
   return { view: "samples", counts: COUNTS, valueCounts: VALUE_COUNTS, columns, page: 1, lastPage: 1, rows }
 }
 
-function table(result: ViewResult, state: UrlState = emptyState(), config: Config = CONFIG): string {
-  return render(<DataTable config={config} state={state} result={result} />)
+/** @param selected The ids of the selected rows. */
+function table(result: ViewResult, state: UrlState = emptyState(), config: Config = CONFIG, selected: readonly string[] = [], noSelectedPatient = false): string {
+  return render(<DataTable config={config} state={state} result={result} selection={{ ids: new Set(selected), press: () => undefined }} noSelectedPatient={noSelectedPatient} />)
 }
 
-/** The text of each cell of each row of the body. */
-function bodyOf(html: string): string[][] {
+/** The rows of the body: the attributes of the row, and the HTML of each cell. */
+function rowsOf(html: string): { attributes: string, cells: string[] }[] {
   const body = /<tbody>(.*)<\/tbody>/s.exec(html)?.[1] ?? ""
-  return [...body.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, row = ""]) => [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map(([, cell = ""]) => textOf(cell)))
+  return [...body.matchAll(/<tr([^>]*)>(.*?)<\/tr>/gs)].map(([, attributes = "", row = ""]) => ({ attributes, cells: [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map(([, cell = ""]) => cell) }))
+}
+
+/** The text of each cell of each row of the body, without the cell of the checkbox, which is the first cell. */
+function bodyOf(html: string): string[][] {
+  return rowsOf(html).map((row) => row.cells.slice(1).map(textOf))
+}
+
+/** The checkbox of the header of the table, or `undefined` for a header without a checkbox. */
+function headerBox(html: string) {
+  return checkButtonsIn(/<thead>.*<\/thead>/s.exec(html)?.[0] ?? "")[0]
 }
 
 function content(cell: Cell, type: "string" | "integer" | "date" = "string"): string {
@@ -171,6 +182,80 @@ describe("DataTable", () => {
     expect(textOf(table(patients([field("age")], [])))).toContain("No patient matches the conditions.")
     expect(textOf(table(samples([field("age")], [])))).toContain("No sample matches the conditions.")
     expect(textOf(table(samples([field("age")], [{ patientId: "P1", sampleId: "S1", cells: [[1]] }])))).not.toContain("matches the conditions")
+  })
+
+  it("tells that no patient is selected, in place of the text for no matching row, for the condition on the selected patients without a selected patient", () => {
+    const text = textOf(table(samples([field("age")], []), emptyState(), CONFIG, [], true))
+    expect(text).toContain("No patient is selected, so no sample matches the condition on the selected patients. Select patients in the Patients view, or remove the condition.")
+    expect(text).not.toContain("No sample matches the conditions.")
+  })
+
+  describe("the checkbox of a row", () => {
+    const patientRows: PatientRow[] = [
+      { patientId: "P1", matchingSamples: 1, samples: 2, cells: [[30]] },
+      { patientId: "P 2", matchingSamples: 2, samples: 2, cells: [[40]] },
+    ]
+    // Two samples of one patient.
+    const sampleRows: SampleRow[] = [
+      { patientId: "P1", sampleId: "S1", cells: [[30]] },
+      { patientId: "P1", sampleId: "S2", cells: [[31]] },
+    ]
+
+    it("is the first cell of each row, has the id of the patient in its name, and is on for a selected patient", () => {
+      const rows = rowsOf(table(patients([field("age")], patientRows), emptyState(), CONFIG, ["P 2", "P9"]))
+      expect(rows.map((row) => checkButtonsIn(row.cells[0] ?? ""))).toEqual([
+        [{ name: "Select the patient P1", text: "", state: "off" }],
+        [{ name: "Select the patient P 2", text: "", state: "on" }],
+      ])
+      expect(rows.map((row) => row.cells.slice(1).flatMap(checkButtonsIn))).toEqual([[], []])
+    })
+
+    it("has the id of the sample in the Samples view, so that two samples of one patient have two checkboxes", () => {
+      // The id of the patient is not the id of a row of the Samples view.
+      const rows = rowsOf(table(samples([field("age")], sampleRows), emptyState(), CONFIG, ["S2", "P1"]))
+      expect(rows.map((row) => checkButtonsIn(row.cells[0] ?? ""))).toEqual([
+        [{ name: "Select the sample S1", text: "", state: "off" }],
+        [{ name: "Select the sample S2", text: "", state: "on" }],
+      ])
+    })
+
+    it("has the light color of the view in a selected row, and not in another row", () => {
+      const rows = rowsOf(table(patients([field("age")], patientRows), emptyState(), CONFIG, ["P 2"]))
+      expect(rows.map((row) => row.attributes.includes("bg-view-tint"))).toEqual([false, true])
+      // A row of the Samples view is selected by the id of the sample, and not by the id of the patient.
+      const tinted = (selected: readonly string[]) => rowsOf(table(samples([field("age")], sampleRows), emptyState(), CONFIG, selected)).map((row) => row.attributes.includes("bg-view-tint"))
+      expect(tinted(["S2"])).toEqual([false, true])
+      expect(tinted(["P1"])).toEqual([false, false])
+    })
+  })
+
+  describe("the checkbox of the header", () => {
+    const rows: PatientRow[] = ["P1", "P2", "P3"].map((patientId) => ({ patientId, matchingSamples: 1, samples: 1, cells: [] }))
+    const box = (selected: readonly string[]) => headerBox(table(patients([], rows), emptyState(), CONFIG, selected))
+
+    it("is on if every row of the page is selected, off if no row of the page is selected, and mixed for a part of the rows", () => {
+      expect(box(["P3", "P1", "P2"])).toEqual({ name: "Select the patients of this page", text: "", state: "on" })
+      expect(box([])?.state).toBe("off")
+      expect(box(["P2"])?.state).toBe("mixed")
+    })
+
+    it("does not count a selected row of another page", () => {
+      expect(box(["P0", "P4"])?.state).toBe("off")
+      expect(box(["P0", "P1", "P2", "P3", "P4"])?.state).toBe("on")
+    })
+
+    it("names the samples in the Samples view, and stands for the samples of the page, and not for their patients", () => {
+      const sampleRows: SampleRow[] = [{ patientId: "P1", sampleId: "S1", cells: [[1]] }, { patientId: "P1", sampleId: "S2", cells: [[2]] }]
+      const box = (selected: readonly string[]) => headerBox(table(samples([field("age")], sampleRows), emptyState(), CONFIG, selected))
+      expect(box([])).toEqual({ name: "Select the samples of this page", text: "", state: "off" })
+      expect(box(["S1"])?.state).toBe("mixed")
+      expect(box(["S2", "S1"])?.state).toBe("on")
+      expect(box(["P1"])?.state).toBe("off")
+    })
+
+    it("is not in the header of a page without a row", () => {
+      expect(headerBox(table(patients([field("age")], []), emptyState(), CONFIG, ["P1"]))).toBeUndefined()
+    })
   })
 
   describe("the link of a header", () => {

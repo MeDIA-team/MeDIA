@@ -11,12 +11,20 @@ export function Pane({ title, children }: { title: string, children: ReactNode }
   )
 }
 
-/** One section of a pane: the name of the section, and the choices or the inputs. */
-export function PaneSection({ label, children }: { label: string, children: ReactNode }) {
+/**
+ * One section of a pane: the name of the section, and the choices or the inputs.
+ *
+ * @param note A short text at the end of the line of the name, for example a count.
+ * @param marked Whether the section has the light color of the view, for a section that a person must not miss.
+ */
+export function PaneSection({ label, note, marked = false, children }: { label: string, note?: string, marked?: boolean, children: ReactNode }) {
   const id = useId()
   return (
-    <div role="group" aria-labelledby={id} className="border-b border-gray-100 px-3 pt-2 pb-2.5 last:border-b-0">
-      <h3 id={id} className="mb-1 font-semibold">{label}</h3>
+    <div role="group" aria-labelledby={id} className={`border-b border-gray-100 px-3 pt-2 pb-2.5 last:border-b-0 ${marked ? "bg-view-tint" : ""}`}>
+      <div className="mb-1 flex items-baseline gap-2">
+        <h3 id={id} className="min-w-0 flex-1 font-semibold">{label}</h3>
+        {note !== undefined && <span className="flex-none text-xs text-gray-500 tabular-nums">{note}</span>}
+      </div>
       {children}
     </div>
   )

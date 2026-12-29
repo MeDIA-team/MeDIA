@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useSyncExternalStore } from "react"
 
 /**
  * The attribute that the `html` element has after React hydrates the page.
@@ -19,4 +19,20 @@ export function useHydratedAttribute(): void {
   useEffect(() => {
     document.documentElement.setAttribute(HYDRATED_ATTRIBUTE, "")
   }, [])
+}
+
+function subscribeToNothing(): () => void {
+  return () => undefined
+}
+
+/**
+ * Whether the component renders in the browser after the hydration.
+ *
+ * The value is `false` on the server and during the hydration, so the two render the same
+ * HTML. A component shows a value of the storage of the browser only after the value is
+ * `true`. Before, the component does not know the value, and a default value would be
+ * wrong for a moment.
+ */
+export function useHydrated(): boolean {
+  return useSyncExternalStore(subscribeToNothing, () => true, () => false)
 }

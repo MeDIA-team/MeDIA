@@ -1,6 +1,8 @@
 /** The view of a request. The Patients view counts and lists patients, and the Samples view counts and lists samples. */
 export type View = "patients" | "samples"
 
+export const VIEWS: readonly View[] = ["patients", "samples"]
+
 /**
  * The condition of a `string` field, without the field `dataType`.
  *

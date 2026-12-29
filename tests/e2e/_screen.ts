@@ -16,16 +16,22 @@ export async function openScreen(page: Page, path: string): Promise<void> {
   await page.locator("main:not([aria-busy=true])").waitFor({ state: "attached" })
 }
 
-/** The headers of the table, without the mark of the sort order. */
+/** The headers of the columns of the table, without the mark of the sort order. The first cell of the header has the checkbox of the rows, and is not a column. */
 export async function headerTexts(page: Page): Promise<string[]> {
-  return (await page.locator("thead th").allInnerTexts()).map((text) => text.replace(/[▲▼]/g, "").trim())
+  return (await page.locator("thead th").allInnerTexts()).slice(1).map((text) => text.replace(/[▲▼]/g, "").trim())
+}
+
+/** The cells of each row of the table, in the column with the header. */
+async function columnCells(page: Page, header: string): Promise<string> {
+  const index = (await headerTexts(page)).indexOf(header)
+  if (index < 0) throw new Error(`The table has no column ${JSON.stringify(header)}.`)
+  // The cell of the checkbox is the first cell of a row.
+  return `tbody tr td:nth-child(${String(index + 2)})`
 }
 
 /** The text of the cell of each row of the table, in the column with the header. */
 export async function columnTexts(page: Page, header: string): Promise<string[]> {
-  const index = (await headerTexts(page)).indexOf(header)
-  if (index < 0) throw new Error(`The table has no column ${JSON.stringify(header)}.`)
-  return page.locator(`tbody tr td:nth-child(${index + 1})`).allInnerTexts()
+  return page.locator(await columnCells(page, header)).allInnerTexts()
 }
 
 /** The link of the header of a column, which changes the sort order. Another part of a view can have a link with the name of a column. */
@@ -100,7 +106,43 @@ export async function columnBoxesOf(part: Locator): Promise<ColumnBox[]> {
 
 /** For each row of the table, whether the cell of the data availability column with the header tells that the data are available. */
 export async function availabilityTexts(page: Page, header: string): Promise<boolean[]> {
-  const index = (await headerTexts(page)).indexOf(header)
-  if (index < 0) throw new Error(`The table has no column ${JSON.stringify(header)}.`)
-  return page.locator(`tbody tr td:nth-child(${String(index + 1)}) [role=img]`).evaluateAll((marks) => marks.map((mark) => mark.getAttribute("aria-label") === "Available"))
+  return page.locator(`${await columnCells(page, header)} [role=img]`).evaluateAll((marks) => marks.map((mark) => mark.getAttribute("aria-label") === "Available"))
+}
+
+/** The line above the table with the selected rows of the view. The Conditions pane of the Samples view also has a part with the name of the selected patients. */
+export function selectionBar(page: Page, view: "patients" | "samples"): Locator {
+  return page.locator("main section").getByRole("group", { name: `Selected ${view}`, exact: true })
+}
+
+/** The checkbox of the row with the id: the id of a patient in the Patients view, and the id of a sample in the Samples view. */
+export function rowBox(page: Page, view: "patients" | "samples", id: string): Locator {
+  return page.locator("tbody").getByRole("checkbox", { name: `Select the ${view === "patients" ? "patient" : "sample"} ${id}`, exact: true })
+}
+
+/** The checkbox of the header of the table, which stands for the rows of the page. */
+export function pageBox(page: Page): Locator {
+  return page.locator("thead").getByRole("checkbox")
+}
+
+/** For each row of the table, whether the checkbox of the row is on. */
+export async function rowStates(page: Page): Promise<boolean[]> {
+  return page.locator("tbody").getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => box.getAttribute("aria-checked") === "true"))
+}
+
+/** The ids of the selected rows of a view in the storage of the browser, in the order of the storage. */
+export async function storedSelection(page: Page, view: "patients" | "samples"): Promise<string[]> {
+  const text = await page.evaluate((key) => window.localStorage.getItem(key), `media.selected.${view}`)
+  return text === null ? [] : JSON.parse(text) as string[]
+}
+
+/** Stores the ids as the selected rows of a view, as the app does. The page must be a page of the app. */
+export async function storeSelection(page: Page, view: "patients" | "samples", ids: readonly string[]): Promise<void> {
+  await page.evaluate(([key, text]) => {
+    window.localStorage.setItem(key ?? "", text ?? "")
+  }, [`media.selected.${view}`, JSON.stringify(ids)])
+}
+
+/** The number of selected patients in the bar at the top of a view. */
+export function selectedPatientsText(page: Page): Locator {
+  return page.locator("header").getByText(/^Selected patients: /)
 }

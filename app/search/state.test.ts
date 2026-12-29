@@ -10,6 +10,8 @@ import {
   emptyState,
   hrefAfterColumns,
   hrefOf,
+  matchingIdsHref,
+  needsSelectedPatients,
   nextSort,
   parseLimit,
   readState,
@@ -18,6 +20,7 @@ import {
   withDataType,
   withMode,
   withRange,
+  withSelectedPatients,
   withTable,
   withValue,
   withoutCondition,
@@ -423,12 +426,21 @@ describe("a change of the conditions", () => {
     expect(withMode(selected, "any").selectedPatients).toBe(true)
   })
 
+  it("makes the condition on the selected patients active or not active, and keeps the other conditions", () => {
+    const active = withSelectedPatients(start, true)
+    expect(active).toEqual({ ...start, selectedPatients: true, patients: { ...start.patients, page: 1 }, samples: { ...start.samples, page: 1 } })
+    expect(withSelectedPatients(active, true)).toEqual(active)
+    expect(withSelectedPatients(active, false)).toEqual({ ...active, selectedPatients: false })
+    expect(hrefOf("samples", withSelectedPatients(stateOf("v.sex=male"), true))).toBe("/samples?v.sex=male&selected=1")
+  })
+
   it.each([
     ["a value", (state: UrlState) => withValue(CONFIG, state, "sex", "female", true)],
     ["a range", (state: UrlState) => withRange(CONFIG, state, "age", 1, 2)],
     ["a data type", (state: UrlState) => withDataType(CONFIG, state, "16sSequencing", true)],
     ["the mode", (state: UrlState) => withMode(state, "sample")],
     ["a removed condition", (state: UrlState) => withoutCondition(state, "sex")],
+    ["the condition on the selected patients", (state: UrlState) => withSelectedPatients(state, true)],
   ])("starts the tables of both views at the first page after a change of %s, because other conditions give other rows", (_, change) => {
     const changed = change(start)
     expect(changed.patients).toEqual({ ...start.patients, page: 1 })
@@ -448,5 +460,32 @@ describe("valuesHref", () => {
     const state = stateOf("v.sex=male&none=sex&max.samplingDate=2020-01-01&dt=bloodTest")
     const read = readState(CONFIG, META_FIELDS, new URL(valuesHref("patients", state, "sex", "x"), "http://localhost").searchParams)
     expect(read).toEqual({ ok: true, state })
+  })
+})
+
+describe("matchingIdsHref", () => {
+  it("has the view and the conditions, and not the tables", () => {
+    const state = stateOf("v.sex=male&min.age=20&dt=bloodTest&mode=any&selected=1&p.page=3&s.sort=f%3Aage")
+    expect(matchingIdsHref("samples", state)).toBe("/matching-ids/samples?dt=bloodTest&mode=any&v.sex=male&min.age=20&selected=1")
+    expect(matchingIdsHref("patients", withTable(state, "patients", { page: 9, pageSize: 100 }))).toBe("/matching-ids/patients?dt=bloodTest&mode=any&v.sex=male&min.age=20&selected=1")
+  })
+
+  it("has no query for a state without a condition", () => {
+    expect(matchingIdsHref("patients", stateOf("p.page=3&s.size=100"))).toBe("/matching-ids/patients")
+  })
+})
+
+describe("needsSelectedPatients", () => {
+  it("is true only for the Samples view with the active condition on the selected patients", () => {
+    expect(needsSelectedPatients("samples", new URLSearchParams("v.sex=male&selected=1"))).toBe(true)
+    expect(needsSelectedPatients("patients", new URLSearchParams("v.sex=male&selected=1"))).toBe(false)
+    expect(needsSelectedPatients("samples", new URLSearchParams("v.sex=male"))).toBe(false)
+    expect(needsSelectedPatients("samples", new URLSearchParams(""))).toBe(false)
+  })
+
+  it("is false for a value that readState does not read as the active condition", () => {
+    expect(needsSelectedPatients("samples", new URLSearchParams("selected=0"))).toBe(false)
+    expect(needsSelectedPatients("samples", new URLSearchParams("selected="))).toBe(false)
+    expect(needsSelectedPatients("samples", new URLSearchParams("v.selected=1"))).toBe(false)
   })
 })

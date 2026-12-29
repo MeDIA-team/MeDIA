@@ -1,16 +1,18 @@
 import { useEffect, useState, type ReactNode } from "react"
-import { Link, useFetcher, useNavigate } from "react-router"
+import { Link, useNavigate } from "react-router"
 
 import type { Config, DataTypeNode, Field } from "~/data-files/config"
-import type { loader as valuesLoader } from "~/routes/values"
 import type { View } from "~/search/conditions"
-import { byCodePoints, hrefOf, parseLimit, valuesHref, withDataType, withMode, withRange, withValue, type UrlState } from "~/search/state"
-import type { FieldCounts, ValueCounts } from "~/search/view.server"
+import { byCodePoints, hrefOf, parseLimit, valuesHref, withDataType, withMode, withRange, withSelectedPatients, withValue, type UrlState } from "~/search/state"
+import { SELECTED_KEY, parseSelected } from "~/search/stored-selection"
+import { requestValues } from "~/search/view-request"
+import type { FieldCounts, ValueCounts, ValuesData } from "~/search/view.server"
 
 import { CheckLink } from "./check-link"
 import { formatCount } from "./counts"
 import { MODE_NAMES, NO_VALUE, fieldLabel, labelOf, valueText } from "./labels"
 import { Pane, PaneSection } from "./pane"
+import { useStoredText } from "./use-stored-text"
 
 /** The number of values that a field lists before a person opens the other values. */
 export const FIRST_VALUES = 6
@@ -183,22 +185,31 @@ function SearchedValues(props: Values) {
   const label = labelOf(field, field.id)
   const [typed, setTyped] = useState("")
   const text = typed.trim()
-  const { load, data } = useFetcher<typeof valuesLoader>()
+  // `null` for a request that failed.
+  const [data, setData] = useState<ValuesData | null | undefined>(undefined)
   // The counts depend on the conditions, so the address changes with the conditions, and the pane asks again.
   const href = valuesHref(view, state, field.id, text)
+  // The counts also depend on the selected patients while the condition on the selected patients is active.
+  const patientsText = useStoredText(SELECTED_KEY.patients)
+  const sentPatients = view === "samples" && state.selectedPatients ? patientsText : null
   useEffect(() => {
     if (text === "") return
+    const controller = new AbortController()
     const timer = setTimeout(() => {
-      void load(href)
+      requestValues(href, { selectedPatients: parseSelected(sentPatients) }, controller.signal).then(setData, () => {
+        // The pane ends a request before the next request, and such a request is not a request that failed.
+        if (!controller.signal.aborted) setData(null)
+      })
     }, SEARCH_DELAY)
     return () => {
       clearTimeout(timer)
+      controller.abort()
     }
-  }, [text, href, load])
+  }, [text, href, sentPatients])
 
   // An answer for another text is not the answer for the text of the input.
   const answer = text !== "" && data?.status === "ready" && data.field === field.id && data.text === text ? data.values : null
-  const failed = text !== "" && data !== undefined && data.status !== "ready"
+  const failed = text !== "" && data !== undefined && data?.status !== "ready"
   const found = new Set(answer?.values.map((item) => item.value))
   const known = new Map(counts.selected.map((item) => [item.value, item.count]))
   // The values of a condition are in ascending order in a state.
@@ -328,16 +339,37 @@ function RangeField({ view, config, state, field }: Shown & { field: Field }) {
 }
 
 /**
- * The Conditions pane of a view: the condition on data types, and then the condition of
- * each field in the order of the config file.
+ * The condition on the selected patients: only the samples of the selected patients.
+ *
+ * The number next to the name is the number of selected patients, and not a count of
+ * samples as the numbers next to the other choices. The choice also works without a
+ * selected patient: no sample then matches, as the condition tells.
+ */
+function SelectedPatients({ view, state, count }: Pick<Shown, "view" | "state"> & { count: number }) {
+  const active = state.selectedPatients
+  const text = "Only the samples of the selected patients"
+  return (
+    <PaneSection label="Selected patients" note={formatCount(count)} marked={active}>
+      <CheckLink to={hrefOf(view, withSelectedPatients(state, !active))} checked={active} title={text} muted={count === 0} wrap>{text}</CheckLink>
+    </PaneSection>
+  )
+}
+
+/**
+ * The Conditions pane of a view: the condition on the selected patients in the Samples
+ * view, the condition on data types, and then the condition of each field in the order
+ * of the config file.
  *
  * A change of a condition is a move to another URL, so the pane has no conditions of its
  * own. Next to each value, the pane shows the count of the value.
+ *
+ * @param selectedPatients The number of selected patients.
  */
-export function ConditionsPane({ view, config, state, valueCounts }: Shown & { valueCounts: ValueCounts }) {
+export function ConditionsPane({ view, config, state, valueCounts, selectedPatients }: Shown & { valueCounts: ValueCounts, selectedPatients: number }) {
   const countsOf = new Map(valueCounts.fields.map((counts) => [counts.field, counts]))
   return (
     <Pane title="Conditions">
+      {view === "samples" && <SelectedPatients view={view} state={state} count={selectedPatients} />}
       <DataTypes view={view} config={config} state={state} counts={valueCounts.dataTypes} />
       {config.filter.fields.map((field) => {
         if (field.id === "dataType") return null

@@ -5,9 +5,11 @@ import type { Config, FieldType } from "~/data-files/config"
 import { columnToken } from "~/search/columns"
 import type { Column, SortKey, View } from "~/search/conditions"
 import type { Cell } from "~/search/rows.server"
+import { selectionState } from "~/search/selection"
 import { hrefOf, nextSort, withTable, type UrlState } from "~/search/state"
 import type { ViewResult } from "~/search/view.server"
 
+import { CheckButton } from "./check-button"
 import { EMPTY_TEXT, dataTypeLabel, fieldLabel } from "./labels"
 
 /** The largest number of values that a cell shows without a step of the reader. */
@@ -98,16 +100,43 @@ function Header({ view, state, by, title, center, children }: { view: View, stat
   )
 }
 
+/** The selected rows of a view, and the change that a checkbox of the table makes. */
+export interface RowSelection {
+  /** The ids of the selected rows: patient ids in the Patients view, and sample ids in the Samples view. */
+  ids: ReadonlySet<string>
+  /** Changes the rows of a checkbox: one row, or the rows of the page. */
+  press: (rows: readonly string[]) => void
+}
+
 /**
  * The table of a view: one row for each patient or for each sample of the page.
  *
+ * Each row has a checkbox that selects the row. The checkbox of the header selects the
+ * rows of the page, and not the rows of the other pages.
+ *
  * The Patients view always has the column of the number of matching samples, which is
- * the first column. The other columns are the chosen columns. Without a chosen column,
- * the Samples view has no column, and tells where to choose a column.
+ * the first column after the checkbox. The other columns are the chosen columns. Without
+ * a chosen column, the Samples view has no column, and tells where to choose a column.
+ *
+ * @param noSelectedPatient Whether no sample matches because the condition on the selected patients is active without a selected patient.
  */
-export function DataTable({ config, state, result }: { config: Config, state: UrlState, result: ViewResult }) {
+export function DataTable({ config, state, result, selection, noSelectedPatient = false }: { config: Config, state: UrlState, result: ViewResult, selection: RowSelection, noSelectedPatient?: boolean }) {
   const { view, columns } = result
   if (view === "samples" && columns.length === 0) return <p className="px-3 py-6 text-center text-gray-500">The table has no column. Choose a column in the Columns pane.</p>
+  const unit = view === "patients" ? "patient" : "sample"
+  const rowIds = result.view === "patients" ? result.rows.map((row) => row.patientId) : result.rows.map((row) => row.sampleId)
+  const checkCell = (id: string): ReactNode => (
+    <td className="w-px border-b border-gray-100 py-1.5 pr-1 pl-2.5 align-top">
+      <CheckButton
+        state={selection.ids.has(id) ? "on" : "off"}
+        label={`Select the ${unit} ${id}`}
+        onPress={() => {
+          selection.press([id])
+        }}
+      />
+    </td>
+  )
+  const rowClass = (id: string): string | undefined => (selection.ids.has(id) ? "bg-view-tint" : undefined)
   const cellClass = (column: Column): string => (column.kind === "availability" ? "border-l border-l-gray-100 text-center" : "text-left")
   const idClass = (column: Column): string => (column.kind === "field" && (column.field === "patientId" || column.field === "sampleId") ? " font-mono text-[11.5px]" : "")
   const cells = (row: { cells: Cell[] }): ReactNode => columns.map((column, index) => (
@@ -120,6 +149,17 @@ export function DataTable({ config, state, result }: { config: Config, state: Ur
       <table className="w-full border-collapse text-xs">
         <thead>
           <tr>
+            <th scope="col" className="w-px border-b border-gray-300 bg-gray-50 py-1.5 pr-1 pl-2.5 align-bottom">
+              {rowIds.length > 0 && (
+                <CheckButton
+                  state={selectionState(selection.ids, rowIds)}
+                  label={`Select the ${unit}s of this page`}
+                  onPress={() => {
+                    selection.press(rowIds)
+                  }}
+                />
+              )}
+            </th>
             {view === "patients" && <Header view={view} state={state} by={MATCHING_SAMPLES} title="The number of samples of the patient that match the conditions, of all samples of the patient" center={false}>Matching samples</Header>}
             {columns.map((column) => {
               const { label, title } = columnLabel(config, column)
@@ -130,7 +170,8 @@ export function DataTable({ config, state, result }: { config: Config, state: Ur
         <tbody>
           {result.view === "patients"
             ? result.rows.map((row) => (
-                <tr key={row.patientId}>
+                <tr key={row.patientId} className={rowClass(row.patientId)}>
+                  {checkCell(row.patientId)}
                   <td className="border-b border-gray-100 px-2.5 py-1.5 align-top whitespace-nowrap tabular-nums">
                     <b className="font-semibold">{row.matchingSamples}</b>
                     {` of ${row.samples}`}
@@ -138,10 +179,21 @@ export function DataTable({ config, state, result }: { config: Config, state: Ur
                   {cells(row)}
                 </tr>
               ))
-            : result.rows.map((row) => <tr key={row.sampleId}>{cells(row)}</tr>)}
+            : result.rows.map((row) => (
+                <tr key={row.sampleId} className={rowClass(row.sampleId)}>
+                  {checkCell(row.sampleId)}
+                  {cells(row)}
+                </tr>
+              ))}
         </tbody>
       </table>
-      {result.rows.length === 0 && <p className="px-3 py-6 text-center text-gray-500">{`No ${view === "patients" ? "patient" : "sample"} matches the conditions.`}</p>}
+      {result.rows.length === 0 && (
+        <p className="px-3 py-6 text-center text-gray-500">
+          {noSelectedPatient
+            ? "No patient is selected, so no sample matches the condition on the selected patients. Select patients in the Patients view, or remove the condition."
+            : `No ${unit} matches the conditions.`}
+        </p>
+      )}
     </div>
   )
 }

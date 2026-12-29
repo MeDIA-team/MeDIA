@@ -8,8 +8,8 @@ export function meta() {
 }
 
 /**
- * The route has no loader on the server: the columns of the view are in the storage of
- * the browser, so only the browser can ask for the result.
+ * The route has no loader on the server: the columns of the view and the selected
+ * patients are in the storage of the browser, so only the browser can ask for the result.
  */
 export function clientLoader({ request }: Route.ClientLoaderArgs) {
   return requestStoredView("samples", request)
@@ -20,5 +20,5 @@ export function HydrateFallback() {
 }
 
 export default function Samples({ loaderData }: Route.ComponentProps) {
-  return <ViewScreen data={loaderData} />
+  return <ViewScreen data={loaderData.data} patientsText={loaderData.patientsText} />
 }

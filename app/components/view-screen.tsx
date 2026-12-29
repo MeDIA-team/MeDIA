@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Link, useLocation, useNavigate, useNavigation, useRevalidator } from "react-router"
 
 import { browserTexts } from "~/browser-storage"
+import { useHydrated } from "~/hydrated"
 import { chosenColumns, sameColumns, tokensOf } from "~/search/columns"
 import type { Column, View } from "~/search/conditions"
-import { hrefAfterColumns, hrefOf, readState, type UrlState } from "~/search/state"
+import { hrefAfterColumns, hrefOf, matchingIdsHref, readState, withSelectedPatients, type UrlState } from "~/search/state"
 import { COLUMNS_KEY, parseColumns, writeColumns } from "~/search/stored-columns"
+import { requestMatchingIds } from "~/search/view-request"
 import type { ViewData, ViewResult } from "~/search/view.server"
 
 import { ColumnsPane } from "./columns-pane"
@@ -14,7 +16,9 @@ import { ConditionsPane } from "./conditions-pane"
 import { CountsSummary } from "./counts"
 import { DataTable } from "./data-table"
 import { Pager } from "./pager"
+import { SelectionBar } from "./selection-bar"
 import { TopBar } from "./top-bar"
+import { useSelection, useStoredSelection } from "./use-selection"
 import { useStoredText } from "./use-stored-text"
 
 function Notice({ title, children }: { title: string, children: ReactNode }) {
@@ -51,13 +55,18 @@ export function linkState(data: Ready, next: { pathname: string, search: string 
 }
 
 /**
- * The result of a view: the Conditions pane, the table with its counts, and the Columns pane.
+ * The result of a view: the Conditions pane, the table with its counts and with the
+ * selected rows, and the Columns pane.
  *
  * The columns of the table are in the storage of the browser, and the table has the
  * columns of its request. After the columns in the storage change, in this tab or in
- * another tab, the view asks for the result again.
+ * another tab, the view asks for the result again. The view also asks again after the
+ * selected patients change in another tab, while the result has only the samples of the
+ * selected patients.
+ *
+ * @param patientsText The text of the storage with the selected patients whose ids the request of the result had, or `null` for a request without ids.
  */
-function Result({ data, result, state }: { data: Ready, result: ViewResult, state: UrlState }) {
+function Result({ data, result, state, patientsText }: { data: Ready, result: ViewResult, state: UrlState, patientsText: string | null }) {
   const { view, config, metaFields } = data
   const navigate = useNavigate()
   const { revalidate } = useRevalidator()
@@ -85,15 +94,46 @@ function Result({ data, result, state }: { data: Ready, result: ViewResult, stat
     setRefused(!writeColumns(browserTexts, view, tokensOf(config, view, columns)))
   }
 
+  const patients = useStoredSelection("patients")
+  // The condition of the result, and not of the URL that the app moves to: the request for that URL has the ids of the storage.
+  const onlySelectedPatients = view === "samples" && data.state.selectedPatients
+  // The text of the last request for other patients. The view asks one time for one text.
+  const askedPatients = useRef<{ text: string | null } | null>(null)
+  useEffect(() => {
+    if (!onlySelectedPatients || patients.text === patientsText) {
+      askedPatients.current = null
+      return
+    }
+    if (askedPatients.current?.text === patients.text) return
+    askedPatients.current = { text: patients.text }
+    void revalidate()
+  }, [onlySelectedPatients, patients.text, patientsText, revalidate])
+
+  const selection = useSelection(view, (signal) => {
+    const selectedPatients = view === "samples" && state.selectedPatients ? [...patients.ids] : []
+    return requestMatchingIds(matchingIdsHref(view, state), { selectedPatients }, signal)
+  })
+
   return (
     <div className="grid grid-cols-[290px_minmax(0,1fr)_230px] items-start gap-3">
-      <ConditionsPane view={view} config={config} state={state} valueCounts={result.valueCounts} />
+      <ConditionsPane view={view} config={config} state={state} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} />
       <section className="rounded-lg border border-gray-200 bg-white">
         <div className="border-b border-gray-100 px-3 py-2">
           <CountsSummary view={view} counts={result.counts} />
         </div>
-        <ConditionChips view={view} config={config} state={state} />
-        <DataTable config={config} state={state} result={result} />
+        <ConditionChips view={view} config={config} state={state} selectedPatients={patients.ids.size} />
+        <SelectionBar
+          view={view}
+          count={selection.ids.size}
+          selectingAll={selection.selectingAll}
+          canUndo={selection.canUndo}
+          problem={selection.problem}
+          samplesHref={view === "patients" ? hrefOf("samples", withSelectedPatients(state, true)) : null}
+          onSelectAll={selection.selectAll}
+          onClear={selection.clear}
+          onUndo={selection.undo}
+        />
+        <DataTable config={config} state={state} result={result} selection={selection} noSelectedPatient={view === "samples" && state.selectedPatients && patients.ids.size === 0} />
         <Pager view={view} state={state} page={result.page} lastPage={result.lastPage} total={view === "patients" ? result.counts.patients : result.counts.samples} />
       </section>
       <ColumnsPane view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={choose} />
@@ -101,7 +141,7 @@ function Result({ data, result, state }: { data: Ready, result: ViewResult, stat
   )
 }
 
-function Content({ data, state }: { data: ViewData, state: UrlState | null }) {
+function Content({ data, state, patientsText }: { data: ViewData, state: UrlState | null, patientsText: string | null }) {
   switch (data.status) {
     case "missing":
       return (
@@ -134,17 +174,18 @@ function Content({ data, state }: { data: ViewData, state: UrlState | null }) {
         </Notice>
       )
     case "ready":
-      // Only the browser has the ids of the selected patients, so a request without the ids has no result for this condition.
-      if (data.result === null) return <Waiting>Loading the samples of the selected patients…</Waiting>
-      return <Result data={data} result={data.result} state={state ?? data.state} />
+      return <Result data={data} result={data.result} state={state ?? data.state} patientsText={patientsText} />
   }
 }
 
 /** The frame of a view, in the colors of the view: the bar at the top, and the content. */
 function Frame({ view, hrefs, busy, children }: { view: View, hrefs: Record<View, string>, busy: boolean, children: ReactNode }) {
+  // The HTML of the server has no number, because only the browser has the selected patients.
+  const hydrated = useHydrated()
+  const patients = useStoredSelection("patients")
   return (
     <div data-view={view} className="min-h-screen bg-gray-100 text-[13px] leading-snug text-gray-800">
-      <TopBar view={view} hrefs={hrefs} />
+      <TopBar view={view} hrefs={hrefs} selectedPatients={hydrated ? patients.ids.size : null} />
       <main className={`p-3 transition-opacity ${busy ? "opacity-60" : ""}`} aria-busy={busy}>
         {children}
       </main>
@@ -152,8 +193,12 @@ function Frame({ view, hrefs, busy, children }: { view: View, hrefs: Record<View
   )
 }
 
-/** A view: the bar at the top, and the result of the request or the reason for no result. */
-export function ViewScreen({ data }: { data: ViewData }) {
+/**
+ * A view: the bar at the top, and the result of the request or the reason for no result.
+ *
+ * @param patientsText The text of the storage with the selected patients whose ids the request had, or `null` for a request without ids.
+ */
+export function ViewScreen({ data, patientsText }: { data: ViewData, patientsText: string | null }) {
   const navigation = useNavigation()
   const revalidator = useRevalidator()
   const state = data.status === "ready" ? linkState(data, navigation.location) : null
@@ -163,7 +208,7 @@ export function ViewScreen({ data }: { data: ViewData }) {
     : { patients: "/patients", samples: "/samples" }
   return (
     <Frame view={data.view} hrefs={hrefs} busy={navigation.state === "loading" || revalidator.state === "loading"}>
-      <Content data={data} state={state} />
+      <Content data={data} state={state} patientsText={patientsText} />
     </Frame>
   )
 }

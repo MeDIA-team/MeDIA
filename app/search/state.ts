@@ -2,7 +2,7 @@ import { dataTypeNodes, type Config, type Field, type FieldType } from "../data-
 import { isDate } from "../data-files/entry"
 
 import { allColumns, columnToken, readToken, sortAfter, type MetaFields } from "./columns"
-import type { Column, Conditions, DataTypeCondition, DataTypeMode, RangeCondition, Sort, SortKey, ValueCondition, View } from "./conditions"
+import { VIEWS, type Column, type Conditions, type DataTypeCondition, type DataTypeMode, type RangeCondition, type Sort, type SortKey, type ValueCondition, type View } from "./conditions"
 
 /** The numbers of rows of a page that a table offers. */
 export const PAGE_SIZES = [10, 30, 100] as const
@@ -57,7 +57,6 @@ const ON = "1"
 
 const MODES: readonly DataTypeMode[] = ["sample", "patient", "any"]
 const DEFAULT_MODE: DataTypeMode = "sample"
-const VIEWS: readonly View[] = ["patients", "samples"]
 
 /** The fields that have a condition with values: the `string` fields other than `dataType`. */
 export function valueFields(config: Config): Field[] {
@@ -319,6 +318,26 @@ export function valuesHref(view: View, state: UrlState, fieldId: string, text: s
 }
 
 /**
+ * The address that returns the ids of all rows of a view that match the conditions of
+ * the state. Like `valuesHref`, the address has only the conditions of the state.
+ */
+export function matchingIdsHref(view: View, state: UrlState): string {
+  const { values, ranges, dataTypes, selectedPatients } = state
+  const query = writeState({ ...emptyState(), values, ranges, dataTypes, selectedPatients }).toString()
+  return `/matching-ids/${view}${query === "" ? "" : `?${query}`}`
+}
+
+/**
+ * Whether a request of a view for the query of a URL needs the ids of the selected
+ * patients: a request of the Samples view with the active condition on the selected
+ * patients. The browser decides with this function, before the browser has the config
+ * file that `readState` needs.
+ */
+export function needsSelectedPatients(view: View, params: URLSearchParams): boolean {
+  return view === "samples" && params.get(SELECTED_PATIENTS) === ON
+}
+
+/**
  * The conditions of a request of a view.
  *
  * @param selectedPatients The ids of the selected patients, which only the browser has.
@@ -412,6 +431,11 @@ export function withDataType(config: Config, state: UrlState, id: string, select
 /** The state with another mode of the condition on data types. */
 export function withMode(state: UrlState, mode: DataTypeMode): UrlState {
   return withConditions(state, { dataTypes: { ...state.dataTypes, mode } })
+}
+
+/** The state with the condition on the selected patients active or not active. */
+export function withSelectedPatients(state: UrlState, active: boolean): UrlState {
+  return withConditions(state, { selectedPatients: active })
 }
 
 /**

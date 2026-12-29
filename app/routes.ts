@@ -6,4 +6,5 @@ export default [
   route("samples", "routes/samples.tsx"),
   route("result/:view", "routes/result.ts"),
   route("values", "routes/values.ts"),
+  route("matching-ids/:view", "routes/matching-ids.ts"),
 ] satisfies RouteConfig

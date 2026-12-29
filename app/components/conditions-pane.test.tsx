@@ -32,13 +32,23 @@ function withField(counts: FieldCounts): ValueCounts {
   return { ...VALUE_COUNTS, fields: VALUE_COUNTS.fields.map((field) => (field.field === counts.field ? counts : field)) }
 }
 
-function pane(query = "", valueCounts: ValueCounts = VALUE_COUNTS, view: View = "samples", config: Config = CONFIG): string {
-  return render(<ConditionsPane view={view} config={config} state={stateOf(query, config)} valueCounts={valueCounts} />, `/${view}`)
+function pane(query = "", valueCounts: ValueCounts = VALUE_COUNTS, view: View = "samples", config: Config = CONFIG, selectedPatients = 0): string {
+  return render(<ConditionsPane view={view} config={config} state={stateOf(query, config)} valueCounts={valueCounts} selectedPatients={selectedPatients} />, `/${view}`)
+}
+
+function headingsOf(html: string): string[] {
+  return [...html.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map(([, heading = ""]) => textOf(heading))
 }
 
 describe("ConditionsPane", () => {
   it("has the condition on data types first, and then the condition of each field in the order of the config file", () => {
-    expect([...pane().matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map(([, heading = ""]) => textOf(heading))).toEqual(["Data type", "Patient ID", "Sample ID", "Sex", "Age", "Sampling date"])
+    expect(headingsOf(pane("", VALUE_COUNTS, "patients"))).toEqual(["Data type", "Patient ID", "Sample ID", "Sex", "Age", "Sampling date"])
+  })
+
+  it("has the condition on the selected patients before the other conditions in the Samples view, and not in the Patients view, which does not have the condition", () => {
+    expect(headingsOf(pane())).toEqual(["Selected patients", "Data type", "Patient ID", "Sample ID", "Sex", "Age", "Sampling date"])
+    expect(headingsOf(pane("selected=1", VALUE_COUNTS, "patients", CONFIG, 5))).not.toContain("Selected patients")
+    expect(pane("selected=1", VALUE_COUNTS, "patients", CONFIG, 5)).not.toContain("Only the samples of the selected patients")
   })
 
   it("has the id of a field or of a data type as the name if the label is empty", () => {
@@ -47,10 +57,47 @@ describe("ConditionsPane", () => {
       selector: { dataAvailabilityLabel: "", dataType: [{ id: "group", label: "", child: [{ id: "bloodTest", label: "" }] }] },
     }
     const html = pane("", { dataTypes: [{ id: "bloodTest", count: 1 }], fields: [{ field: "patientId", values: [], selected: [], noValue: null }] }, "samples", config)
-    expect([...html.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map(([, heading = ""]) => textOf(heading))).toEqual(["dataType", "patientId", "age"])
+    expect(headingsOf(html)).toEqual(["Selected patients", "dataType", "patientId", "age"])
     expect(textOf(/<summary[^>]*>(.*?)<\/summary>/.exec(html)?.[1] ?? "")).toBe("group")
     expect(checkboxesIn(groupOf(html, "dataType")).map((choice) => choice.text)).toEqual(["bloodTest"])
     expect(html).toContain("aria-label=\"age: from\"")
+  })
+})
+
+describe("the condition on the selected patients", () => {
+  const selected = (query: string, count: number): string => groupOf(pane(query, VALUE_COUNTS, "samples", CONFIG, count), "Selected patients")
+
+  it("has one choice that makes the condition active, and that starts the tables at the first page", () => {
+    expect(checkboxesIn(selected("v.sex=male&s.page=3&p.page=2&s.size=10", 5))).toEqual([
+      { text: "Only the samples of the selected patients", href: "/samples?v.sex=male&selected=1&s.size=10", checked: false, count: "" },
+    ])
+  })
+
+  it("has the choice on for the active condition, with a link that removes only this condition", () => {
+    expect(checkboxesIn(selected("v.sex=male&selected=1&s.page=3", 5))).toEqual([
+      { text: "Only the samples of the selected patients", href: "/samples?v.sex=male", checked: true, count: "" },
+    ])
+  })
+
+  it("has the number of selected patients next to its name, and not next to the choice, where a number is a count of samples", () => {
+    const html = selected("", 1234)
+    expect(textOf(html)).toBe("Selected patients 1,234 Only the samples of the selected patients")
+    expect(html.indexOf("1,234")).toBeLessThan(html.indexOf("role=\"checkbox\""))
+    expect(textOf(selected("", 0))).toBe("Selected patients 0 Only the samples of the selected patients")
+  })
+
+  it("has the light color of the view only while the condition is active, so that a person does not miss the condition", () => {
+    const tinted = (html: string): boolean => (/^<div role="group"[^>]*>/.exec(html)?.[0] ?? "").includes("bg-view-tint")
+    expect(tinted(selected("selected=1", 5))).toBe(true)
+    expect(tinted(selected("", 5))).toBe(false)
+    expect(tinted(groupOf(pane("selected=1", VALUE_COUNTS, "samples", CONFIG, 5), "Sex"))).toBe(false)
+  })
+
+  it("offers the choice also without a selected patient, in a light color like a choice that matches no row", () => {
+    expect(selected("", 0)).toContain("text-gray-400")
+    expect(selected("", 5)).not.toContain("text-gray-400")
+    // The active choice is not light, so that a person sees the condition that gives no sample.
+    expect(selected("selected=1", 0)).not.toContain("text-gray-400")
   })
 })
 
@@ -171,7 +218,7 @@ describe("the condition on data types", () => {
     config.selector.dataType = [{ id: "outer", label: "Outer", child: [{ id: "inner", label: "Inner", child: [{ id: "deep", label: "Deep" }] }, { id: "other", label: "Other", child: [{ id: "far", label: "Far" }] }] }]
     const html = pane("dt=deep", { dataTypes: [{ id: "deep", count: 1 }, { id: "far", count: 2 }], fields: [] }, "samples", config)
     expect([...html.matchAll(/<details( open="")?><summary[^>]*>(.*?)<\/summary>/g)].map(([, open, label = ""]) => [textOf(label), open !== undefined])).toEqual([["Outer", true], ["Inner", true], ["Other", false]])
-    expect(checkboxesIn(html).map((choice) => [choice.text, choice.checked, choice.count])).toEqual([["Deep", true, "1"], ["Far", false, "2"]])
+    expect(checkboxesIn(groupOf(html, "Data type")).map((choice) => [choice.text, choice.checked, choice.count])).toEqual([["Deep", true, "1"], ["Far", false, "2"]])
   })
 
   it("has the three modes, marks the mode of the URL, and keeps the selected data types in the link of a mode", () => {

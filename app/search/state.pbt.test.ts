@@ -10,11 +10,14 @@ import type { Column, DataTypeMode, RangeCondition, SortKey, ValueCondition, Vie
 import {
   PAGE_SIZES,
   hrefOf,
+  matchingIdsHref,
+  needsSelectedPatients,
   readState,
   valueFields,
   withDataType,
   withMode,
   withRange,
+  withSelectedPatients,
   withValue,
   withoutCondition,
   withoutConditions,
@@ -107,6 +110,23 @@ describe("the state in a URL", () => {
       expect(queryOf(href).toString()).toBe(queryOf(hrefOf(view === "patients" ? "samples" : "patients", state)).toString())
     }))
   })
+
+  it("tells the browser to send the ids of the selected patients exactly for a request whose conditions use the ids", async () => {
+    await fc.assert(fc.property(cases(), ({ state, view }) => {
+      // The browser reads the URL without the config file, and the web server reads the state with the config file.
+      expect(needsSelectedPatients(view, queryOf(hrefOf(view, state)))).toBe(view === "samples" && state.selectedPatients)
+    }), { numRuns: 300 })
+  })
+
+  it("has the same conditions in the address of the ids of the matching rows, and the default tables", async () => {
+    await fc.assert(fc.property(cases(), ({ config, metaFields, state, view }) => {
+      const href = matchingIdsHref(view, state)
+      expect(new URL(href, "http://localhost").pathname).toBe(`/matching-ids/${view}`)
+      const { values, ranges, dataTypes, selectedPatients } = state
+      const table = { sort: null, page: 1, pageSize: 30 }
+      expect(readState(config, metaFields, queryOf(href))).toEqual({ ok: true, state: { values, ranges, dataTypes, selectedPatients, patients: table, samples: table } })
+    }), { numRuns: 300 })
+  })
 })
 
 /** One change of the conditions of a state. */
@@ -117,6 +137,7 @@ type Change =
   | { kind: "mode", mode: DataTypeMode }
   | { kind: "without", field: string }
   | { kind: "withoutAll" }
+  | { kind: "selectedPatients", active: boolean }
 
 /** A change for the config file. A value and a data type are often a part of the conditions of the state, so that the change removes a part. */
 function change(config: Config, state: UrlState): fc.Arbitrary<Change> {
@@ -133,6 +154,7 @@ function change(config: Config, state: UrlState): fc.Arbitrary<Change> {
     fc.record({ kind: fc.constant("mode" as const), mode: fc.constantFrom<DataTypeMode>("sample", "patient", "any") }),
     fc.record({ kind: fc.constant("without" as const), field: fc.constantFrom(...config.filter.fields.map((field) => field.id)) }),
     fc.constant<Change>({ kind: "withoutAll" }),
+    fc.record({ kind: fc.constant("selectedPatients" as const), active: fc.boolean() }),
   )
 }
 
@@ -150,6 +172,8 @@ function changed(config: Config, state: UrlState, one: Change): UrlState {
       return withoutCondition(state, one.field)
     case "withoutAll":
       return withoutConditions(state)
+    case "selectedPatients":
+      return withSelectedPatients(state, one.active)
   }
 }
 
@@ -198,6 +222,8 @@ function expectedParts(before: ReadonlySet<string>, one: Change): Set<string> {
       return kept((_, field) => field !== one.field)
     case "withoutAll":
       return new Set()
+    case "selectedPatients":
+      return new Set(before)
   }
 }
 
@@ -216,8 +242,8 @@ describe("a change of the conditions", () => {
       const after = changed(config, state, change)
       expect(parts(after)).toEqual(expectedParts(parts(state), change))
       expect(after.dataTypes.mode).toBe(change.kind === "mode" ? change.mode : state.dataTypes.mode)
-      // Only the removal of every condition removes the condition on the selected patients.
-      expect(after.selectedPatients).toBe(change.kind === "withoutAll" ? false : state.selectedPatients)
+      // Only the change of the condition itself and the removal of every condition change the condition on the selected patients.
+      expect(after.selectedPatients).toBe(change.kind === "selectedPatients" ? change.active : change.kind === "withoutAll" ? false : state.selectedPatients)
       expect(after.patients).toEqual({ ...state.patients, page: 1 })
       expect(after.samples).toEqual({ ...state.samples, page: 1 })
     }), { numRuns: 500 })

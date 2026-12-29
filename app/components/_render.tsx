@@ -78,7 +78,7 @@ export function radiosIn(html: string): RenderedChoice[] {
 
 /** The HTML of the group with the heading, for example the condition of one field. The test fails if the HTML does not have exactly one such group. */
 export function groupOf(html: string, heading: string): string {
-  const found = html.split(/(?=<div role="group")/).filter((part) => textOf(/^<div role="group"[^>]*><h3[^>]*>(.*?)<\/h3>/s.exec(part)?.[1] ?? "\u0000") === heading)
+  const found = html.split(/(?=<div role="group")/).filter((part) => textOf(/^<div role="group"[^>]*><div[^>]*><h3[^>]*>(.*?)<\/h3>/s.exec(part)?.[1] ?? "\u0000") === heading)
   if (found.length !== 1) throw new Error(`The HTML has ${found.length} groups with the heading ${JSON.stringify(heading)}.`)
   return found[0] ?? ""
 }

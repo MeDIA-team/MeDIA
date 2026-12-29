@@ -11,8 +11,9 @@ import { CheckMark } from "./check-mark"
  *
  * @param to The address of the view with the other state of the choice.
  * @param title The whole text of the choice, for a text that the pane cuts.
+ * @param wrap Whether a long text continues on the next line. Without `wrap`, the pane cuts a long text.
  */
-export function CheckLink({ to, checked, title, muted = false, children }: { to: string, checked: boolean, title?: string, muted?: boolean, children: ReactNode }) {
+export function CheckLink({ to, checked, title, muted = false, wrap = false, children }: { to: string, checked: boolean, title?: string, muted?: boolean, wrap?: boolean, children: ReactNode }) {
   return (
     <Link
       to={to}
@@ -27,10 +28,10 @@ export function CheckLink({ to, checked, title, muted = false, children }: { to:
         event.preventDefault()
         event.currentTarget.click()
       }}
-      className="group flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-px"
+      className={`group flex min-w-0 flex-1 gap-1.5 rounded-sm py-px ${wrap ? "items-start" : "items-center"}`}
     >
-      <CheckMark state={checked ? "on" : "off"} />
-      <span className={`min-w-0 truncate ${muted && !checked ? "text-gray-400" : ""}`}>{children}</span>
+      <span className={wrap ? "flex h-[1lh] flex-none items-center" : "contents"}><CheckMark state={checked ? "on" : "off"} /></span>
+      <span className={`min-w-0 ${wrap ? "" : "truncate"} ${muted && !checked ? "text-gray-400" : ""}`}>{children}</span>
     </Link>
   )
 }

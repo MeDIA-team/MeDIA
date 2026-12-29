@@ -383,6 +383,8 @@ test("the browser sends the columns in the body of the request for the result, a
   expect(request.method()).toBe("POST")
   expect(request.postDataJSON()).toEqual({
     columns: ["f:research", "f:patientId", "f:researchId", "f:sex", "f:age", "f:diseaseCategory", "f:disease", "f:samplingDate", "m:[\"skinImage\",\"撮影 部位/左右\"]"],
+    // The Patients view does not have the condition on the selected patients, so the request has no ids.
+    selectedPatients: [],
   })
   expect(decodeURIComponent(new URL(request.url()).search)).toBe("?v.sex=Male")
   await expectHeaders(page, ["Matching samples", ...headersOf(FIRST_OF_PATIENTS), "Skin image: 撮影 部位/左右"])

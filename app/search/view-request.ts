@@ -1,8 +1,10 @@
-import { browserTexts } from "../browser-storage"
+import { browserTexts, type StoredTexts } from "../browser-storage"
 
 import type { View } from "./conditions"
+import { needsSelectedPatients } from "./state"
 import { readColumns } from "./stored-columns"
-import type { ViewData } from "./view.server"
+import { SELECTED_KEY, parseSelected } from "./stored-selection"
+import type { MatchingIdsData, ValuesData, ViewData } from "./view.server"
 
 /** The path of the address that answers a request for the result of a view. */
 export function resultPath(view: View): string {
@@ -10,30 +12,65 @@ export function resultPath(view: View): string {
 }
 
 /**
+ * The selected patients in the body of a request. The web server has no other way to get
+ * the ids, because the ids are in the storage of the browser.
+ */
+export interface SelectionBody {
+  /**
+   * The ids of the selected patients, for a request with the condition on the selected
+   * patients. A request without the condition has no id, because the web server does not
+   * use the ids, and the ids of many patients are a large body.
+   */
+  selectedPatients: readonly string[]
+}
+
+/**
  * The state of the browser that a request for the result of a view has in its body. The
  * web server has no other way to get this state, because the state is not in the URL.
  */
-export interface ViewBody {
+export interface ViewBody extends SelectionBody {
   /** The texts of the chosen columns of the view, or `null` for a person who chose no columns. */
   columns: readonly string[] | null
 }
 
+function isTexts(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string")
+}
+
+/** The selected patients of the body of a request, or `null` for a value that the app does not send. A body without ids has no selected patient. */
+export function readSelectionBody(value: unknown): SelectionBody | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null
+  const { selectedPatients = null } = value as { selectedPatients?: unknown }
+  if (selectedPatients === null) return { selectedPatients: [] }
+  return isTexts(selectedPatients) ? { selectedPatients } : null
+}
+
 /** The body of a request for the result of a view, or `null` for a value that the app does not send. */
 export function readViewBody(value: unknown): ViewBody | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null
+  const selection = readSelectionBody(value)
+  if (selection === null) return null
   const { columns = null } = value as { columns?: unknown }
-  if (columns === null) return { columns: null }
-  return Array.isArray(columns) && columns.every((item) => typeof item === "string") ? { columns } : null
+  if (columns === null) return { ...selection, columns: null }
+  return isTexts(columns) ? { ...selection, columns } : null
+}
+
+/** The value of the body of a request, or `undefined` for a body that is not JSON. */
+export async function bodyOf(request: Request): Promise<unknown> {
+  try {
+    return await request.json() as unknown
+  } catch {
+    return undefined
+  }
 }
 
 /**
- * Asks the web server for the result of a view.
+ * Sends a body to an address of the web server, and returns the answer.
  *
- * @param search The query of the URL of the view, which has the conditions and the tables.
+ * @param what What the request asks for, for the text of a failure.
  * @param signal Ends the request, for a person who moves on before the answer arrives.
  */
-export async function requestView(view: View, search: string, body: ViewBody, signal: AbortSignal): Promise<ViewData> {
-  const response = await fetch(resultPath(view) + search, {
+async function post<T>(href: string, body: unknown, signal: AbortSignal, what: string): Promise<T> {
+  const response = await fetch(href, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -41,16 +78,57 @@ export async function requestView(view: View, search: string, body: ViewBody, si
   })
   // The web server answers a request of the app with JSON, also for a URL with a problem and for an app without data.
   if (!(response.headers.get("Content-Type") ?? "").includes("application/json")) {
-    throw new Error(`The web server answered the request for the result of the view with the status ${String(response.status)}.`)
+    throw new Error(`The web server answered the request for ${what} with the status ${String(response.status)}.`)
   }
-  return await response.json() as ViewData
+  return await response.json() as T
 }
 
 /**
- * Asks the web server for the result of a view, with the state of this browser.
+ * Asks the web server for the result of a view.
+ *
+ * @param search The query of the URL of the view, which has the conditions and the tables.
+ */
+export function requestView(view: View, search: string, body: ViewBody, signal: AbortSignal): Promise<ViewData> {
+  return post(resultPath(view) + search, body, signal, "the result of the view")
+}
+
+/**
+ * Asks the web server for the values of a field that contain a text.
+ *
+ * @param href The address of `valuesHref`.
+ */
+export function requestValues(href: string, body: SelectionBody, signal: AbortSignal): Promise<ValuesData> {
+  return post(href, body, signal, "the values of the field")
+}
+
+/**
+ * Asks the web server for the ids of all rows of a view that match the conditions.
+ *
+ * @param href The address of `matchingIdsHref`.
+ */
+export function requestMatchingIds(href: string, body: SelectionBody, signal: AbortSignal): Promise<MatchingIdsData> {
+  return post(href, body, signal, "the ids of the matching rows")
+}
+
+/** The result of a view for the state of a browser. */
+export interface StoredView {
+  data: ViewData
+  /**
+   * The text of the storage with the selected patients whose ids the request had, or
+   * `null` for a request without ids. While the result depends on the selected patients,
+   * a view with another text in the storage shows the result of other patients.
+   */
+  patientsText: string | null
+}
+
+/**
+ * Asks the web server for the result of a view, with the state of a browser.
  *
  * @param request The request of the router for the address of the view.
  */
-export function requestStoredView(view: View, request: Request): Promise<ViewData> {
-  return requestView(view, new URL(request.url).search, { columns: readColumns(browserTexts, view) }, request.signal)
+export async function requestStoredView(view: View, request: Request, stored: StoredTexts = browserTexts): Promise<StoredView> {
+  const { search } = new URL(request.url)
+  const patientsText = needsSelectedPatients(view, new URLSearchParams(search)) ? stored.read(SELECTED_KEY.patients) : null
+  const body: ViewBody = { columns: readColumns(stored, view), selectedPatients: parseSelected(patientsText) }
+  return { data: await requestView(view, search, body, request.signal), patientsText }
 }

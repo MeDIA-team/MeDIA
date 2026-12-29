@@ -320,15 +320,20 @@ test("a field with many values lists no value at first, and finds the values tha
   await expect(aid.getByRole("status")).toHaveText("")
 
   // While the answer for another text is on its way, the pane does not show the values of the text from before.
-  await page.route((url) => url.pathname === "/values.data" && url.searchParams.get("text") === "abcd", async (route) => {
+  await page.route((url) => url.pathname === "/values" && url.searchParams.get("text") === "abcd", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500))
     await route.continue()
   })
-  await input.fill("abcd")
+  await Promise.all([
+    page.waitForRequest((request) => new URL(request.url()).searchParams.get("text") === "abcd"),
+    input.fill("abcd"),
+  ])
   await expect(aid.getByRole("status")).toHaveText("Searching…")
   await expect(list).toHaveCount(0)
 
+  // The pane ends the request that is on its way, and does not tell that the request failed.
   await input.fill("a")
+  await expect(aid.getByRole("status")).toHaveText("Searching…")
   await expect(list.getByRole("checkbox")).toHaveCount(LISTED)
   expect(await choicesOf(list)).toEqual(asChoices(many.values))
   await expect(aid.getByRole("status")).toHaveText(`The first ${LISTED} of ${count(many.total)} values. Enter more text for fewer values.`)
@@ -349,6 +354,25 @@ test("a field with many values lists no value at first, and finds the values tha
   await input.fill("")
   await expect(list).toHaveCount(0)
   expect(await choicesOf(aid)).toEqual(asChoices([{ value: picked, count: expectedCounts(SAMPLES, "samples", withPicked).samples }], [picked]))
+})
+
+test("the Conditions pane tells that the values are not available if the web server does not return the values", async ({ page }) => {
+  let answer: "failure" | "noData" = "failure"
+  await page.route((url) => url.pathname === "/values", async (route) => {
+    // An answer that is not an answer of the app, and the answer of the app without data.
+    if (answer === "failure") await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" })
+    else await route.fulfill({ status: 503, json: { status: "missing" } })
+  })
+  // The view opens again for each answer, so that the pane does not show the message of the answer from before.
+  for (const kind of ["failure", "noData"] as const) {
+    answer = kind
+    await openScreen(page, "/samples")
+    const aid = condition(page, "AID")
+    await expect(aid.getByRole("status")).toHaveCount(0)
+    await page.getByRole("searchbox", { name: "Find a value of AID" }).fill("abc")
+    await expect(aid.getByRole("status")).toHaveText("The values are not available. Open the page again.")
+    expect(await choicesOf(aid)).toEqual([])
+  }
 })
 
 test("the counts of the found values use the conditions of the other fields, also after the conditions change", async ({ page }) => {
