@@ -1,14 +1,77 @@
 import type { Config } from "../data-files/config"
 import type { Database, DatabaseFile } from "../database/open.server"
 
-import type { Column, View } from "./conditions"
-import { counts, type Counts } from "./counts.server"
+import type { Column, Conditions, View } from "./conditions"
+import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue, type Counts, type FieldValues, type ValueCount } from "./counts.server"
 import { metaFields } from "./meta-fields.server"
 import { patientRows, sampleRows, type Page, type PatientRow, type SampleRow } from "./rows.server"
-import { conditionsOf, readState, shownColumns, type MetaFields, type UrlState } from "./state"
+import { VALUES_REQUEST, conditionsOf, readState, shownColumns, valueFields, type MetaFields, type UrlState } from "./state"
+
+/** The largest number of values of a field that a view lists. */
+export const LISTED_VALUES = 30
+
+/** The values that a view offers for the condition of one `string` field, with the counts. */
+export interface FieldCounts {
+  /** The `id` of the field. */
+  field: string
+  /**
+   * Every value of the field in ascending order, or `null` for a field with more than
+   * `LISTED_VALUES` values. For such a field, a person enters text, and the view asks for
+   * the values that contain the text.
+   */
+  values: ValueCount[] | null
+  /** The values of the condition of the field, in the order of the condition. */
+  selected: ValueCount[]
+  /** The count of "no value", or `null` for a field that has a value in every sample of the database file. */
+  noValue: number | null
+}
+
+/** The counts that a view shows next to the values of the conditions. */
+export interface ValueCounts {
+  /** The count of each data type of the config file, in the order of the tree. */
+  dataTypes: { id: string, count: number }[]
+  /** One item for each `string` field other than `dataType`, in the order of the config file. */
+  fields: FieldCounts[]
+}
+
+/**
+ * Waits for the end of every query, also after one query fails, and then fails with the
+ * first failure. A request releases the database file after its last query, so no query
+ * of the request can run after the function returns.
+ */
+export async function allEnded<T extends readonly unknown[]>(queries: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const ended = await Promise.allSettled(queries)
+  const failed = ended.find((query) => query.status === "rejected")
+  if (failed !== undefined) throw failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason))
+  return ended.map((query) => (query.status === "fulfilled" ? query.value : undefined)) as unknown as T
+}
+
+/** Reads the counts that a view shows next to the values of the conditions. The queries run at the same time. */
+export async function valueCounts(database: Database, view: View, conditions: Conditions): Promise<ValueCounts> {
+  const fields = valueFields(database.config)
+  const [dataTypes, withoutValue, values] = await allEnded<[Map<string, number>, string[], FieldValues[]]>([
+    dataTypeCounts(database, view, conditions),
+    fieldsWithoutValue(database),
+    allEnded<FieldValues[]>(fields.map((field) => fieldValues(database, view, conditions, field.id, { contains: "", limit: LISTED_VALUES }))),
+  ])
+  return {
+    dataTypes: [...dataTypes].map(([id, count]) => ({ id, count })),
+    fields: fields.flatMap((field, index): FieldCounts[] => {
+      const found = values[index]
+      if (found === undefined) return []
+      return [{
+        field: field.id,
+        values: found.total > LISTED_VALUES ? null : found.values,
+        selected: found.selected,
+        noValue: withoutValue.includes(field.id) ? found.noValue : null,
+      }]
+    }),
+  }
+}
 
 interface Shown {
   counts: Counts
+  valueCounts: ValueCounts
   /** The columns of the table, in the order of the cells of a row. */
   columns: readonly Column[]
   /** The number of the page of the rows, from 1. */
@@ -40,12 +103,24 @@ export async function viewResult(database: Database, view: View, state: UrlState
   const total = view === "patients" ? counted.patients : counted.samples
   const lastPage = Math.max(1, Math.ceil(total / table.pageSize))
   const page = Math.min(table.page, lastPage)
-  const rows: Page = { columns, sort: table.sort, limit: table.pageSize, offset: (page - 1) * table.pageSize }
-  const shown: Shown = { counts: counted, columns, page, lastPage }
-  return view === "patients"
-    ? { ...shown, view, rows: await patientRows(database, conditions, rows) }
-    : { ...shown, view, rows: await sampleRows(database, conditions, rows) }
+  const request: Page = { columns, sort: table.sort, limit: table.pageSize, offset: (page - 1) * table.pageSize }
+  const shown = (values: ValueCounts): Shown => ({ counts: counted, valueCounts: values, columns, page, lastPage })
+  if (view === "patients") {
+    const [rows, values] = await allEnded<[PatientRow[], ValueCounts]>([patientRows(database, conditions, request), valueCounts(database, view, conditions)])
+    return { ...shown(values), view, rows }
+  }
+  const [rows, values] = await allEnded<[SampleRow[], ValueCounts]>([sampleRows(database, conditions, request), valueCounts(database, view, conditions)])
+  return { ...shown(values), view, rows }
 }
+
+/** Why a request gets no answer from the data. */
+type Refusal =
+  /** The URL has a part that the data in the database file do not have. */
+  | { status: "invalidUrl", problems: string[] }
+  /** No load command finished, so the app has no data. */
+  | { status: "missing" }
+  /** A load command of another version of the app wrote the database file. */
+  | { status: "otherFormat" }
 
 /** What a request of a view gets. */
 export type ViewData =
@@ -55,12 +130,7 @@ export type ViewData =
    * browser sends the ids in another request.
    */
   | { status: "ready", view: View, config: Config, metaFields: MetaFields, state: UrlState, result: ViewResult | null }
-  /** The URL has a part that the data in the database file do not have. */
-  | { status: "invalidUrl", view: View, problems: string[] }
-  /** No load command finished, so the app has no data. */
-  | { status: "missing", view: View }
-  /** A load command of another version of the app wrote the database file. */
-  | { status: "otherFormat", view: View }
+  | (Refusal & { view: View })
 
 export interface ViewResponse {
   /** The status of the HTTP response. */
@@ -68,26 +138,92 @@ export interface ViewResponse {
   data: ViewData
 }
 
+interface Opened {
+  database: Database
+  metaFields: MetaFields
+  state: UrlState
+}
+
+type Answered<T> = { answered: true, answer: T } | { answered: false, httpStatus: number, refusal: Refusal }
+
 /**
- * Answers a request of a view from the content that the database file has now.
+ * Answers a request from the content that the database file has now, and from the state
+ * in the query of the URL.
+ */
+async function answerFrom<T>(file: DatabaseFile, params: URLSearchParams, answer: (opened: Opened) => Promise<T>): Promise<Answered<T>> {
+  const opened = await file.open()
+  if (opened.status !== "ready") return { answered: false, httpStatus: 503, refusal: { status: opened.status } }
+  try {
+    const { database } = opened
+    const fields = await metaFields(database)
+    const read = readState(database.config, fields, params)
+    if (!read.ok) return { answered: false, httpStatus: 400, refusal: { status: "invalidUrl", problems: read.problems } }
+    return { answered: true, answer: await answer({ database, metaFields: fields, state: read.state }) }
+  } finally {
+    // Without the release, a database file that a load command replaced stays open.
+    opened.release()
+  }
+}
+
+/**
+ * Answers a request of a view.
  *
  * @param params The query of the URL.
  * @param selectedPatients The ids of the selected patients in the body of the request, or `null` for a request without a body.
  */
 export async function loadView(file: DatabaseFile, view: View, params: URLSearchParams, selectedPatients: readonly string[] | null): Promise<ViewResponse> {
-  const opened = await file.open()
-  if (opened.status !== "ready") return { httpStatus: 503, data: { status: opened.status, view } }
-  try {
-    const { database } = opened
-    const fields = await metaFields(database)
-    const read = readState(database.config, fields, params)
-    if (!read.ok) return { httpStatus: 400, data: { status: "invalidUrl", view, problems: read.problems } }
-    const { state } = read
+  const response = await answerFrom(file, params, async ({ database, metaFields: fields, state }): Promise<ViewData> => {
     const needsIds = view === "samples" && state.selectedPatients && selectedPatients === null
     const result = needsIds ? null : await viewResult(database, view, state, selectedPatients ?? [])
-    return { httpStatus: 200, data: { status: "ready", view, config: database.config, metaFields: fields, state, result } }
-  } finally {
-    // Without the release, a database file that a load command replaced stays open.
-    opened.release()
-  }
+    return { status: "ready", view, config: database.config, metaFields: fields, state, result }
+  })
+  if (response.answered) return { httpStatus: 200, data: response.answer }
+  return { httpStatus: response.httpStatus, data: { ...response.refusal, view } }
+}
+
+/** What a request for the values of a field gets. */
+export type ValuesData =
+  /**
+   * The values of the field that contain the text. `values` is `null` if the condition on
+   * the selected patients is active and the request has no ids.
+   */
+  | { status: "ready", field: string, text: string, values: FieldValues | null }
+  | Refusal
+
+export interface ValuesResponse {
+  /** The status of the HTTP response. */
+  httpStatus: number
+  data: ValuesData
+}
+
+const VIEWS: readonly View[] = ["patients", "samples"]
+
+/**
+ * Answers a request for the values of a `string` field that contain a text, with the
+ * counts for the conditions of the URL. The answer has up to `LISTED_VALUES` values.
+ *
+ * @param params The query of the URL: the conditions of a view, and the names of `VALUES_REQUEST`.
+ * @param selectedPatients The ids of the selected patients in the body of the request, or `null` for a request without a body.
+ */
+export async function loadValues(file: DatabaseFile, params: URLSearchParams, selectedPatients: readonly string[] | null): Promise<ValuesResponse> {
+  const response = await answerFrom(file, params, async ({ database, state }): Promise<ValuesResponse> => {
+    const viewText = params.get(VALUES_REQUEST.view)
+    const fieldId = params.get(VALUES_REQUEST.field)
+    const view = VIEWS.find((candidate) => candidate === viewText)
+    const field = valueFields(database.config).find((candidate) => candidate.id === fieldId)
+    if (view === undefined || field === undefined) {
+      const problems = [
+        ...(view === undefined ? [`${JSON.stringify(viewText)} is not a view.`] : []),
+        ...(field === undefined ? [`The data have no field ${JSON.stringify(fieldId)} with a list of values.`] : []),
+      ]
+      return { httpStatus: 400, data: { status: "invalidUrl", problems } }
+    }
+    const text = params.get(VALUES_REQUEST.text) ?? ""
+    const needsIds = view === "samples" && state.selectedPatients && selectedPatients === null
+    const values = needsIds
+      ? null
+      : await fieldValues(database, view, conditionsOf(state, view, selectedPatients ?? []), field.id, { contains: text, limit: LISTED_VALUES })
+    return { httpStatus: 200, data: { status: "ready", field: field.id, text, values } }
+  })
+  return response.answered ? response.answer : { httpStatus: response.httpStatus, data: response.refusal }
 }

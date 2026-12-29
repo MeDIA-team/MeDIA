@@ -5,7 +5,22 @@ import { date, text, validConfig } from "../data-files/_arbitraries"
 import { dataTypeNodes, type Config } from "../data-files/config"
 
 import type { Column, DataTypeMode, RangeCondition, SortKey, ValueCondition, View } from "./conditions"
-import { PAGE_SIZES, columnFields, hrefOf, readState, type MetaFields, type TableState, type UrlState } from "./state"
+import {
+  PAGE_SIZES,
+  columnFields,
+  hrefOf,
+  readState,
+  valueFields,
+  withDataType,
+  withMode,
+  withRange,
+  withValue,
+  withoutCondition,
+  withoutConditions,
+  type MetaFields,
+  type TableState,
+  type UrlState,
+} from "./state"
 
 function leaves(config: Config): string[] {
   return dataTypeNodes(config.selector.dataType).filter((node) => node.child === undefined).map((node) => node.id)
@@ -114,5 +129,119 @@ describe("the state in a URL", () => {
       // The two views have the same query, so a link to the other view changes only the path.
       expect(queryOf(href).toString()).toBe(queryOf(hrefOf(view === "patients" ? "samples" : "patients", state)).toString())
     }))
+  })
+})
+
+/** One change of the conditions of a state. */
+type Change =
+  | { kind: "value", field: string, value: string | null, selected: boolean }
+  | { kind: "range", field: string, min: number | string | null, max: number | string | null }
+  | { kind: "dataType", id: string, selected: boolean }
+  | { kind: "mode", mode: DataTypeMode }
+  | { kind: "without", field: string }
+  | { kind: "withoutAll" }
+
+/** A change for the config file. A value and a data type are often a part of the conditions of the state, so that the change removes a part. */
+function change(config: Config, state: UrlState): fc.Arbitrary<Change> {
+  const rangeFields = config.filter.fields.filter((field) => field.type !== "string")
+  const used = state.values.flatMap((condition) => condition.values)
+  const value = fc.oneof(fc.constant(null), text(), ...(used.length > 0 ? [fc.constantFrom(...used)] : []))
+  const limit = (type: string): fc.Arbitrary<number | string | null> => fc.option<number | string>(type === "integer" ? fc.maxSafeInteger() : date(), { nil: null })
+  return fc.oneof(
+    fc.record({ kind: fc.constant("value" as const), field: fc.constantFrom(...valueFields(config).map((field) => field.id)), value, selected: fc.boolean() }),
+    ...(rangeFields.length > 0
+      ? [fc.constantFrom(...rangeFields).chain((field) => fc.record({ kind: fc.constant("range" as const), field: fc.constant(field.id), min: limit(field.type), max: limit(field.type) }))]
+      : []),
+    fc.record({ kind: fc.constant("dataType" as const), id: fc.constantFrom(...leaves(config)), selected: fc.boolean() }),
+    fc.record({ kind: fc.constant("mode" as const), mode: fc.constantFrom<DataTypeMode>("sample", "patient", "any") }),
+    fc.record({ kind: fc.constant("without" as const), field: fc.constantFrom(...config.filter.fields.map((field) => field.id)) }),
+    fc.constant<Change>({ kind: "withoutAll" }),
+  )
+}
+
+function changed(config: Config, state: UrlState, one: Change): UrlState {
+  switch (one.kind) {
+    case "value":
+      return withValue(config, state, one.field, one.value, one.selected)
+    case "range":
+      return withRange(config, state, one.field, one.min, one.max)
+    case "dataType":
+      return withDataType(config, state, one.id, one.selected)
+    case "mode":
+      return withMode(state, one.mode)
+    case "without":
+      return withoutCondition(state, one.field)
+    case "withoutAll":
+      return withoutConditions(state)
+  }
+}
+
+/**
+ * The conditions of a state as a set of parts: one part for each value, for "no value",
+ * for each limit, and for each data type. The first two items of a part are the kind
+ * and the field.
+ */
+function parts(state: UrlState): Set<string> {
+  return new Set([
+    ...state.values.flatMap((condition) => [
+      ...condition.values.map((value) => JSON.stringify(["value", condition.field, value])),
+      ...(condition.noValue ? [JSON.stringify(["noValue", condition.field])] : []),
+    ]),
+    ...state.ranges.flatMap((range) => [
+      ...(range.min === null ? [] : [JSON.stringify(["min", range.field, range.min])]),
+      ...(range.max === null ? [] : [JSON.stringify(["max", range.field, range.max])]),
+    ]),
+    ...state.dataTypes.ids.map((id) => JSON.stringify(["dataType", "dataType", id])),
+  ])
+}
+
+/** The parts that the state must have after the change, from the parts before the change. */
+function expectedParts(before: ReadonlySet<string>, one: Change): Set<string> {
+  const kept = (keep: (kind: string, field: string) => boolean): Set<string> => new Set([...before].filter((part) => {
+    const [kind, field] = JSON.parse(part) as [string, string]
+    return keep(kind, field)
+  }))
+  const put = (set: Set<string>, part: unknown[], present: boolean): Set<string> => {
+    if (present) set.add(JSON.stringify(part))
+    else set.delete(JSON.stringify(part))
+    return set
+  }
+  switch (one.kind) {
+    case "value":
+      return put(new Set(before), one.value === null ? ["noValue", one.field] : ["value", one.field, one.value], one.selected)
+    case "range": {
+      const others = kept((kind, field) => !((kind === "min" || kind === "max") && field === one.field))
+      return put(put(others, ["min", one.field, one.min], one.min !== null), ["max", one.field, one.max], one.max !== null)
+    }
+    case "dataType":
+      return put(new Set(before), ["dataType", "dataType", one.id], one.selected)
+    case "mode":
+      return new Set(before)
+    case "without":
+      return kept((_, field) => field !== one.field)
+    case "withoutAll":
+      return new Set()
+  }
+}
+
+describe("a change of the conditions", () => {
+  const changes = cases().chain((one) => fc.record({ one: fc.constant(one), change: change(one.config, one.state) }))
+
+  it("gives a state in the form that the app reads from a URL, so that one state has one URL", async () => {
+    await fc.assert(fc.property(changes, ({ one: { config, metaFields, state, view }, change }) => {
+      const after = changed(config, state, change)
+      expect(readState(config, metaFields, queryOf(hrefOf(view, after)))).toEqual({ ok: true, state: after })
+    }), { numRuns: 500 })
+  })
+
+  it("changes only the part of the conditions of the change, and starts the two tables at the first page", async () => {
+    await fc.assert(fc.property(changes, ({ one: { config, state }, change }) => {
+      const after = changed(config, state, change)
+      expect(parts(after)).toEqual(expectedParts(parts(state), change))
+      expect(after.dataTypes.mode).toBe(change.kind === "mode" ? change.mode : state.dataTypes.mode)
+      expect(after.selectedPatients).toBe(state.selectedPatients)
+      expect(after.patients).toEqual({ ...state.patients, page: 1 })
+      expect(after.samples).toEqual({ ...state.samples, page: 1 })
+    }), { numRuns: 500 })
   })
 })

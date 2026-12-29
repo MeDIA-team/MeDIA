@@ -1,24 +1,28 @@
 import { describe, expect, it } from "vitest"
 
 import { exampleConfig } from "~/data-files/_config"
-import { emptyState, withTable, type UrlState } from "~/search/state"
+import { emptyState, withTable, withValue, type UrlState } from "~/search/state"
 import type { ViewData, ViewResult } from "~/search/view.server"
 
-import { hrefOfLink, linksIn, render, textOf } from "./_render"
-import { ViewScreen } from "./view-screen"
+import { checkboxesIn, groupOf, hrefOfLink, linksIn, render, textOf } from "./_render"
+import { ViewScreen, linkState } from "./view-screen"
 
 const STATE: UrlState = { ...withTable(emptyState(), "samples", { pageSize: 10 }), values: [{ field: "sex", values: ["male"], noValue: false }] }
 
 const RESULT: ViewResult = {
   view: "samples",
   counts: { patients: 1, samples: 2, allPatients: 4, allSamples: 7 },
+  valueCounts: {
+    dataTypes: [{ id: "16sSequencing", count: 1 }, { id: "metagenomeSequencing", count: 1 }, { id: "bloodTest", count: 1 }],
+    fields: [{ field: "sex", values: [{ value: "female", count: 5 }, { value: "male", count: 2 }], selected: [{ value: "male", count: 2 }], noValue: null }],
+  },
   columns: [{ kind: "field", field: "sampleId" }],
   page: 1,
   lastPage: 1,
   rows: [{ patientId: "P2", sampleId: "S3", cells: [["S3"]] }, { patientId: "P2", sampleId: "S4", cells: [["S4"]] }],
 }
 
-function ready(result: ViewResult | null): ViewData {
+function ready(result: ViewResult | null): Extract<ViewData, { status: "ready" }> {
   return { status: "ready", view: "samples", config: exampleConfig(), metaFields: [], state: STATE, result }
 }
 
@@ -32,6 +36,18 @@ describe("ViewScreen", () => {
     expect(text).toContain("2 / 7 samples 1 / 4 patients")
     expect(text).toContain("Sample ID S3 S4")
     expect(text).toContain("1–2 of 2")
+  })
+
+  it("shows the Conditions pane with the counts of the result, and the conditions above the table", () => {
+    const html = screen(ready(RESULT))
+    expect(checkboxesIn(groupOf(html, "Sex"))).toEqual([
+      { text: "female", href: "/samples?v.sex=female&v.sex=male&s.size=10", checked: false, count: "5" },
+      { text: "male", href: "/samples?s.size=10", checked: true, count: "2" },
+    ])
+    expect(textOf(html)).toContain("Sex: male × Clear all")
+    expect(hrefOfLink(html, "Clear all")).toBe("/samples?s.size=10")
+    // The pane is before the table, so that a reader meets the conditions first.
+    expect(html.indexOf("<aside")).toBeLessThan(html.indexOf("<table"))
   })
 
   it("has the colors of the view, and marks the link of the open view", () => {
@@ -53,6 +69,7 @@ describe("ViewScreen", () => {
     const html = screen(ready(null))
     expect(textOf(html)).toContain("Loading the samples of the selected patients…")
     expect(html).not.toContain("<table")
+    expect(html).not.toContain("<aside")
   })
 
   it("shows the problems of a URL and no result, with a link to the view without conditions", () => {
@@ -76,5 +93,26 @@ describe("ViewScreen", () => {
     const text = textOf(screen({ status: "otherFormat", view: "samples" }))
     expect(text).toContain("The app cannot read the database file.")
     expect(text).toContain("data:load")
+  })
+})
+
+describe("linkState", () => {
+  const data = ready(RESULT)
+  const female = withValue(data.config, emptyState(), "sex", "female", true)
+
+  it("is the state of the result while the app does not move to another URL", () => {
+    expect(linkState(data, undefined)).toEqual(STATE)
+  })
+
+  it("is the state of the URL that the app moves to, so that a second change keeps the first change", () => {
+    expect(linkState(data, { pathname: "/samples", search: "?v.sex=female" })).toEqual(female)
+    expect(linkState(data, { pathname: "/patients", search: "?v.sex=female" })).toEqual(female)
+    expect(linkState(data, { pathname: "/samples", search: "" })).toEqual(emptyState())
+  })
+
+  it("is the state of the result while the app moves to a URL that is not a view, or to a URL that does not fit the data", () => {
+    expect(linkState(data, { pathname: "/", search: "?v.sex=female" })).toEqual(STATE)
+    expect(linkState(data, { pathname: "/values", search: "?v.sex=female" })).toEqual(STATE)
+    expect(linkState(data, { pathname: "/samples", search: "?v.height=170" })).toEqual(STATE)
   })
 })

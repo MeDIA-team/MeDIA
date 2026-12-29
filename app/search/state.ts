@@ -1,4 +1,4 @@
-import { dataTypeNodes, type Config, type Field } from "../data-files/config"
+import { dataTypeNodes, type Config, type Field, type FieldType } from "../data-files/config"
 import { isDate } from "../data-files/entry"
 
 import type { Column, Conditions, DataTypeCondition, DataTypeMode, RangeCondition, Sort, SortKey, ValueCondition, View } from "./conditions"
@@ -81,6 +81,11 @@ export function columnFields(config: Config): Field[] {
   return config.filter.fields.filter((field) => field.id !== "dataType")
 }
 
+/** The fields that have a condition with values: the `string` fields other than `dataType`. */
+export function valueFields(config: Config): Field[] {
+  return config.filter.fields.filter((field) => field.type === "string" && field.id !== "dataType")
+}
+
 /** The `id` values of the data types of the config file, without the groups, in the order of the tree. */
 function dataTypeIds(config: Config): string[] {
   return dataTypeNodes(config.selector.dataType).filter((node) => node.child === undefined).map((node) => node.id)
@@ -161,7 +166,7 @@ function quoted(text: string): string {
 }
 
 /** The order of the Unicode code points, which is the order of text in the views. */
-function byCodePoints(a: string, b: string): number {
+export function byCodePoints(a: string, b: string): number {
   const [left, right] = [Array.from(a), Array.from(b)]
   for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
     const difference = (left[index]?.codePointAt(0) ?? 0) - (right[index]?.codePointAt(0) ?? 0)
@@ -177,17 +182,23 @@ function single(params: URLSearchParams, name: string, problems: string[]): stri
   return all.length === 1 ? all[0] : undefined
 }
 
-function readLimit(field: Field, text: string, problems: string[]): number | string | null {
-  // An empty limit is no limit.
+/**
+ * The limit of a range from the text of a URL or of an input: an integer for an `integer`
+ * field, and a date in the form `YYYY-MM-DD` for a `date` field. An empty text is an
+ * empty limit, which is `null`. A text that is not a limit of the type is `undefined`.
+ */
+export function parseLimit(type: FieldType, text: string): number | string | null | undefined {
   if (text === "") return null
-  if (field.type === "integer") {
-    const value = Number(text)
-    if (/^(0|-?[1-9][0-9]*)$/.test(text) && Number.isSafeInteger(value)) return value
-    problems.push(`The limit ${quoted(text)} of the field ${quoted(field.id)} is not an integer.`)
-    return null
-  }
-  if (isDate(text)) return text
-  problems.push(`The limit ${quoted(text)} of the field ${quoted(field.id)} is not a date in the form YYYY-MM-DD.`)
+  if (type === "integer") return /^(0|-?[1-9][0-9]*)$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : undefined
+  return type === "date" && isDate(text) ? text : undefined
+}
+
+function readLimit(field: Field, text: string, problems: string[]): number | string | null {
+  const limit = parseLimit(field.type, text)
+  if (limit !== undefined) return limit
+  problems.push(field.type === "integer"
+    ? `The limit ${quoted(text)} of the field ${quoted(field.id)} is not an integer.`
+    : `The limit ${quoted(text)} of the field ${quoted(field.id)} is not a date in the form YYYY-MM-DD.`)
   return null
 }
 
@@ -394,6 +405,23 @@ export function hrefOf(view: View, state: UrlState): string {
   return `/${view}${query === "" ? "" : `?${query}`}`
 }
 
+/** The names of a request for the values of a field, next to the names of the conditions. */
+export const VALUES_REQUEST = { view: "view", field: "field", text: "text" } as const
+
+/**
+ * The address that returns the values of a `string` field that contain the text, with
+ * the counts for the conditions of the state. The address has only the conditions of the
+ * state, so the address stays the same if only a table changes.
+ */
+export function valuesHref(view: View, state: UrlState, fieldId: string, text: string): string {
+  const { values, ranges, dataTypes, selectedPatients } = state
+  const params = writeState({ ...emptyState(), values, ranges, dataTypes, selectedPatients })
+  params.set(VALUES_REQUEST.view, view)
+  params.set(VALUES_REQUEST.field, fieldId)
+  params.set(VALUES_REQUEST.text, text)
+  return `/values?${params.toString()}`
+}
+
 /**
  * The conditions of a request of a view.
  *
@@ -422,4 +450,74 @@ export function withTable(state: UrlState, view: View, changed: Partial<TableSta
 export function nextSort(current: Sort | null, by: SortKey): Sort | null {
   if (current === null || columnToken(current.by) !== columnToken(by)) return { by, descending: false }
   return current.descending ? null : { by, descending: true }
+}
+
+/**
+ * The state with other conditions. Other conditions give other rows, so the table of each
+ * view starts at the first page.
+ */
+function withConditions(state: UrlState, changed: Partial<Pick<UrlState, "values" | "ranges" | "dataTypes">>): UrlState {
+  return { ...state, ...changed, patients: { ...state.patients, page: 1 }, samples: { ...state.samples, page: 1 } }
+}
+
+/** The conditions in the order of the fields of the config file, which is the order in a state that `readState` returns. */
+function inFieldOrder<T extends { field: string }>(config: Config, conditions: readonly T[]): T[] {
+  return config.filter.fields.flatMap((field) => conditions.filter((condition) => condition.field === field.id))
+}
+
+/**
+ * The state after one value joins or leaves the condition of a `string` field.
+ *
+ * @param value A value of the field, or `null` for "no value".
+ * @param selected Whether the condition has the value after the change.
+ */
+export function withValue(config: Config, state: UrlState, fieldId: string, value: string | null, selected: boolean): UrlState {
+  const current = state.values.find((condition) => condition.field === fieldId) ?? { field: fieldId, values: [], noValue: false }
+  const others = current.values.filter((other) => other !== value)
+  const changed: ValueCondition = value === null
+    ? { ...current, noValue: selected }
+    : { ...current, values: selected ? [...others, value].sort(byCodePoints) : others }
+  // A condition without a value and without "no value" is not a condition.
+  const conditions = [...state.values.filter((condition) => condition.field !== fieldId), changed]
+    .filter((condition) => condition.values.length > 0 || condition.noValue)
+  return withConditions(state, { values: inFieldOrder(config, conditions) })
+}
+
+/** The state with the two limits as the range of an `integer` field or a `date` field. Two empty limits remove the range. */
+export function withRange(config: Config, state: UrlState, fieldId: string, min: number | string | null, max: number | string | null): UrlState {
+  const ranges = [...state.ranges.filter((range) => range.field !== fieldId), { field: fieldId, min, max }]
+    .filter((range) => range.min !== null || range.max !== null)
+  return withConditions(state, { ranges: inFieldOrder(config, ranges) })
+}
+
+/**
+ * The state after one data type joins or leaves the condition on data types.
+ *
+ * @param selected Whether the condition has the data type after the change.
+ */
+export function withDataType(config: Config, state: UrlState, id: string, selected: boolean): UrlState {
+  const ids = dataTypeIds(config).filter((other) => (other === id ? selected : state.dataTypes.ids.includes(other)))
+  return withConditions(state, { dataTypes: { ...state.dataTypes, ids } })
+}
+
+/** The state with another mode of the condition on data types. */
+export function withMode(state: UrlState, mode: DataTypeMode): UrlState {
+  return withConditions(state, { dataTypes: { ...state.dataTypes, mode } })
+}
+
+/**
+ * The state without the condition of one field. Without a data type, the mode of the
+ * condition on data types is not a condition, so the mode stays.
+ */
+export function withoutCondition(state: UrlState, fieldId: string): UrlState {
+  return withConditions(state, {
+    values: state.values.filter((condition) => condition.field !== fieldId),
+    ranges: state.ranges.filter((range) => range.field !== fieldId),
+    dataTypes: fieldId === "dataType" ? { ...state.dataTypes, ids: [] } : state.dataTypes,
+  })
+}
+
+/** The state without the conditions of the fields. The tables keep their columns and their sort orders. */
+export function withoutConditions(state: UrlState): UrlState {
+  return withConditions(state, { values: [], ranges: [], dataTypes: { ...state.dataTypes, ids: [] } })
 }

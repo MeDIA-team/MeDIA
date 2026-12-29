@@ -6,7 +6,7 @@ import type { Database } from "../database/open.server"
 import { openTestDatabase, withDatabase, type TestDatabase } from "./_database"
 import { ENTRIES, conditions } from "./_example"
 import type { Conditions, DataTypeMode } from "./conditions"
-import { counts, dataTypeCounts, fieldValues } from "./counts.server"
+import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue } from "./counts.server"
 import { matchingIds } from "./rows.server"
 
 /** A database of its own for each test, with `ENTRIES`. */
@@ -412,6 +412,40 @@ describe("fieldValues", () => {
     for (const limit of [-1, 1.5, Number.NaN]) {
       await expect(example((database) => fieldValues(database, "samples", conditions(), "sex", { contains: "", limit }))).rejects.toThrow("is not an integer from 0")
     }
+  })
+})
+
+describe("fieldsWithoutValue", () => {
+  it("returns the string fields that have a sample without a value, and never the patient id, the sample id, the data type, or a field of another type", async () => {
+    // S5 has no sex, no age, and no sampling date.
+    await example(async (database) => {
+      expect(await fieldsWithoutValue(database)).toEqual(["sex"])
+    })
+  })
+
+  it("does not return a field that has, in every sample, a value in one of the data entries, also if the value is the empty text", async () => {
+    const config = exampleConfig()
+    config.filter.fields.push({ id: "research", label: "Research", type: "string" }, { id: "note", label: "Note", type: "string" })
+    const entries = [
+      { patientId: "P1", sampleId: "S1", dataType: "bloodTest", sex: "female", research: "", note: "a" },
+      // The second data entry of S2 has the sex of S2.
+      { patientId: "P1", sampleId: "S2", dataType: "bloodTest", sex: null, research: "R" },
+      { patientId: "P1", sampleId: "S2", dataType: "16sSequencing", sex: "female", research: "R", note: null },
+    ]
+    await withDatabase(config, entries, async (database) => {
+      expect(await fieldsWithoutValue(database)).toEqual(["note"])
+    })
+  })
+
+  it("returns no field for a database file without a data entry, and for a config file with only the required fields", async () => {
+    await withDatabase(exampleConfig(), [], async (database) => {
+      expect(await fieldsWithoutValue(database)).toEqual([])
+    })
+    const config = exampleConfig()
+    config.filter.fields = config.filter.fields.filter((field) => ["patientId", "sampleId", "dataType"].includes(field.id))
+    await withDatabase(config, [{ patientId: "P1", sampleId: "S1", dataType: "bloodTest" }], async (database) => {
+      expect(await fieldsWithoutValue(database)).toEqual([])
+    })
   })
 })
 

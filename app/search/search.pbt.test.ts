@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest"
 
 import { world } from "./_arbitraries"
 import { withDatabase } from "./_database"
-import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedMatchingIds, expectedPatientRows, expectedSampleRows, expectedTsv, modelSamples } from "./_model"
+import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedFieldsWithoutValue, expectedMatchingIds, expectedPatientRows, expectedSampleRows, expectedTsv, modelSamples } from "./_model"
 import { joined } from "./_text"
-import { counts, dataTypeCounts, fieldValues } from "./counts.server"
+import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue } from "./counts.server"
 import { matchingIds, patientRows, sampleRows } from "./rows.server"
 import { tsv } from "./tsv.server"
 
@@ -14,6 +14,7 @@ describe("the search", () => {
     await fc.assert(fc.property(world(), async ({ config, entries, searches }) => {
       const samples = modelSamples(config, entries)
       await withDatabase(config, entries, async (database) => {
+        expect(await fieldsWithoutValue(database), "fields with a sample without a value").toEqual(expectedFieldsWithoutValue(config, samples))
         for (const [index, { conditions, fieldId, valueSearch, columns, sampleSort, patientSort, limit, offset, selectedRows }] of searches.entries()) {
           // The report of a failure has all requests of the data set, so the message tells which request and which function failed.
           const of = (result: string): string => `request ${index}: ${result}`

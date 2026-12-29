@@ -1,29 +1,26 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router"
 
-import { dataTypeNodes, type Config, type FieldType } from "~/data-files/config"
+import type { Config, FieldType } from "~/data-files/config"
 import type { Column, SortKey, View } from "~/search/conditions"
 import type { Cell } from "~/search/rows.server"
 import { columnToken, hrefOf, nextSort, withTable, type UrlState } from "~/search/state"
 import type { ViewResult } from "~/search/view.server"
+
+import { EMPTY_TEXT, dataTypeLabel, fieldLabel } from "./labels"
 
 /** The largest number of values that a cell shows without a step of the reader. */
 export const SHOWN_VALUES = 3
 
 const MATCHING_SAMPLES: SortKey = { kind: "matchingSamples" }
 
-/** The name of a field or of a data type in the views. A name can be empty, and a header needs a text. */
-function labelOf(item: { id: string, label: string } | undefined, id: string): string {
-  return item === undefined || item.label === "" ? id : item.label
-}
-
 /** The header of a column, and the longer text that tells the kind of the column. */
 export function columnLabel(config: Config, column: Column): { label: string, title: string } {
   if (column.kind === "field") {
-    const label = labelOf(config.filter.fields.find((field) => field.id === column.field), column.field)
+    const label = fieldLabel(config, column.field)
     return { label, title: label }
   }
-  const dataType = labelOf(dataTypeNodes(config.selector.dataType).find((node) => node.id === column.dataType), column.dataType)
+  const dataType = dataTypeLabel(config, column.dataType)
   if (column.kind === "availability") return { label: dataType, title: `${dataType}: ${config.selector.dataAvailabilityLabel}` }
   const label = `${dataType}: ${column.key}`
   return { label, title: label }
@@ -41,7 +38,7 @@ function NoValue() {
 
 /** One text of a cell. A long text ends with an ellipsis, and the whole text is the title. */
 function Text({ value }: { value: string }) {
-  if (value === "") return <div className="text-gray-400">(empty text)</div>
+  if (value === "") return <div className="text-gray-400">{EMPTY_TEXT}</div>
   return <div className="max-w-72 truncate" title={value}>{value}</div>
 }
 
@@ -64,8 +61,8 @@ export function CellContent({ cell, type }: { cell: Cell, type: FieldType }) {
   if (type !== "string") {
     // The values of a cell are in ascending order.
     const all = values.join(", ")
-    if (values.length <= SHOWN_VALUES) return <span className="tabular-nums">{all}</span>
-    return <span className="tabular-nums" title={all}>{`${values[0] ?? ""} – ${values.at(-1) ?? ""}`}</span>
+    if (values.length <= SHOWN_VALUES) return <span className="whitespace-nowrap tabular-nums">{all}</span>
+    return <span className="whitespace-nowrap tabular-nums" title={all}>{`${values[0] ?? ""} – ${values.at(-1) ?? ""}`}</span>
   }
   const rest = values.slice(SHOWN_VALUES)
   return (

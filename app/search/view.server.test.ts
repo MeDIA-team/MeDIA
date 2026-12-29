@@ -11,10 +11,10 @@ import { loadFiles } from "../database/load.server"
 import { databaseFile, type DatabaseFile } from "../database/open.server"
 
 import { withDatabase } from "./_database"
-import { ENTRIES } from "./_example"
+import { ENTRIES, conditions } from "./_example"
 import type { Column } from "./conditions"
 import { emptyState, withTable, type UrlState } from "./state"
-import { loadView, viewResult } from "./view.server"
+import { LISTED_VALUES, allEnded, loadValues, loadView, valueCounts, viewResult } from "./view.server"
 
 const CONFIG = exampleConfig()
 const field = (id: string): Column => ({ kind: "field", field: id })
@@ -25,10 +25,105 @@ const MANY = Array.from({ length: 25 }, (_, index) => {
   return { patientId: `P${number}`, sampleId: `S${number}`, dataType: "bloodTest", age: index + 1 }
 })
 
+/** The patients `P01`, `P02`, and so on. Each patient has one sample with the same number. */
+function patients(count: number): Record<string, unknown>[] {
+  return Array.from({ length: count }, (_, index) => {
+    const number = String(index + 1).padStart(2, "0")
+    return { patientId: `P${number}`, sampleId: `S${number}`, dataType: "bloodTest", sex: index % 2 === 0 ? "female" : "male" }
+  })
+}
+
+describe("allEnded", () => {
+  it("returns the results in the order of the queries", async () => {
+    const slow = new Promise<string>((resolve) => setTimeout(() => {
+      resolve("slow")
+    }, 10))
+    expect(await allEnded<[string, number]>([slow, Promise.resolve(2)])).toEqual(["slow", 2])
+    expect(await allEnded<[]>([])).toEqual([])
+  })
+
+  it("fails with the first failure, and only after every query ended, so that no query runs after the request releases the database file", async () => {
+    const ended: string[] = []
+    const slow = new Promise<number>((resolve) => setTimeout(() => {
+      ended.push("slow")
+      resolve(1)
+    }, 20))
+    const later = new Promise<number>((_, reject) => setTimeout(() => {
+      ended.push("later")
+      reject(new Error("second"))
+    }, 10))
+    await expect(allEnded<[number, number, number]>([Promise.reject(new Error("first")), slow, later])).rejects.toThrow("first")
+    expect(ended).toEqual(["later", "slow"])
+  })
+})
+
+describe("valueCounts", () => {
+  it("returns the count of each data type and of each value of each string field, in the order of the config file", async () => {
+    expect(await withDatabase(CONFIG, ENTRIES, (database) => valueCounts(database, "patients", conditions()))).toEqual({
+      dataTypes: [{ id: "16sSequencing", count: 3 }, { id: "metagenomeSequencing", count: 1 }, { id: "bloodTest", count: 4 }],
+      fields: [
+        { field: "patientId", values: ["P1", "P2", "P3", "P4"].map((value) => ({ value, count: 1 })), selected: [], noValue: null },
+        { field: "sampleId", values: ["S1", "S2", "S3", "S4", "S5", "S6", "S7"].map((value) => ({ value, count: 1 })), selected: [], noValue: null },
+        { field: "sex", values: [{ value: "female", count: 2 }, { value: "male", count: 1 }], selected: [], noValue: 1 },
+      ],
+    })
+  })
+
+  it("counts patients in the Patients view, and samples in the Samples view", async () => {
+    // P1 has a blood test in two samples.
+    const entries = [
+      { patientId: "P1", sampleId: "S1", dataType: "bloodTest", sex: "female" },
+      { patientId: "P1", sampleId: "S2", dataType: "bloodTest", sex: "female" },
+      { patientId: "P1", sampleId: "S2", dataType: "16sSequencing", sex: "female" },
+      { patientId: "P2", sampleId: "S3", dataType: "bloodTest", sex: "female" },
+    ]
+    const [inPatients, inSamples] = await withDatabase(CONFIG, entries, async (database) => [
+      await valueCounts(database, "patients", conditions()),
+      await valueCounts(database, "samples", conditions()),
+    ])
+    expect(inPatients.dataTypes).toEqual([{ id: "16sSequencing", count: 1 }, { id: "metagenomeSequencing", count: 0 }, { id: "bloodTest", count: 2 }])
+    expect(inSamples.dataTypes).toEqual([{ id: "16sSequencing", count: 1 }, { id: "metagenomeSequencing", count: 0 }, { id: "bloodTest", count: 3 }])
+    expect(inPatients.fields[2]?.values).toEqual([{ value: "female", count: 2 }])
+    expect(inSamples.fields[2]?.values).toEqual([{ value: "female", count: 3 }])
+    expect(inPatients.fields[0]?.values).toEqual([{ value: "P1", count: 1 }, { value: "P2", count: 1 }])
+    expect(inSamples.fields[0]?.values).toEqual([{ value: "P1", count: 2 }, { value: "P2", count: 1 }])
+  })
+
+  it("counts the rows of the view for the conditions, without the condition of the field itself", async () => {
+    // The samples with a blood test are S1 (female), S3 (male), S5 (no sex), and S7 (female).
+    const searched = conditions({ values: [{ field: "sex", values: ["female"], noValue: false }], dataTypes: { ids: ["bloodTest"], mode: "sample" } })
+    const counted = await withDatabase(CONFIG, ENTRIES, (database) => valueCounts(database, "samples", searched))
+    expect(counted.dataTypes).toEqual([{ id: "16sSequencing", count: 0 }, { id: "metagenomeSequencing", count: 0 }, { id: "bloodTest", count: 2 }])
+    expect(counted.fields[2]).toEqual({ field: "sex", values: [{ value: "female", count: 2 }, { value: "male", count: 1 }], selected: [{ value: "female", count: 2 }], noValue: 1 })
+    expect(counted.fields[1]?.values?.filter((item) => item.count > 0)).toEqual([{ value: "S1", count: 1 }, { value: "S7", count: 1 }])
+  })
+
+  it("has no count of \"no value\" for a field that has a value in every sample, with any conditions", async () => {
+    const searched = conditions({ ranges: [{ field: "age", min: 100, max: null }] })
+    const counted = await withDatabase(CONFIG, ENTRIES.filter((entry) => entry.sampleId !== "S5"), (database) => valueCounts(database, "samples", searched))
+    expect(counted.fields[2]).toEqual({ field: "sex", values: [{ value: "female", count: 0 }, { value: "male", count: 0 }], selected: [], noValue: null })
+    const withS5 = await withDatabase(CONFIG, ENTRIES, (database) => valueCounts(database, "samples", searched))
+    expect(withS5.fields[2]?.noValue).toBe(0)
+  })
+
+  it("lists every value of a field with the largest number of listed values, and no value of a field with one value more", async () => {
+    expect(LISTED_VALUES).toBe(30)
+    const searched = conditions({ values: [{ field: "patientId", values: ["P05", "P99"], noValue: false }] })
+    const [full, over] = await Promise.all([30, 31].map((count) => withDatabase(CONFIG, patients(count), (database) => valueCounts(database, "patients", searched))))
+    expect(full?.fields[0]?.values?.map((item) => item.value)).toEqual(patients(30).map((entry) => entry.patientId))
+    expect(over?.fields[0]).toEqual({ field: "patientId", values: null, selected: [{ value: "P05", count: 1 }, { value: "P99", count: 0 }], noValue: null })
+    expect(over?.fields[2]?.values).toEqual([{ value: "female", count: 1 }, { value: "male", count: 0 }])
+  })
+})
+
 describe("viewResult", () => {
   it("returns the counts and the default columns of the Patients view, with a row for each matching patient", async () => {
     const state: UrlState = { ...emptyState(), values: [{ field: "sex", values: ["female"], noValue: false }] }
-    expect(await withDatabase(CONFIG, ENTRIES, (database) => viewResult(database, "patients", state, []))).toEqual({
+    const { valueCounts: counted, ...result } = await withDatabase(CONFIG, ENTRIES, (database) => viewResult(database, "patients", state, []))
+    expect(counted.fields.map((item) => item.field)).toEqual(["patientId", "sampleId", "sex"])
+    // The counts next to the values use the conditions of the rows: the female patients are P1 and P4.
+    expect(counted.dataTypes).toEqual([{ id: "16sSequencing", count: 2 }, { id: "metagenomeSequencing", count: 0 }, { id: "bloodTest", count: 2 }])
+    expect(result).toEqual({
       view: "patients",
       counts: { patients: 2, samples: 4, allPatients: 4, allSamples: 7 },
       columns: [field("patientId"), field("sex"), field("age"), field("samplingDate")],
@@ -43,7 +138,9 @@ describe("viewResult", () => {
 
   it("returns the counts and the default columns of the Samples view, with a row for each matching sample", async () => {
     const state: UrlState = { ...emptyState(), ranges: [{ field: "age", min: 40, max: null }] }
-    expect(await withDatabase(CONFIG, ENTRIES, (database) => viewResult(database, "samples", state, []))).toEqual({
+    const { valueCounts: counted, ...result } = await withDatabase(CONFIG, ENTRIES, (database) => viewResult(database, "samples", state, []))
+    expect(counted.dataTypes).toEqual([{ id: "16sSequencing", count: 1 }, { id: "metagenomeSequencing", count: 1 }, { id: "bloodTest", count: 1 }])
+    expect(result).toEqual({
       view: "samples",
       counts: { patients: 1, samples: 2, allPatients: 4, allSamples: 7 },
       columns: [field("patientId"), field("sampleId"), field("sex"), field("age"), field("samplingDate")],
@@ -91,6 +188,9 @@ describe("viewResult", () => {
     expect(results.none.rows).toEqual([])
     expect(results.patients.counts.patients).toBe(4)
     expect(results.inactive.counts.samples).toBe(7)
+    // The counts next to the values use the same conditions as the rows.
+    expect(results.samples.valueCounts.fields[2]).toMatchObject({ values: [{ value: "female", count: 2 }, { value: "male", count: 0 }], noValue: 1 })
+    expect(results.patients.valueCounts.fields[2]).toMatchObject({ values: [{ value: "female", count: 2 }, { value: "male", count: 1 }], noValue: 1 })
   })
 
   it("returns the rows of the page, and the number of the last page", async () => {
@@ -227,10 +327,91 @@ describe("loadView", () => {
     await load()
     await loadView(file, "patients", new URLSearchParams(), null)
     await loadView(file, "patients", new URLSearchParams("v.height=1"), null)
+    await loadValues(file, new URLSearchParams("view=samples&field=sex&text=m"), null)
+    await loadValues(file, new URLSearchParams("view=samples&field=age"), null)
     await expect(loadView(file, "samples", new URLSearchParams("selected=1"), ["\uD800"])).resolves.toMatchObject({ httpStatus: 200 })
     await load(MANY)
     const { data } = await loadView(file, "patients", new URLSearchParams(), null)
     expect(data).toMatchObject({ status: "ready", result: { counts: { allPatients: 25 } } })
     expect(openFiles(dir)).toEqual([databasePath])
+  })
+})
+
+describe("loadValues", () => {
+  let dir: string
+  let databasePath: string
+  let file: DatabaseFile
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "media-values-"))
+    databasePath = join(dir, "media.duckdb")
+    file = databaseFile(databasePath)
+  })
+
+  afterEach(() => {
+    file.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  async function load(entries: readonly Record<string, unknown>[] = ENTRIES): Promise<void> {
+    writeFileSync(join(dir, "config.json"), JSON.stringify(CONFIG))
+    writeFileSync(join(dir, "data.jsonl"), entries.map((entry) => JSON.stringify(entry) + "\n").join(""))
+    expect(await loadFiles(join(dir, "config.json"), join(dir, "data.jsonl"), databasePath, () => undefined)).toBe(true)
+  }
+
+  const request = (query: string, ids: readonly string[] | null = null) => loadValues(file, new URLSearchParams(query), ids)
+
+  it("answers with the values of the field that contain the text, and with the counts for the view and the conditions of the URL", async () => {
+    await load()
+    // The samples with a 16S sequencing are S2 and S6 (female), and S3 (male).
+    expect(await request("view=samples&field=sex&text=MALE&dt=16sSequencing")).toEqual({
+      httpStatus: 200,
+      data: { status: "ready", field: "sex", text: "MALE", values: { values: [{ value: "female", count: 2 }, { value: "male", count: 1 }], total: 2, selected: [], noValue: 0 } },
+    })
+    const inPatients = await request("view=patients&field=sex&text=fe&v.sex=male")
+    expect(inPatients.data).toEqual({ status: "ready", field: "sex", text: "fe", values: { values: [{ value: "female", count: 2 }], total: 1, selected: [{ value: "male", count: 1 }], noValue: 1 } })
+  })
+
+  it("answers with every value for a request without a text, and with no value for a text that no value contains", async () => {
+    await load()
+    expect((await request("view=samples&field=sampleId")).data).toMatchObject({ status: "ready", text: "", values: { total: 7 } })
+    expect((await request("view=samples&field=sampleId&text=x")).data).toMatchObject({ status: "ready", text: "x", values: { values: [], total: 0 } })
+  })
+
+  it("answers with the first values up to the largest number of listed values, and with the number of all values that contain the text", async () => {
+    await load(patients(45))
+    const { data } = await request("view=patients&field=patientId&text=p")
+    if (data.status !== "ready" || data.values === null) throw new Error(data.status)
+    expect(data.values.total).toBe(45)
+    expect(data.values.values.map((item) => item.value)).toEqual(patients(30).map((entry) => entry.patientId))
+    // P04, P14, P24, P34, and the six patients from P40 to P45.
+    expect((await request("view=patients&field=patientId&text=4")).data).toMatchObject({ values: { total: 10 } })
+  })
+
+  it.each([
+    ["field=sex", ["null is not a view."]],
+    ["view=patient&field=sex", ["\"patient\" is not a view."]],
+    ["view=samples", ["The data have no field null with a list of values."]],
+    ["view=samples&field=height", ["The data have no field \"height\" with a list of values."]],
+    ["view=samples&field=age", ["The data have no field \"age\" with a list of values."]],
+    ["view=samples&field=dataType", ["The data have no field \"dataType\" with a list of values."]],
+    ["view=all&field=age", ["\"all\" is not a view.", "The data have no field \"age\" with a list of values."]],
+    ["view=samples&field=sex&v.height=1", ["The data have no field \"height\"."]],
+  ])("answers with the status 400 and the problems for the query %s", async (query, problems) => {
+    await load()
+    expect(await request(query)).toEqual({ httpStatus: 400, data: { status: "invalidUrl", problems } })
+  })
+
+  it("answers with the status 503 if no load command finished", async () => {
+    expect(await request("view=samples&field=sex")).toEqual({ httpStatus: 503, data: { status: "missing" } })
+  })
+
+  it("answers without values for the active condition on the selected patients if the request has no ids, and only in the Samples view", async () => {
+    await load()
+    expect((await request("view=samples&field=sex&selected=1")).data).toEqual({ status: "ready", field: "sex", text: "", values: null })
+    // P1 has two samples, and P3 has one sample without a sex.
+    expect((await request("view=samples&field=sex&selected=1", ["P1", "P3"])).data).toMatchObject({ values: { values: [{ value: "female", count: 2 }, { value: "male", count: 0 }], noValue: 1 } })
+    expect((await request("view=patients&field=sex&selected=1")).data).toMatchObject({ values: { values: [{ value: "female", count: 2 }, { value: "male", count: 1 }] } })
+    expect((await request("view=samples&field=sex", ["P1"])).data).toMatchObject({ values: { values: [{ value: "female", count: 4 }, { value: "male", count: 2 }] } })
   })
 })

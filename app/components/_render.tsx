@@ -36,3 +36,49 @@ export function hrefOfLink(html: string, text: string): string {
   if (found.length !== 1) throw new Error(`The HTML has ${found.length} links with the text ${JSON.stringify(text)}.`)
   return found[0]?.href ?? ""
 }
+
+/** The address of the link with the label for a reader who does not see the page. The test fails if the HTML does not have exactly one such link. */
+export function hrefOfLabel(html: string, label: string): string {
+  const found = [...html.matchAll(/<a\b([^>]*)>/g)].map(([, attributes = ""]) => attributes).filter((attributes) => attribute(attributes, "aria-label") === label)
+  if (found.length !== 1) throw new Error(`The HTML has ${found.length} links with the label ${JSON.stringify(label)}.`)
+  return attribute(found[0] ?? "", "href")
+}
+
+export interface RenderedChoice {
+  text: string
+  href: string
+  checked: boolean
+  /** The text of the count next to the choice, or the empty text for a choice without a count. */
+  count: string
+}
+
+function attribute(attributes: string, name: string): string {
+  return decode(new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? "")
+}
+
+/** The choices of the HTML with the role, in the order of the HTML. A count is the element after a checkbox. */
+function choicesWithRole(html: string, role: "checkbox" | "radio"): RenderedChoice[] {
+  return [...html.matchAll(new RegExp(`<a\\b([^>]*role="${role}"[^>]*)>(.*?)</a>(?:<span[^>]*>([^<]*)</span>)?`, "gs"))].map(([, attributes = "", content = "", count = ""]) => ({
+    text: textOf(content),
+    href: attribute(attributes, "href"),
+    checked: attribute(attributes, "aria-checked") === "true",
+    count: role === "checkbox" ? count : "",
+  }))
+}
+
+/** The checkboxes of the HTML, each with the count next to the checkbox. */
+export function checkboxesIn(html: string): RenderedChoice[] {
+  return choicesWithRole(html, "checkbox")
+}
+
+/** The choices of the HTML of which a person selects exactly one. */
+export function radiosIn(html: string): RenderedChoice[] {
+  return choicesWithRole(html, "radio")
+}
+
+/** The HTML of the group with the heading, for example the condition of one field. The test fails if the HTML does not have exactly one such group. */
+export function groupOf(html: string, heading: string): string {
+  const found = html.split(/(?=<div role="group")/).filter((part) => textOf(/^<div role="group"[^>]*><h3[^>]*>(.*?)<\/h3>/s.exec(part)?.[1] ?? "\u0000") === heading)
+  if (found.length !== 1) throw new Error(`The HTML has ${found.length} groups with the heading ${JSON.stringify(heading)}.`)
+  return found[0] ?? ""
+}

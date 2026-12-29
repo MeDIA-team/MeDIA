@@ -119,6 +119,14 @@ export function expectedFieldValues(samples: readonly ModelSample[], view: View,
   }
 }
 
+/** The `string` fields, other than the three required fields, that have a sample without a value. */
+export function expectedFieldsWithoutValue(config: Config, samples: readonly ModelSample[]): string[] {
+  return config.filter.fields
+    .filter((field) => field.type === "string" && !["patientId", "sampleId", "dataType"].includes(field.id))
+    .filter((field) => samples.some((sample) => valuesOf(sample, field.id).length === 0))
+    .map((field) => field.id)
+}
+
 export function expectedDataTypeCounts(config: Config, samples: readonly ModelSample[], view: View, conditions: Conditions): Map<string, number> {
   const ids = dataTypeNodes(config.selector.dataType).filter((node) => node.child === undefined).map((node) => node.id)
   const matched = matching(samples, view, conditions)

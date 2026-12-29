@@ -125,6 +125,24 @@ export async function fieldValues(database: Database, view: View, conditions: Co
 }
 
 /**
+ * The `id` values of the `string` fields that have, in the database file, a sample
+ * without a value. "No value" of another field matches no sample, with any conditions.
+ *
+ * Every sample has a patient id and a sample id, and the field `dataType` has no
+ * "no value", so the result has none of the three fields.
+ */
+export async function fieldsWithoutValue(database: Database): Promise<string[]> {
+  const { config } = database
+  const columns = config.filter.fields
+    .filter((field) => field.type === "string" && field.id !== "dataType")
+    .map((field) => tableColumn(config, "samples", field.id))
+    .filter((column) => column.list)
+  if (columns.length === 0) return []
+  const [row] = await database.query(`SELECT ${columns.map((column, index) => `bool_or(len(${column.name}) = 0) AS c${index}`).join(", ")} FROM sample`)
+  return columns.filter((_, index) => row?.[`c${index}`] === true).map((column) => column.field.id)
+}
+
+/**
  * The count of each data type of the config file for the conditions of a view.
  *
  * In the mode "Any", the count of a data type does not use the condition on data types,

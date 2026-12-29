@@ -13,16 +13,17 @@ import { CellContent, DataTable, columnLabel } from "./data-table"
 
 const CONFIG = exampleConfig()
 const COUNTS = { patients: 0, samples: 0, allPatients: 0, allSamples: 0 }
+const VALUE_COUNTS = { dataTypes: [], fields: [] }
 const field = (id: string): Column => ({ kind: "field", field: id })
 const BLOOD_TEST: Column = { kind: "availability", dataType: "bloodTest" }
 const FILEPATH: Column = { kind: "meta", dataType: "16sSequencing", key: "filepath" }
 
 function patients(columns: Column[], rows: PatientRow[]): ViewResult {
-  return { view: "patients", counts: COUNTS, columns, page: 1, lastPage: 1, rows }
+  return { view: "patients", counts: COUNTS, valueCounts: VALUE_COUNTS, columns, page: 1, lastPage: 1, rows }
 }
 
 function samples(columns: Column[], rows: SampleRow[]): ViewResult {
-  return { view: "samples", counts: COUNTS, columns, page: 1, lastPage: 1, rows }
+  return { view: "samples", counts: COUNTS, valueCounts: VALUE_COUNTS, columns, page: 1, lastPage: 1, rows }
 }
 
 function table(result: ViewResult, state: UrlState = emptyState(), config: Config = CONFIG): string {

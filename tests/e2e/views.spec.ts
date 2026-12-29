@@ -5,7 +5,7 @@ import { expectedCounts, expectedPatientRows, expectedSampleRows } from "../../a
 import type { Column, Conditions, Sort } from "../../app/search/conditions"
 
 import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectExampleData } from "./_data"
-import { columnTexts, headerTexts, openScreen, viewLink } from "./_screen"
+import { columnTexts, headerLink, headerTexts, openScreen, viewLink } from "./_screen"
 
 const PATIENT_ID: Column = { kind: "field", field: "patientId" }
 const SAMPLE_ID: Column = { kind: "field", field: "sampleId" }
@@ -89,9 +89,9 @@ test("the Patients view shows the number of matching samples of each patient, an
   expect(rows.some((row) => row.matchingSamples < row.samples)).toBe(true)
 
   await openScreen(page, "/patients?dt=genome")
-  await page.getByRole("link", { name: "Matching samples" }).click()
+  await headerLink(page, "Matching samples").click()
   await expect(page).toHaveURL(/p\.sort=n$/)
-  await page.getByRole("link", { name: "Matching samples" }).click()
+  await headerLink(page, "Matching samples").click()
   await expect(page).toHaveURL(/p\.sort=n&p\.desc=1$/)
   await expect(page.locator("th[aria-sort=descending]")).toHaveText(/Matching samples/)
   expect(await columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
@@ -100,7 +100,7 @@ test("the Patients view shows the number of matching samples of each patient, an
 
 test("a press on a header sorts the rows in ascending order, then in descending order, and then in the default order", async ({ page }) => {
   await openScreen(page, `/samples?${MALE_20_TO_60_QUERY}`)
-  const header = page.getByRole("link", { name: "Age" })
+  const header = headerLink(page, "Age")
 
   await header.click()
   await expect(page).toHaveURL(/s\.sort=f%3Aage$/)
