@@ -69,14 +69,19 @@ export function columnsPane(page: Page): Locator {
   return page.getByRole("complementary", { name: "Columns" })
 }
 
-/** The checkbox of the Columns pane with the name: the label of a field, `<data type>: <column>`, or `All columns of <item>`. */
+/** The checkbox of the Columns pane with the name: the label of a field, `<data type>: <column>`, `Data availability of <group>`, or `Meta fields of <item>`. */
 export function columnBox(page: Page, name: string): Locator {
   return columnsPane(page).getByRole("checkbox", { name, exact: true })
 }
 
-/** The button of the Columns pane that opens and closes an item of the tree of the data types. */
-export function treeToggle(page: Page, name: string): Locator {
-  return columnsPane(page).getByRole("button", { name, exact: true })
+/** A section of the Columns pane: `Fields`, the tree of the data availability, or the tree of the meta fields. */
+export function columnsSection(page: Page, section: string): Locator {
+  return columnsPane(page).getByRole("group", { name: section, exact: true })
+}
+
+/** The button that opens and closes an item of a tree of the Columns pane. The two trees have an item for the same group. */
+export function treeToggle(page: Page, section: string, name: string): Locator {
+  return columnsSection(page, section).getByRole("button", { name, exact: true })
 }
 
 export interface ColumnBox {

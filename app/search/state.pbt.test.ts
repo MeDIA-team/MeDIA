@@ -216,7 +216,8 @@ describe("a change of the conditions", () => {
       const after = changed(config, state, change)
       expect(parts(after)).toEqual(expectedParts(parts(state), change))
       expect(after.dataTypes.mode).toBe(change.kind === "mode" ? change.mode : state.dataTypes.mode)
-      expect(after.selectedPatients).toBe(state.selectedPatients)
+      // Only the removal of every condition removes the condition on the selected patients.
+      expect(after.selectedPatients).toBe(change.kind === "withoutAll" ? false : state.selectedPatients)
       expect(after.patients).toEqual({ ...state.patients, page: 1 })
       expect(after.samples).toEqual({ ...state.samples, page: 1 })
     }), { numRuns: 500 })

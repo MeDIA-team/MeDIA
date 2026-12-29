@@ -18,27 +18,34 @@ const META_FIELDS: MetaFields = [
 const field = (id: string): Column => ({ kind: "field", field: id })
 const available = (dataType: string): Column => ({ kind: "availability", dataType })
 const meta = (dataType: string, key: string): Column => ({ kind: "meta", dataType, key })
-const SEQUENCING = [available("16sSequencing"), meta("16sSequencing", "filepath"), meta("16sSequencing", "library")]
 
 function pane(chosen: readonly Column[], options: { view?: View, config?: Config, metaFields?: MetaFields, refused?: boolean } = {}): string {
   const { view = "samples", config = CONFIG, metaFields = META_FIELDS, refused = false } = options
   return renderToStaticMarkup(<ColumnsPane view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={() => undefined} />)
 }
 
-/** The checkboxes of the tree of the data types, each with its state. */
-function tree(html: string): [string, string][] {
-  return checkButtonsIn(groupOf(html, "Data types")).map((box) => [box.name, box.state])
+/** The checkboxes of a section of the pane, each with its state. */
+function boxes(html: string, section: string): [string, string][] {
+  return checkButtonsIn(groupOf(html, section)).map((box) => [box.name, box.state])
 }
 
-/** The text of the tree of the data types. The pane has no element around the tree, so the text of the last section ends with the button after the tree. */
-function treeText(html: string): string {
-  return textOf(groupOf(html, "Data types")).replace(/ Reset the columns$/, "")
+/** The text of a section of the pane. The pane has no element around a section, so the text of the last section ends with the button after the section. */
+function sectionText(html: string, section: string): string {
+  return textOf(groupOf(html, section)).replace(/ Reset the columns$/, "")
+}
+
+/** The names of the sections of the pane, in the order of the pane. */
+function sections(html: string): string[] {
+  return [...html.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map(([, name = ""]) => textOf(name))
 }
 
 describe("ColumnsPane", () => {
+  it("has a section for the fields, for the data availability, and for the meta fields", () => {
+    expect(sections(pane([]))).toEqual(["Fields", "Data availability", "Meta fields"])
+  })
+
   it("has a checkbox for each field except dataType, in the order of the config file, and on for a column of the table", () => {
-    const boxes = checkButtonsIn(groupOf(pane([field("sex"), field("samplingDate"), available("bloodTest")]), "Fields"))
-    expect(boxes).toEqual([
+    expect(checkButtonsIn(groupOf(pane([field("sex"), field("samplingDate"), available("bloodTest")]), "Fields"))).toEqual([
       { name: "Patient ID", text: "Patient ID", state: "off" },
       { name: "Sample ID", text: "Sample ID", state: "off" },
       { name: "Sex", text: "Sex", state: "on" },
@@ -48,118 +55,161 @@ describe("ColumnsPane", () => {
   })
 
   it("has the field sampleId also in the Patients view, off for the default columns", () => {
-    const patients = checkButtonsIn(groupOf(pane(defaultColumns(CONFIG, "patients"), { view: "patients" }), "Fields"))
-    expect(patients.map((box) => [box.name, box.state])).toEqual([["Patient ID", "on"], ["Sample ID", "off"], ["Sex", "on"], ["Age", "on"], ["Sampling date", "on"]])
-    const samples = checkButtonsIn(groupOf(pane(defaultColumns(CONFIG, "samples")), "Fields"))
-    expect(samples.every((box) => box.state === "on")).toBe(true)
+    expect(boxes(pane(defaultColumns(CONFIG, "patients"), { view: "patients" }), "Fields")).toEqual([["Patient ID", "on"], ["Sample ID", "off"], ["Sex", "on"], ["Age", "on"], ["Sampling date", "on"]])
+    expect(boxes(pane(defaultColumns(CONFIG, "samples")), "Fields").every(([, state]) => state === "on")).toBe(true)
   })
 
-  it("has the items at the top of the tree of the data types, closed and off, for a table without a column of a data type", () => {
-    const html = pane(defaultColumns(CONFIG, "samples"))
-    expect(togglesIn(html)).toEqual([{ text: "Microbiome", open: false }, { text: "Blood test", open: false }])
-    expect(tree(html)).toEqual([["All columns of Microbiome", "off"], ["All columns of Blood test", "off"]])
-    // The count of an item is the number of its columns in the table, of all its columns.
-    expect(treeText(html)).toBe("Data types ▶ Microbiome 0 of 4 ▶ Blood test 0 of 2")
+  describe("the tree of the data availability", () => {
+    it("has a checkbox for each data type, and the groups are closed and off for a table without a column of a data type", () => {
+      const html = pane(defaultColumns(CONFIG, "samples"))
+      expect(togglesIn(groupOf(html, "Data availability"))).toEqual([{ text: "Microbiome", open: false }])
+      // A data type outside a group is a checkbox at the top of the tree.
+      expect(checkButtonsIn(groupOf(html, "Data availability"))).toEqual([
+        { name: "Data availability of Microbiome", text: "", state: "off" },
+        { name: "Blood test: Data availability", text: "Blood test", state: "off" },
+      ])
+      // The count of a group is the number of its data types in the table, of all its data types.
+      expect(sectionText(html, "Data availability")).toBe("Data availability ▶ Microbiome 0 of 2 Blood test")
+    })
+
+    it("opens a group with only a part of its data types in the table, and marks the group as mixed", () => {
+      const html = pane([field("sex"), available("metagenomeSequencing"), meta("16sSequencing", "filepath")])
+      expect(togglesIn(groupOf(html, "Data availability"))).toEqual([{ text: "Microbiome", open: true }])
+      expect(boxes(html, "Data availability")).toEqual([
+        ["Data availability of Microbiome", "mixed"],
+        ["16S Sequencing: Data availability", "off"],
+        ["Metagenome Sequencing: Data availability", "on"],
+        ["Blood test: Data availability", "off"],
+      ])
+      expect(sectionText(html, "Data availability")).toBe("Data availability ▼ Microbiome 1 of 2 16S Sequencing Metagenome Sequencing Blood test")
+    })
+
+    it("keeps a group with all its data types in the table closed, and marks the group as on, without the meta fields", () => {
+      const html = pane([available("16sSequencing"), available("metagenomeSequencing"), available("bloodTest")])
+      expect(togglesIn(groupOf(html, "Data availability"))).toEqual([{ text: "Microbiome", open: false }])
+      expect(boxes(html, "Data availability")).toEqual([["Data availability of Microbiome", "on"], ["Blood test: Data availability", "on"]])
+      expect(sectionText(html, "Data availability")).toBe("Data availability ▶ Microbiome 2 of 2 Blood test")
+      // The meta fields of the data types are not in the table, so the other tree is off.
+      expect(boxes(html, "Meta fields")).toEqual([["Meta fields of Microbiome", "off"], ["Meta fields of Blood test", "off"]])
+    })
+
+    it("has a group in a group, and no group without a data type", () => {
+      const config: Config = {
+        ...CONFIG,
+        selector: {
+          ...CONFIG.selector,
+          dataType: [
+            { id: "empty", label: "Empty", child: [] },
+            { id: "outer", label: "Outer", child: [{ id: "inner", label: "Inner", child: [{ id: "bloodTest", label: "Blood test" }] }, { id: "16sSequencing", label: "16S Sequencing" }] },
+          ],
+        },
+      }
+      const html = pane([available("bloodTest")], { config })
+      expect(togglesIn(groupOf(html, "Data availability"))).toEqual([{ text: "Outer", open: true }, { text: "Inner", open: false }])
+      expect(boxes(html, "Data availability")).toEqual([
+        ["Data availability of Outer", "mixed"],
+        ["Data availability of Inner", "on"],
+        ["16S Sequencing: Data availability", "off"],
+      ])
+      expect(sectionText(html, "Data availability")).toBe("Data availability ▼ Outer 1 of 2 ▶ Inner 1 of 1 16S Sequencing")
+      expect(html).not.toContain("Empty")
+    })
+
+    it("has the name of the config file, and a name for a config file with an empty name", () => {
+      const named: Config = { ...CONFIG, selector: { ...CONFIG.selector, dataAvailabilityLabel: "Available" } }
+      expect(sections(pane([], { config: named }))).toEqual(["Fields", "Available", "Meta fields"])
+      expect(boxes(pane([], { config: named }), "Available")).toEqual([["Available of Microbiome", "off"], ["Blood test: Available", "off"]])
+      const unnamed: Config = { ...CONFIG, selector: { ...CONFIG.selector, dataAvailabilityLabel: "" } }
+      expect(sections(pane([], { config: unnamed }))).toEqual(["Fields", "Data availability", "Meta fields"])
+      expect(boxes(pane([], { config: unnamed }), "Data availability")).toEqual([["Data availability of Microbiome", "off"], ["Blood test: Data availability", "off"]])
+    })
+
+    it("is not in the pane of a config file without a data type", () => {
+      const config: Config = { ...CONFIG, selector: { ...CONFIG.selector, dataType: [{ id: "empty", label: "Empty", child: [] }] } }
+      expect(sections(pane([], { config, metaFields: [] }))).toEqual(["Fields"])
+    })
   })
 
-  it("opens an item with only a part of its columns in the table, and marks the item as mixed, down to the data type", () => {
-    const html = pane([field("sex"), meta("16sSequencing", "library")])
-    expect(togglesIn(html)).toEqual([
-      { text: "Microbiome", open: true },
-      { text: "16S Sequencing", open: true },
-      { text: "Metagenome Sequencing", open: false },
-      { text: "Blood test", open: false },
-    ])
-    expect(tree(html)).toEqual([
-      ["All columns of Microbiome", "mixed"],
-      ["All columns of 16S Sequencing", "mixed"],
-      ["16S Sequencing: Data availability", "off"],
-      ["16S Sequencing: filepath", "off"],
-      ["16S Sequencing: library", "on"],
-      ["All columns of Metagenome Sequencing", "off"],
-      ["All columns of Blood test", "off"],
-    ])
-    expect(treeText(html)).toBe("Data types ▼ Microbiome 1 of 4 ▼ 16S Sequencing 1 of 3 Data availability filepath library ▶ Metagenome Sequencing 0 of 1 ▶ Blood test 0 of 2")
-  })
+  describe("the tree of the meta fields", () => {
+    it("has only the groups and the data types with a meta field, closed and off for a table without a meta field", () => {
+      const html = pane([available("16sSequencing"), available("bloodTest")])
+      expect(togglesIn(groupOf(html, "Meta fields"))).toEqual([{ text: "Microbiome", open: false }, { text: "Blood test", open: false }])
+      expect(boxes(html, "Meta fields")).toEqual([["Meta fields of Microbiome", "off"], ["Meta fields of Blood test", "off"]])
+      // The count of an item is the number of its meta fields in the table, of all its meta fields.
+      expect(sectionText(html, "Meta fields")).toBe("Meta fields ▶ Microbiome 0 of 2 ▶ Blood test 0 of 1")
+    })
 
-  it("keeps an item with all its columns in the table closed, and marks the item as on", () => {
-    const html = pane([...SEQUENCING, available("metagenomeSequencing"), available("bloodTest")])
-    expect(togglesIn(html)).toEqual([{ text: "Microbiome", open: false }, { text: "Blood test", open: true }])
-    expect(tree(html)).toEqual([
-      ["All columns of Microbiome", "on"],
-      ["All columns of Blood test", "mixed"],
-      ["Blood test: Data availability", "on"],
-      ["Blood test: IgE", "off"],
-    ])
-    expect(treeText(html)).toBe("Data types ▶ Microbiome 4 of 4 ▼ Blood test 1 of 2 Data availability IgE")
-  })
+    it("opens an item with only a part of its meta fields in the table, down to the data type, and marks the items as mixed", () => {
+      const html = pane([field("sex"), meta("16sSequencing", "library")])
+      expect(togglesIn(groupOf(html, "Meta fields"))).toEqual([
+        { text: "Microbiome", open: true },
+        { text: "16S Sequencing", open: true },
+        { text: "Blood test", open: false },
+      ])
+      expect(checkButtonsIn(groupOf(html, "Meta fields"))).toEqual([
+        { name: "Meta fields of Microbiome", text: "", state: "mixed" },
+        { name: "Meta fields of 16S Sequencing", text: "", state: "mixed" },
+        { name: "16S Sequencing: filepath", text: "filepath", state: "off" },
+        { name: "16S Sequencing: library", text: "library", state: "on" },
+        { name: "Meta fields of Blood test", text: "", state: "off" },
+      ])
+      // The data type Metagenome Sequencing has no meta field, so the tree does not show the data type.
+      expect(sectionText(html, "Meta fields")).toBe("Meta fields ▼ Microbiome 1 of 2 ▼ 16S Sequencing 1 of 2 filepath library ▶ Blood test 0 of 1")
+      // A meta field in the table does not change the tree of the data availability.
+      expect(boxes(html, "Data availability")).toEqual([["Data availability of Microbiome", "off"], ["Blood test: Data availability", "off"]])
+    })
 
-  it("opens a group with a data type that is on and a data type that is off, and keeps the two data types closed", () => {
-    const html = pane(SEQUENCING)
-    expect(togglesIn(html)).toEqual([
-      { text: "Microbiome", open: true },
-      { text: "16S Sequencing", open: false },
-      { text: "Metagenome Sequencing", open: false },
-      { text: "Blood test", open: false },
-    ])
-    expect(tree(html)).toEqual([
-      ["All columns of Microbiome", "mixed"],
-      ["All columns of 16S Sequencing", "on"],
-      ["All columns of Metagenome Sequencing", "off"],
-      ["All columns of Blood test", "off"],
-    ])
-  })
+    it("keeps an item with all its meta fields in the table closed, and marks the item as on", () => {
+      const html = pane([meta("16sSequencing", "filepath"), meta("16sSequencing", "library")])
+      expect(togglesIn(groupOf(html, "Meta fields"))).toEqual([{ text: "Microbiome", open: false }, { text: "Blood test", open: false }])
+      expect(boxes(html, "Meta fields")).toEqual([["Meta fields of Microbiome", "on"], ["Meta fields of Blood test", "off"]])
+      expect(sectionText(html, "Meta fields")).toBe("Meta fields ▶ Microbiome 2 of 2 ▶ Blood test 0 of 1")
+    })
 
-  it("has only the data availability column for a data type without a meta field", () => {
-    const html = pane([available("16sSequencing")], { metaFields: [{ dataType: "bloodTest", keys: ["IgE"] }] })
-    // The data type 16S Sequencing has one column, which is in the table, so the data type is on and closed.
-    expect(tree(html)).toEqual([
-      ["All columns of Microbiome", "mixed"],
-      ["All columns of 16S Sequencing", "on"],
-      ["All columns of Metagenome Sequencing", "off"],
-      ["All columns of Blood test", "off"],
-    ])
-    expect(treeText(html)).toBe("Data types ▼ Microbiome 1 of 2 ▶ 16S Sequencing 1 of 1 ▶ Metagenome Sequencing 0 of 1 ▶ Blood test 0 of 2")
-  })
+    it("opens a group with a data type that is on and a data type that is off, and keeps the two data types closed", () => {
+      const metaFields: MetaFields = [{ dataType: "16sSequencing", keys: ["filepath"] }, { dataType: "metagenomeSequencing", keys: ["filepath"] }]
+      const html = pane([meta("16sSequencing", "filepath")], { metaFields })
+      expect(togglesIn(groupOf(html, "Meta fields"))).toEqual([
+        { text: "Microbiome", open: true },
+        { text: "16S Sequencing", open: false },
+        { text: "Metagenome Sequencing", open: false },
+      ])
+      expect(boxes(html, "Meta fields")).toEqual([
+        ["Meta fields of Microbiome", "mixed"],
+        ["Meta fields of 16S Sequencing", "on"],
+        ["Meta fields of Metagenome Sequencing", "off"],
+      ])
+    })
 
-  it("names the columns of a data type with the name of the config file for the data availability, and with the id for an empty label", () => {
-    const config: Config = {
-      filter: { fields: [{ id: "sex", label: "", type: "string" }] },
-      selector: {
-        dataAvailabilityLabel: "Available",
-        dataType: [{ id: "group", label: "", child: [{ id: "bloodTest", label: "" }] }],
-      },
-    }
-    const html = pane([meta("bloodTest", "")], { config, metaFields: [{ dataType: "bloodTest", keys: ["", "IgE (IU/mL)"] }] })
-    expect(checkButtonsIn(groupOf(html, "Fields"))).toEqual([{ name: "sex", text: "sex", state: "off" }])
-    expect(togglesIn(html)).toEqual([{ text: "group", open: true }, { text: "bloodTest", open: true }])
-    expect(checkButtonsIn(groupOf(html, "Data types"))).toEqual([
-      { name: "All columns of group", text: "", state: "mixed" },
-      { name: "All columns of bloodTest", text: "", state: "mixed" },
-      { name: "bloodTest: Available", text: "Available", state: "off" },
-      { name: "bloodTest: (empty text)", text: "(empty text)", state: "on" },
-      { name: "bloodTest: IgE (IU/mL)", text: "IgE (IU/mL)", state: "off" },
-    ])
-  })
+    it("names an item with the id for an empty label, and a meta field with an empty name with a text", () => {
+      const config: Config = {
+        filter: { fields: [{ id: "sex", label: "", type: "string" }] },
+        selector: { dataAvailabilityLabel: "Available", dataType: [{ id: "group", label: "", child: [{ id: "bloodTest", label: "" }] }] },
+      }
+      const html = pane([meta("bloodTest", "")], { config, metaFields: [{ dataType: "bloodTest", keys: ["", "IgE (IU/mL)"] }] })
+      expect(checkButtonsIn(groupOf(html, "Fields"))).toEqual([{ name: "sex", text: "sex", state: "off" }])
+      expect(checkButtonsIn(groupOf(html, "Available"))).toEqual([
+        { name: "Available of group", text: "", state: "off" },
+      ])
+      expect(togglesIn(groupOf(html, "Meta fields"))).toEqual([{ text: "group", open: true }, { text: "bloodTest", open: true }])
+      expect(checkButtonsIn(groupOf(html, "Meta fields"))).toEqual([
+        { name: "Meta fields of group", text: "", state: "mixed" },
+        { name: "Meta fields of bloodTest", text: "", state: "mixed" },
+        { name: "bloodTest: (empty text)", text: "(empty text)", state: "on" },
+        { name: "bloodTest: IgE (IU/mL)", text: "IgE (IU/mL)", state: "off" },
+      ])
+    })
 
-  it("names the data availability column for a config file with an empty name", () => {
-    const config: Config = { ...CONFIG, selector: { ...CONFIG.selector, dataAvailabilityLabel: "" } }
-    const html = pane([meta("bloodTest", "IgE")], { config })
-    expect(tree(html)).toContainEqual(["Blood test: Data availability", "off"])
-  })
+    it("shows the name of a meta field with a character of HTML as text, and has the whole name in the title", () => {
+      const html = pane([meta("bloodTest", "<b>&\"")], { metaFields: [{ dataType: "bloodTest", keys: ["<b>&\"", "x"] }] })
+      expect(checkButtonsIn(html).find((box) => box.state === "on")).toEqual({ name: "Blood test: <b>&\"", text: "<b>&\"", state: "on" })
+      expect(html).toContain("title=\"&lt;b&gt;&amp;&quot;\"")
+      expect(html).not.toContain("<b>")
+    })
 
-  it("has no checkbox and no count for a group without a data type", () => {
-    const config: Config = { ...CONFIG, selector: { ...CONFIG.selector, dataType: [{ id: "empty", label: "Empty", child: [] }, { id: "bloodTest", label: "Blood test" }] } }
-    const html = pane([], { config })
-    expect(tree(html)).toEqual([["All columns of Blood test", "off"]])
-    expect(treeText(html)).toBe("Data types ▶ Empty ▶ Blood test 0 of 2")
-  })
-
-  it("shows a text of a column with a character of HTML as text, and has the whole text in the title", () => {
-    const html = pane([meta("bloodTest", "<b>&\"")], { metaFields: [{ dataType: "bloodTest", keys: ["<b>&\"", "x"] }] })
-    expect(checkButtonsIn(html).find((box) => box.state === "on")).toEqual({ name: "Blood test: <b>&\"", text: "<b>&\"", state: "on" })
-    expect(html).toContain("title=\"&lt;b&gt;&amp;&quot;\"")
-    expect(html).not.toContain("<b>")
+    it("is not in the pane of data without a meta field", () => {
+      expect(sections(pane([], { metaFields: [] }))).toEqual(["Fields", "Data availability"])
+    })
   })
 
   it("offers to reset the columns only for columns that are not the default columns of the view", () => {

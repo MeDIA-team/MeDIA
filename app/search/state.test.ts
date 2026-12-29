@@ -411,6 +411,18 @@ describe("a change of the conditions", () => {
     expect(hrefOf("samples", cleared)).toBe("/samples?mode=any&p.size=10&s.sort=f%3Aage")
   })
 
+  it("removes the condition on the selected patients together with every condition, and only then", () => {
+    const selected = stateOf("v.sex=male&dt=bloodTest&selected=1&s.sort=f%3Aage")
+    expect(withoutConditions(selected).selectedPatients).toBe(false)
+    expect(hrefOf("samples", withoutConditions(selected))).toBe("/samples?s.sort=f%3Aage")
+    expect(hrefOf("patients", withoutConditions(stateOf("selected=1")))).toBe("/patients")
+    // A change of one condition keeps the condition on the selected patients.
+    expect(withoutCondition(selected, "sex").selectedPatients).toBe(true)
+    expect(withoutCondition(selected, "dataType").selectedPatients).toBe(true)
+    expect(withValue(CONFIG, selected, "sex", "male", false).selectedPatients).toBe(true)
+    expect(withMode(selected, "any").selectedPatients).toBe(true)
+  })
+
   it.each([
     ["a value", (state: UrlState) => withValue(CONFIG, state, "sex", "female", true)],
     ["a range", (state: UrlState) => withRange(CONFIG, state, "age", 1, 2)],

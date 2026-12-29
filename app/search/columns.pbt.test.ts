@@ -44,8 +44,10 @@ describe("the columns of a table", () => {
       expect(allColumns(config, metaFields)).toEqual(all)
       expect(new Set(all.map(columnToken)).size).toBe(all.length)
       for (const column of all) expect(readToken(columnToken(column))).toEqual(column)
-      // The columns of the items at the top of the tree are the columns of all data types.
-      expect(config.selector.dataType.flatMap((node) => nodeColumns(metaFields, node))).toEqual(all.filter((column) => column.kind !== "field"))
+      // The columns of one kind of the items at the top of the tree are the columns of the kind of all data types.
+      for (const kind of ["availability", "meta"] as const) {
+        expect(config.selector.dataType.flatMap((node) => nodeColumns(metaFields, node, kind))).toEqual(all.filter((column) => column.kind === kind))
+      }
     }), { numRuns: 300 })
   })
 

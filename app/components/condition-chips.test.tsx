@@ -72,6 +72,12 @@ describe("ConditionChips", () => {
     expect(hrefOfLink(html, "Clear all")).toBe("/patients?mode=any&p.sort=f%3Aage&s.size=100")
   })
 
+  it("removes the condition on the selected patients with the link that removes every condition, and keeps the condition with the link of one condition", () => {
+    const html = chips("v.sex=male&min.age=20&selected=1")
+    expect(hrefOfLink(html, "Clear all")).toBe("/patients")
+    expect(hrefOfLabel(html, "Remove the condition of Sex")).toBe("/patients?min.age=20&selected=1")
+  })
+
   it("shows the first values of a condition with many values, the number of the other values, and every value in the title", () => {
     expect(CHIP_VALUES).toBe(3)
     const html = chips("v.patientId=P1&v.patientId=P2&v.patientId=P3&v.patientId=P4&v.patientId=P5")

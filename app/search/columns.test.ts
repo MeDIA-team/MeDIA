@@ -93,19 +93,27 @@ describe("allColumns", () => {
 
 describe("nodeColumns", () => {
   const [microbiome, bloodTest] = CONFIG.selector.dataType
+  if (microbiome === undefined || bloodTest === undefined) throw new Error("The config file has no two items.")
 
-  it("has the data availability column and then the meta fields of a data type", () => {
-    if (bloodTest === undefined) throw new Error("The config file has no second item.")
-    expect(nodeColumns(META_FIELDS, bloodTest)).toEqual([available("bloodTest"), meta("bloodTest", "IgE")])
-    expect(nodeColumns([], bloodTest)).toEqual([available("bloodTest")])
+  it("has the data availability column of a data type, or the columns of its meta fields", () => {
+    expect(nodeColumns(META_FIELDS, bloodTest, "availability")).toEqual([available("bloodTest")])
+    expect(nodeColumns(META_FIELDS, bloodTest, "meta")).toEqual([meta("bloodTest", "IgE")])
+    expect(nodeColumns([], bloodTest, "availability")).toEqual([available("bloodTest")])
+    expect(nodeColumns([], bloodTest, "meta")).toEqual([])
   })
 
-  it("has the columns of every data type of a group, also of a group in the group", () => {
-    if (microbiome === undefined) throw new Error("The config file has no first item.")
-    expect(nodeColumns(META_FIELDS, microbiome)).toEqual([...SEQUENCING, available("metagenomeSequencing")])
+  it("has the columns of one kind of every data type of a group, also of a group in the group", () => {
+    expect(nodeColumns(META_FIELDS, microbiome, "availability")).toEqual([available("16sSequencing"), available("metagenomeSequencing")])
+    expect(nodeColumns(META_FIELDS, microbiome, "meta")).toEqual([meta("16sSequencing", "filepath"), meta("16sSequencing", "library")])
     const outer = { id: "outer", label: "", child: [{ id: "inner", label: "", child: [{ id: "bloodTest", label: "" }] }, { id: "16sSequencing", label: "" }] }
-    expect(nodeColumns(META_FIELDS, outer)).toEqual([available("bloodTest"), meta("bloodTest", "IgE"), ...SEQUENCING])
-    expect(nodeColumns(META_FIELDS, { id: "empty", label: "", child: [] })).toEqual([])
+    expect(nodeColumns(META_FIELDS, outer, "availability")).toEqual([available("bloodTest"), available("16sSequencing")])
+    expect(nodeColumns(META_FIELDS, outer, "meta")).toEqual([meta("bloodTest", "IgE"), meta("16sSequencing", "filepath"), meta("16sSequencing", "library")])
+  })
+
+  it("has no column for a group without a data type", () => {
+    const empty = { id: "empty", label: "", child: [] }
+    expect(nodeColumns(META_FIELDS, empty, "availability")).toEqual([])
+    expect(nodeColumns(META_FIELDS, empty, "meta")).toEqual([])
   })
 })
 

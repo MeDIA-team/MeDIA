@@ -71,9 +71,18 @@ function columnsOfDataType(keysOf: ReadonlyMap<string, readonly string[]>, dataT
  * table. A data type has its data availability column, and then one column for each of
  * its meta fields. A group has the columns of every data type of the group.
  */
-export function nodeColumns(metaFields: MetaFields, node: DataTypeNode): Column[] {
+function columnsOfNode(metaFields: MetaFields, node: DataTypeNode): Column[] {
   const keysOf = new Map(metaFields.map((item) => [item.dataType, item.keys]))
   return dataTypeNodes([node]).filter((item) => item.child === undefined).flatMap((item) => columnsOfDataType(keysOf, item.id))
+}
+
+/**
+ * The columns of one kind of an item of the tree of the data types: the data availability
+ * columns, or the columns of the meta fields. The Columns pane has one tree for each kind,
+ * so that the checkbox of a group does not show the meta fields with the data availability.
+ */
+export function nodeColumns(metaFields: MetaFields, node: DataTypeNode, kind: "availability" | "meta"): Column[] {
+  return columnsOfNode(metaFields, node).filter((column) => column.kind === kind)
 }
 
 /**
@@ -84,7 +93,7 @@ export function nodeColumns(metaFields: MetaFields, node: DataTypeNode): Column[
 export function allColumns(config: Config, metaFields: MetaFields): Column[] {
   return [
     ...columnFields(config).map((field): Column => ({ kind: "field", field: field.id })),
-    ...config.selector.dataType.flatMap((node) => nodeColumns(metaFields, node)),
+    ...config.selector.dataType.flatMap((node) => columnsOfNode(metaFields, node)),
   ]
 }
 

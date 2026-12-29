@@ -60,7 +60,9 @@ describe("ViewScreen", () => {
       ["Age", "on"],
       ["Sampling date", "on"],
     ])
-    expect(checkButtonsIn(groupOf(html, "Data types")).map((box) => [box.name, box.state])).toEqual([["All columns of Microbiome", "off"], ["All columns of Blood test", "off"]])
+    expect(checkButtonsIn(groupOf(html, "Data availability")).map((box) => [box.name, box.state])).toEqual([["Data availability of Microbiome", "off"], ["Blood test: Data availability", "off"]])
+    // The data of the result have no meta field, so the pane has no tree of meta fields.
+    expect(html).not.toContain("Meta fields")
     expect(html).toContain("aria-busy=\"false\"")
   })
 

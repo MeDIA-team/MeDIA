@@ -42,7 +42,7 @@ The config file is a JSON file. The config file defines the fields and the data 
 | `filter.fields[].label` | The name of the field in the views |
 | `filter.fields[].type` | `string`, `integer`, or `date`. The type decides the kind of condition that the field has ([search.md](search.md)). |
 | `selector.dataType[]` | The tree of the data types. Each item has `id` and `label`. An item with `child` is a group of data types. An item without `child` is a data type. |
-| `selector.dataAvailabilityLabel` | The name, in the views, of a column that shows the data availability of a data type |
+| `selector.dataAvailabilityLabel` | The name, in the views, of the columns that show the data availability of the data types |
 
 The JSON Schema of the config file is `app/config.schema.json`. The config file also follows these rules:
 

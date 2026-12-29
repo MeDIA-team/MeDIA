@@ -365,7 +365,7 @@ export function hrefAfterColumns(view: View, state: UrlState, columns: readonly 
  * The state with other conditions. Other conditions give other rows, so the table of each
  * view starts at the first page.
  */
-function withConditions(state: UrlState, changed: Partial<Pick<UrlState, "values" | "ranges" | "dataTypes">>): UrlState {
+function withConditions(state: UrlState, changed: Partial<Pick<UrlState, "values" | "ranges" | "dataTypes" | "selectedPatients">>): UrlState {
   return { ...state, ...changed, patients: { ...state.patients, page: 1 }, samples: { ...state.samples, page: 1 } }
 }
 
@@ -426,7 +426,11 @@ export function withoutCondition(state: UrlState, fieldId: string): UrlState {
   })
 }
 
-/** The state without the conditions of the fields. The tables keep their sort orders. */
+/**
+ * The state without a condition: without the conditions of the fields, and without the
+ * condition on the selected patients. The selected patients stay selected, and the tables
+ * keep their sort orders.
+ */
 export function withoutConditions(state: UrlState): UrlState {
-  return withConditions(state, { values: [], ranges: [], dataTypes: { ...state.dataTypes, ids: [] } })
+  return withConditions(state, { values: [], ranges: [], dataTypes: { ...state.dataTypes, ids: [] }, selectedPatients: false })
 }
