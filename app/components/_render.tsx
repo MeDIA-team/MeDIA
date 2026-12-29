@@ -82,3 +82,32 @@ export function groupOf(html: string, heading: string): string {
   if (found.length !== 1) throw new Error(`The HTML has ${found.length} groups with the heading ${JSON.stringify(heading)}.`)
   return found[0] ?? ""
 }
+
+export interface RenderedCheckButton {
+  /** The name of the checkbox for a reader who does not see the page. */
+  name: string
+  /** The text of the checkbox, or the empty text for a checkbox without a text. */
+  text: string
+  state: "on" | "off" | "mixed"
+}
+
+/** The checkboxes of the HTML that are buttons, in the order of the HTML. */
+export function checkButtonsIn(html: string): RenderedCheckButton[] {
+  return [...html.matchAll(/<button\b([^>]*role="checkbox"[^>]*)>(.*?)<\/button>/gs)].map(([, attributes = "", content = ""]) => {
+    const checked = attribute(attributes, "aria-checked")
+    return { name: attribute(attributes, "aria-label"), text: textOf(content), state: checked === "mixed" ? "mixed" : checked === "true" ? "on" : "off" }
+  })
+}
+
+export interface RenderedToggle {
+  text: string
+  open: boolean
+}
+
+/** The buttons of the HTML that open and close a part, in the order of the HTML. */
+export function togglesIn(html: string): RenderedToggle[] {
+  return [...html.matchAll(/<button\b([^>]*aria-expanded="[^"]*"[^>]*)>(.*?)<\/button>/gs)].map(([, attributes = "", content = ""]) => ({
+    text: textOf(content).replace(/^[▶▼]\s*/, ""),
+    open: attribute(attributes, "aria-expanded") === "true",
+  }))
+}

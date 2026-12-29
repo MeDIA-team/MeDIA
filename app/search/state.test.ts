@@ -3,16 +3,16 @@ import { describe, expect, it } from "vitest"
 import { exampleConfig } from "../data-files/_config"
 import type { Config } from "../data-files/config"
 
+import type { MetaFields } from "./columns"
 import type { Column } from "./conditions"
 import {
   conditionsOf,
-  defaultColumns,
   emptyState,
+  hrefAfterColumns,
   hrefOf,
   nextSort,
   parseLimit,
   readState,
-  shownColumns,
   valueFields,
   valuesHref,
   withDataType,
@@ -23,7 +23,6 @@ import {
   withoutCondition,
   withoutConditions,
   writeState,
-  type MetaFields,
   type UrlState,
 } from "./state"
 
@@ -60,8 +59,8 @@ describe("readState", () => {
       ranges: [],
       dataTypes: { ids: [], mode: "sample" },
       selectedPatients: false,
-      patients: { columns: null, sort: null, page: 1, pageSize: 30 },
-      samples: { columns: null, sort: null, page: 1, pageSize: 30 },
+      patients: { sort: null, page: 1, pageSize: 30 },
+      samples: { sort: null, page: 1, pageSize: 30 },
     })
   })
 
@@ -100,38 +99,16 @@ describe("readState", () => {
 
   it("reads the table of each view from the names of the view", () => {
     const state = stateOf("p.sort=n&p.desc=1&p.page=3&p.size=100&s.sort=f%3Aage&s.page=2")
-    expect(state.patients).toEqual({ columns: null, sort: { by: { kind: "matchingSamples" }, descending: true }, page: 3, pageSize: 100 })
-    expect(state.samples).toEqual({ columns: null, sort: { by: field("age"), descending: false }, page: 2, pageSize: 30 })
-  })
-
-  it("reads the chosen columns in the order of the config file, and each column one time", () => {
-    const query = new URLSearchParams([
-      ["s.col", "m:[\"bloodTest\",\"IgE\"]"],
-      ["s.col", "a:bloodTest"],
-      ["s.col", "m:[\"16sSequencing\",\"library\"]"],
-      ["s.col", "f:age"],
-      ["s.col", "a:16sSequencing"],
-      ["s.col", "f:patientId"],
-      ["s.col", "f:age"],
-    ]).toString()
-    expect(stateOf(query).samples.columns).toEqual([
-      field("patientId"),
-      field("age"),
-      { kind: "availability", dataType: "16sSequencing" },
-      { kind: "meta", dataType: "16sSequencing", key: "library" },
-      { kind: "availability", dataType: "bloodTest" },
-      { kind: "meta", dataType: "bloodTest", key: "IgE" },
-    ])
-    expect(stateOf(query).patients.columns).toBeNull()
-  })
-
-  it("reads the choice of no column, which differs from the default columns", () => {
-    expect(stateOf("p.col=").patients.columns).toEqual([])
-    expect(stateOf("p.col=&p.col=f%3Asex").patients.columns).toEqual([field("sex")])
+    expect(state.patients).toEqual({ sort: { by: { kind: "matchingSamples" }, descending: true }, page: 3, pageSize: 100 })
+    expect(state.samples).toEqual({ sort: { by: field("age"), descending: false }, page: 2, pageSize: 30 })
   })
 
   it("ignores a name that the app does not write", () => {
     expect(read("utm_source=mail&page=2&col=f%3Asex&v=male")).toEqual({ ok: true, state: emptyState() })
+  })
+
+  it("ignores the columns in a URL, because the columns of a table are in the storage of the browser", () => {
+    expect(read("p.col=f%3Asex&s.col=&s.col=f%3Aheight")).toEqual({ ok: true, state: emptyState() })
   })
 
   it("reads an id with the characters that separate the parts of a query", () => {
@@ -152,7 +129,8 @@ describe("readState", () => {
       values: [{ field: "v.a&b=c", values: ["1&2", "a b+c"], noValue: true }],
       ranges: [{ field: "min.x y#%", min: 1, max: null }],
       dataTypes: { ids: ["f:a\"]"], mode: "any" },
-      samples: { columns: [{ kind: "meta", dataType: "f:a\"]", key: "\",\"" }], sort: { by: { kind: "availability", dataType: "f:a\"]" }, descending: true }, page: 1, pageSize: 10 },
+      patients: { sort: { by: { kind: "availability", dataType: "f:a\"]" }, descending: false }, page: 1, pageSize: 30 },
+      samples: { sort: { by: { kind: "meta", dataType: "f:a\"]", key: "\",\"" }, descending: true }, page: 1, pageSize: 10 },
     }
     const metaFields: MetaFields = [{ dataType: "f:a\"]", keys: ["\",\""] }]
     const href = hrefOf("samples", state)
@@ -184,14 +162,12 @@ describe("readState", () => {
     ["mode=any&mode=patient", "The URL has \"mode\" more than one time."],
     ["selected=true", "\"true\" is not a value of \"selected\"."],
     ["selected=1&selected=1", "The URL has \"selected\" more than one time."],
-    ["p.col=f%3Aheight", "The data have no column \"f:height\"."],
-    ["p.col=f%3AdataType", "The data have no column \"f:dataType\"."],
-    ["p.col=a%3Amicrobiome", "The data have no column \"a:microbiome\"."],
-    ["p.col=sex", "The data have no column \"sex\"."],
-    ["p.col=n", "The data have no column \"n\"."],
-    ["s.col=m%3A%5B%22bloodTest%22%2C%22filepath%22%5D", "The data have no column \"m:[\\\"bloodTest\\\",\\\"filepath\\\"]\"."],
-    ["s.col=m%3A%5B%22bloodTest%22%5D", "The data have no column \"m:[\\\"bloodTest\\\"]\"."],
-    ["s.col=m%3Anot-json", "The data have no column \"m:not-json\"."],
+    ["p.sort=f%3AdataType", "The data have no column \"f:dataType\" for the sort order."],
+    ["p.sort=a%3Amicrobiome", "The data have no column \"a:microbiome\" for the sort order."],
+    ["p.sort=sex", "The data have no column \"sex\" for the sort order."],
+    ["s.sort=m%3A%5B%22bloodTest%22%2C%22filepath%22%5D", "The data have no column \"m:[\\\"bloodTest\\\",\\\"filepath\\\"]\" for the sort order."],
+    ["s.sort=m%3A%5B%22bloodTest%22%5D", "The data have no column \"m:[\\\"bloodTest\\\"]\" for the sort order."],
+    ["s.sort=m%3Anot-json", "The data have no column \"m:not-json\" for the sort order."],
     ["s.sort=n", "The data have no column \"n\" for the sort order."],
     ["p.sort=f%3Aheight", "The data have no column \"f:height\" for the sort order."],
     ["p.sort=f%3Aage&p.sort=f%3Asex", "The URL has \"p.sort\" more than one time."],
@@ -216,8 +192,8 @@ describe("readState", () => {
     ])
   })
 
-  it("returns a problem for a column of a meta field that the data entries do not have", () => {
-    const query = "s.col=m%3A%5B%2216sSequencing%22%2C%22filepath%22%5D"
+  it("returns a problem for a sort order by a meta field that the data entries do not have", () => {
+    const query = "s.sort=m%3A%5B%2216sSequencing%22%2C%22filepath%22%5D"
     expect(read(query).ok).toBe(true)
     expect(read(query, CONFIG, [{ dataType: "bloodTest", keys: ["filepath"] }]).ok).toBe(false)
     expect(read(query, CONFIG, []).ok).toBe(false)
@@ -237,8 +213,8 @@ describe("writeState", () => {
       ranges: [{ field: "age", min: 20, max: null }, { field: "samplingDate", min: null, max: "2020-12-31" }],
       dataTypes: { ids: ["16sSequencing", "bloodTest"], mode: "patient" },
       selectedPatients: true,
-      patients: { columns: [], sort: { by: { kind: "matchingSamples" }, descending: true }, page: 2, pageSize: 10 },
-      samples: { columns: [field("sex"), { kind: "availability", dataType: "bloodTest" }, { kind: "meta", dataType: "bloodTest", key: "IgE" }], sort: { by: field("age"), descending: false }, page: 1, pageSize: 30 },
+      patients: { sort: { by: { kind: "matchingSamples" }, descending: true }, page: 2, pageSize: 10 },
+      samples: { sort: { by: { kind: "meta", dataType: "bloodTest", key: "IgE" }, descending: false }, page: 1, pageSize: 30 },
     }
     expect([...writeState(state)]).toEqual([
       ["dt", "16sSequencing"],
@@ -250,38 +226,43 @@ describe("writeState", () => {
       ["min.age", "20"],
       ["max.samplingDate", "2020-12-31"],
       ["selected", "1"],
-      ["p.col", ""],
       ["p.sort", "n"],
       ["p.desc", "1"],
       ["p.page", "2"],
       ["p.size", "10"],
-      ["s.col", "f:sex"],
-      ["s.col", "a:bloodTest"],
-      ["s.col", "m:[\"bloodTest\",\"IgE\"]"],
-      ["s.sort", "f:age"],
+      ["s.sort", "m:[\"bloodTest\",\"IgE\"]"],
     ])
   })
 })
 
-describe("the columns of a table", () => {
-  it("are every field except dataType if the URL has no columns, and the Patients view also has no sampleId", () => {
-    expect(defaultColumns(CONFIG, "samples")).toEqual([field("patientId"), field("sampleId"), field("sex"), field("age"), field("samplingDate")])
-    expect(defaultColumns(CONFIG, "patients")).toEqual([field("patientId"), field("sex"), field("age"), field("samplingDate")])
-    expect(shownColumns(CONFIG, "patients", emptyState())).toEqual(defaultColumns(CONFIG, "patients"))
+describe("hrefAfterColumns", () => {
+  const state = stateOf("v.sex=male&p.sort=f%3Asex&p.page=4&s.sort=f%3Aage&s.desc=1&s.page=3&s.size=10")
+
+  it("is null for a table that still shows the column of its sort order, so that the view stays at its address", () => {
+    expect(hrefAfterColumns("samples", state, [field("sex"), field("age")])).toBeNull()
+    expect(hrefAfterColumns("patients", state, [field("sex")])).toBeNull()
+    expect(hrefAfterColumns("samples", emptyState(), [])).toBeNull()
   })
 
-  it("are the chosen columns of the view if the URL has columns", () => {
-    const state = withTable(emptyState(), "samples", { columns: [field("age")] })
-    expect(shownColumns(CONFIG, "samples", state)).toEqual([field("age")])
-    expect(shownColumns(CONFIG, "patients", state)).toEqual(defaultColumns(CONFIG, "patients"))
-    expect(shownColumns(CONFIG, "samples", withTable(emptyState(), "samples", { columns: [] }))).toEqual([])
+  it("is the address with the default order and the first page for a table that does not show the column of its sort order any more", () => {
+    expect(hrefAfterColumns("samples", state, [field("sex")])).toBe("/samples?v.sex=male&p.sort=f%3Asex&p.page=4&s.size=10")
+    expect(hrefAfterColumns("patients", state, [field("age")])).toBe("/patients?v.sex=male&s.sort=f%3Aage&s.desc=1&s.page=3&s.size=10")
+  })
+
+  it("uses the sort order of the view, and not of the other view", () => {
+    expect(hrefAfterColumns("patients", state, [field("sex")])).toBeNull()
+    expect(hrefAfterColumns("samples", state, [field("age")])).toBeNull()
+  })
+
+  it("is null for the sort order by the number of matching samples, which is not a chosen column", () => {
+    expect(hrefAfterColumns("patients", stateOf("p.sort=n&p.page=2"), [])).toBeNull()
   })
 })
 
 describe("withTable", () => {
   it("changes only the given parts of the table of one view", () => {
     const state = withTable(emptyState(), "patients", { page: 4 })
-    expect(state.patients).toEqual({ columns: null, sort: null, page: 4, pageSize: 30 })
+    expect(state.patients).toEqual({ sort: null, page: 4, pageSize: 30 })
     expect(state.samples).toEqual(emptyState().samples)
     expect(withTable(state, "samples", { pageSize: 100 }).patients.page).toBe(4)
   })
@@ -359,7 +340,7 @@ describe("valueFields", () => {
 })
 
 describe("a change of the conditions", () => {
-  const start = stateOf("v.sex=male&min.age=20&dt=bloodTest&mode=any&p.page=3&p.size=10&s.page=2&s.sort=f%3Aage&s.col=f%3Asex")
+  const start = stateOf("v.sex=male&min.age=20&dt=bloodTest&mode=any&p.page=3&p.size=10&s.page=2&s.sort=f%3Aage")
 
   it("adds a value to the condition of a field, in ascending order, and removes the value", () => {
     const two = withValue(CONFIG, start, "sex", "female", true)
@@ -417,7 +398,7 @@ describe("a change of the conditions", () => {
     expect(withoutCondition(start, "dataType")).toMatchObject({ values: start.values, ranges: start.ranges, dataTypes: { ids: [], mode: "any" } })
   })
 
-  it("removes every condition, and keeps the columns, the sort orders, and the numbers of rows of the tables", () => {
+  it("removes every condition, and keeps the sort orders and the numbers of rows of the tables", () => {
     const cleared = withoutConditions(start)
     expect(cleared).toEqual({
       ...start,
@@ -427,7 +408,7 @@ describe("a change of the conditions", () => {
       patients: { ...start.patients, page: 1 },
       samples: { ...start.samples, page: 1 },
     })
-    expect(hrefOf("samples", cleared)).toBe("/samples?mode=any&p.size=10&s.col=f%3Asex&s.sort=f%3Aage")
+    expect(hrefOf("samples", cleared)).toBe("/samples?mode=any&p.size=10&s.sort=f%3Aage")
   })
 
   it.each([
@@ -445,7 +426,7 @@ describe("a change of the conditions", () => {
 
 describe("valuesHref", () => {
   it("has the view, the field, the text, and the conditions, and not the tables", () => {
-    const state = stateOf("v.sex=male&min.age=20&dt=bloodTest&mode=any&selected=1&p.page=3&s.sort=f%3Aage&s.col=f%3Asex")
+    const state = stateOf("v.sex=male&min.age=20&dt=bloodTest&mode=any&selected=1&p.page=3&s.sort=f%3Aage")
     const href = valuesHref("samples", state, "patientId", "a b&c")
     expect(href).toBe("/values?dt=bloodTest&mode=any&v.sex=male&min.age=20&selected=1&view=samples&field=patientId&text=a+b%26c")
     expect(valuesHref("samples", withTable(state, "samples", { page: 9, sort: null }), "patientId", "a b&c")).toBe(href)

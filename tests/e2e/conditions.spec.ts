@@ -148,11 +148,12 @@ test("a field lists its first values, a button shows the other values, and a sel
 
 test("the limits of a range search after the Enter key and after the focus leaves the input, and not after each key", async ({ page }) => {
   const range = (min: number | null, max: number | null): Conditions => conditions({ ranges: [{ field: "age", min, max }] })
+  await openScreen(page, "/samples")
+  // The requests for the result of the view, after the request of the first result.
   const searches: string[] = []
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/samples.data") searches.push(decodeURIComponent(new URL(request.url()).search))
+    if (new URL(request.url()).pathname === "/result/samples") searches.push(decodeURIComponent(new URL(request.url()).search))
   })
-  await openScreen(page, "/samples")
   const from = page.getByLabel("Age: from")
   const to = page.getByLabel("Age: to")
 
@@ -370,7 +371,7 @@ test("the counts of the found values use the conditions of the other fields, als
 test("a second change before the result of the first change arrives keeps the first change", async ({ page }) => {
   const both: Conditions = { ...MALE, ranges: [{ field: "age", min: 20, max: null }] }
   // The result of the first change arrives late.
-  await page.route((url) => url.pathname === "/samples.data" && url.search.includes("min.age=20") && !url.search.includes("v.sex"), async (route) => {
+  await page.route((url) => url.pathname === "/result/samples" && url.search.includes("min.age=20") && !url.search.includes("v.sex"), async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 2000))
     await route.continue()
   })

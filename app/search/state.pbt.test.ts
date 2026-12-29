@@ -2,12 +2,13 @@ import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
 import { date, text, validConfig } from "../data-files/_arbitraries"
-import { dataTypeNodes, type Config } from "../data-files/config"
+import type { Config } from "../data-files/config"
 
+import { expectedColumns, leaves, metaFieldsOf } from "./_columns"
+import type { MetaFields } from "./columns"
 import type { Column, DataTypeMode, RangeCondition, SortKey, ValueCondition, View } from "./conditions"
 import {
   PAGE_SIZES,
-  columnFields,
   hrefOf,
   readState,
   valueFields,
@@ -17,31 +18,9 @@ import {
   withValue,
   withoutCondition,
   withoutConditions,
-  type MetaFields,
   type TableState,
   type UrlState,
 } from "./state"
-
-function leaves(config: Config): string[] {
-  return dataTypeNodes(config.selector.dataType).filter((node) => node.child === undefined).map((node) => node.id)
-}
-
-/** Meta fields of some of the data types. The names can be the same as an `id` of the config file. */
-function metaFieldsOf(config: Config): fc.Arbitrary<MetaFields> {
-  return fc.tuple(...leaves(config).map((dataType) => fc.uniqueArray(fc.oneof(text(), fc.constantFrom(...leaves(config))), { maxLength: 3 }).map((keys) => ({ dataType, keys }))))
-    .map((all) => all.filter((item) => item.keys.length > 0))
-}
-
-/** Every column that the data have, in the order of the columns of a table. */
-function allColumns(config: Config, metaFields: MetaFields): Column[] {
-  return [
-    ...columnFields(config).map((field): Column => ({ kind: "field", field: field.id })),
-    ...leaves(config).flatMap((dataType): Column[] => [
-      { kind: "availability", dataType },
-      ...(metaFields.find((item) => item.dataType === dataType)?.keys ?? []).map((key): Column => ({ kind: "meta", dataType, key })),
-    ]),
-  ]
-}
 
 function byCodePoints(a: string, b: string): number {
   return Buffer.compare(Buffer.from(a), Buffer.from(b))
@@ -50,8 +29,6 @@ function byCodePoints(a: string, b: string): number {
 function table(view: View, columns: readonly Column[]): fc.Arbitrary<TableState> {
   const keys: SortKey[] = view === "patients" ? [...columns, { kind: "matchingSamples" }] : [...columns]
   return fc.record({
-    // `subarray` keeps the order of the columns.
-    columns: fc.option(fc.subarray([...columns]), { nil: null }),
     sort: fc.option(fc.record({ by: fc.constantFrom(...keys), descending: fc.boolean() }), { nil: null }),
     page: fc.oneof(fc.constant(1), fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER })),
     pageSize: fc.constantFrom(...PAGE_SIZES),
@@ -67,7 +44,7 @@ function urlState(config: Config, metaFields: MetaFields): fc.Arbitrary<UrlState
     const value: fc.Arbitrary<number | string> = type === "integer" ? fc.maxSafeInteger() : date()
     return fc.option(value, { nil: null })
   }
-  const columns = allColumns(config, metaFields)
+  const columns = expectedColumns(config, metaFields)
   return fc.record({
     values: fc.tuple(...stringFields.map((field) => sometimes(fc.record({
       field: fc.constant(field.id),

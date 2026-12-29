@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Link, useFetcher, useNavigate } from "react-router"
 
 import type { Config, DataTypeNode, Field } from "~/data-files/config"
@@ -10,6 +10,7 @@ import type { FieldCounts, ValueCounts } from "~/search/view.server"
 import { CheckLink } from "./check-link"
 import { formatCount } from "./counts"
 import { MODE_NAMES, NO_VALUE, fieldLabel, labelOf, valueText } from "./labels"
+import { Pane, PaneSection } from "./pane"
 
 /** The number of values that a field lists before a person opens the other values. */
 export const FIRST_VALUES = 6
@@ -22,17 +23,6 @@ interface Shown {
   config: Config
   /** The state that the links of the pane start from. */
   state: UrlState
-}
-
-/** The condition of one field: the name of the field, and the choices or the inputs. */
-function Section({ label, children }: { label: string, children: ReactNode }) {
-  const id = useId()
-  return (
-    <div role="group" aria-labelledby={id} className="border-b border-gray-100 px-3 pt-2 pb-2.5 last:border-b-0">
-      <h3 id={id} className="mb-1 font-semibold">{label}</h3>
-      {children}
-    </div>
-  )
 }
 
 /**
@@ -105,7 +95,7 @@ function DataTypeItems({ view, config, state, nodes, counts }: Shown & { nodes: 
 /** The condition on data types: the three modes, and the tree of the data types of the config file. */
 function DataTypes({ view, config, state, counts }: Shown & { counts: ValueCounts["dataTypes"] }) {
   return (
-    <Section label={fieldLabel(config, "dataType")}>
+    <PaneSection label={fieldLabel(config, "dataType")}>
       <div role="radiogroup" aria-label="How the condition combines the selected data types" className="mt-0.5 mb-1.5 inline-flex overflow-hidden rounded-md border border-gray-300 text-[11.5px]">
         {MODE_NAMES.map(({ mode, name, meaning }) => (
           <Link
@@ -124,7 +114,7 @@ function DataTypes({ view, config, state, counts }: Shown & { counts: ValueCount
       <ul>
         <DataTypeItems view={view} config={config} state={state} nodes={config.selector.dataType} counts={new Map(counts.map((item) => [item.id, item.count]))} />
       </ul>
-    </Section>
+    </PaneSection>
   )
 }
 
@@ -262,9 +252,9 @@ function ValueField({ view, config, state, field, counts }: Shown & { field: Fie
     : null
   const props: Values = { view, config, state, field, counts, chosen: new Set(condition?.values ?? []), noValue }
   return (
-    <Section label={labelOf(field, field.id)}>
+    <PaneSection label={labelOf(field, field.id)}>
       {counts.values === null ? <SearchedValues {...props} /> : <ListedValues {...props} values={counts.values} />}
-    </Section>
+    </PaneSection>
   )
 }
 
@@ -322,7 +312,7 @@ function RangeField({ view, config, state, field }: Shown & { field: Field }) {
     />
   )
   return (
-    <Section label={label}>
+    <PaneSection label={label}>
       <div className="flex items-center gap-1.5">
         {input("min", "from")}
         <span aria-hidden="true" className="text-gray-400">–</span>
@@ -333,7 +323,7 @@ function RangeField({ view, config, state, field }: Shown & { field: Field }) {
           {field.type === "integer" ? "Enter an integer, or leave the limit empty." : "Enter a date from 0001-01-01 to 9999-12-31, or leave the limit empty."}
         </p>
       )}
-    </Section>
+    </PaneSection>
   )
 }
 
@@ -345,11 +335,9 @@ function RangeField({ view, config, state, field }: Shown & { field: Field }) {
  * own. Next to each value, the pane shows the count of the value.
  */
 export function ConditionsPane({ view, config, state, valueCounts }: Shown & { valueCounts: ValueCounts }) {
-  const id = useId()
   const countsOf = new Map(valueCounts.fields.map((counts) => [counts.field, counts]))
   return (
-    <aside aria-labelledby={id} className="rounded-lg border border-gray-200 bg-white">
-      <h2 id={id} className="border-b border-gray-100 px-3 py-2 text-xs font-semibold tracking-wider text-gray-500 uppercase">Conditions</h2>
+    <Pane title="Conditions">
       <DataTypes view={view} config={config} state={state} counts={valueCounts.dataTypes} />
       {config.filter.fields.map((field) => {
         if (field.id === "dataType") return null
@@ -357,6 +345,6 @@ export function ConditionsPane({ view, config, state, valueCounts }: Shown & { v
         const counts = countsOf.get(field.id)
         return counts === undefined ? null : <ValueField key={field.id} view={view} config={config} state={state} field={field} counts={counts} />
       })}
-    </aside>
+    </Pane>
   )
 }

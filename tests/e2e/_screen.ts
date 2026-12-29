@@ -3,14 +3,17 @@ import type { Locator, Page } from "@playwright/test"
 import { HYDRATED_ATTRIBUTE } from "../../app/hydrated"
 
 /**
- * Opens a page of the app and waits until React hydrates the page.
+ * Opens a page of the app, and waits until React hydrates the page and the page has its
+ * first result.
  *
  * A click before the hydration reaches only the HTML of the server, and the scripts of
- * the page do not handle the click.
+ * the page do not handle the click. The first response of a view has no result: the
+ * browser asks for the result after the hydration.
  */
 export async function openScreen(page: Page, path: string): Promise<void> {
   await page.goto(path)
   await page.locator(`html[${HYDRATED_ATTRIBUTE}]`).waitFor({ state: "attached" })
+  await page.locator("main:not([aria-busy=true])").waitFor({ state: "attached" })
 }
 
 /** The headers of the table, without the mark of the sort order. */
@@ -59,4 +62,40 @@ export async function choicesOf(part: Locator): Promise<Choice[]> {
 /** The texts of the conditions above the table, without the mark that removes a condition. */
 export async function chipTexts(page: Page): Promise<string[]> {
   return (await page.getByRole("list", { name: "Conditions of the result" }).getByRole("listitem").allInnerTexts()).map((text) => text.replace(/\s*×\s*$/, "").trim())
+}
+
+/** The Columns pane of a view. */
+export function columnsPane(page: Page): Locator {
+  return page.getByRole("complementary", { name: "Columns" })
+}
+
+/** The checkbox of the Columns pane with the name: the label of a field, `<data type>: <column>`, or `All columns of <item>`. */
+export function columnBox(page: Page, name: string): Locator {
+  return columnsPane(page).getByRole("checkbox", { name, exact: true })
+}
+
+/** The button of the Columns pane that opens and closes an item of the tree of the data types. */
+export function treeToggle(page: Page, name: string): Locator {
+  return columnsPane(page).getByRole("button", { name, exact: true })
+}
+
+export interface ColumnBox {
+  name: string
+  /** `true`, `false`, or `mixed`. */
+  state: string
+}
+
+/** The checkboxes that a person sees in a part of the Columns pane, in the order of the pane. A checkbox in a closed item is not in sight. */
+export async function columnBoxesOf(part: Locator): Promise<ColumnBox[]> {
+  return part.getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => ({
+    name: box.getAttribute("aria-label") ?? "",
+    state: box.getAttribute("aria-checked") ?? "",
+  })))
+}
+
+/** For each row of the table, whether the cell of the data availability column with the header tells that the data are available. */
+export async function availabilityTexts(page: Page, header: string): Promise<boolean[]> {
+  const index = (await headerTexts(page)).indexOf(header)
+  if (index < 0) throw new Error(`The table has no column ${JSON.stringify(header)}.`)
+  return page.locator(`tbody tr td:nth-child(${String(index + 1)}) [role=img]`).evaluateAll((marks) => marks.map((mark) => mark.getAttribute("aria-label") === "Available"))
 }

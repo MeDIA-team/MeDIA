@@ -13,7 +13,7 @@ The documents in `docs/` are the specification of MeDIA. If you change the speci
 | [docs/overview.md](docs/overview.md) | You want to know the purpose of MeDIA, the components, the flow of the data, the terms, and the settings of the app. |
 | [docs/data-files.md](docs/data-files.md) | You write or change a data parser, and you need the formats of the config file and the entry file. |
 | [docs/commands.md](docs/commands.md) | You validate or load the data files, or you change how the app loads the data files. |
-| [docs/search.md](docs/search.md) | You change what the views show: the conditions, the selected rows, the counts, the rows and the columns, the state in a URL, and the TSV export. |
+| [docs/search.md](docs/search.md) | You change what the views show: the conditions, the selected rows, the counts, the rows and the columns, the place of the state, and the TSV export. |
 | [docs/development.md](docs/development.md) | You run MeDIA on your machine, run the lint and the tests, update the dependencies, or run the end-to-end tests. |
 | [docs/testing.md](docs/testing.md) | You write a test, and you need the kinds of tests, the mock boundary, and the rules that keep the tests independent. |
 | [docs/release.md](docs/release.md) | You create a release, or you want to know the content of a release. |

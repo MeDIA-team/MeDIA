@@ -1,6 +1,6 @@
 # Search
 
-This document defines what the Patients view and the Samples view show: the conditions, the selected rows, the counts, the rows and the columns, the state in a URL, and the export as tab-separated values (TSV). [overview.md](overview.md) defines the terms.
+This document defines what the Patients view and the Samples view show: the conditions, the selected rows, the counts, the rows and the columns, the place of the state, and the export as tab-separated values (TSV). [overview.md](overview.md) defines the terms.
 
 ## Two views with the same conditions
 
@@ -57,7 +57,6 @@ The Samples view has one more condition: only the samples of the selected patien
 - The browser stores the IDs of the selected patients and the IDs of the selected samples in the local storage. The web server does not store the IDs. Therefore, the two selections are the same in every tab of the browser, and the two selections stay after you close the browser.
 - The browser sends the IDs in the body of a request. While the condition on the selected patients is active, each request has the IDs of the selected patients. A request for a TSV export of the selected rows has the IDs of the selected rows.
 - The IDs are in the body and not in the URL, because the maximum length of a URL would limit the number of selected rows. The app sets no limit on the number of selected rows.
-- The local storage of a browser has a maximum size. If the IDs do not fit, then the selection does not change, and the view shows a message.
 
 ## Counts
 
@@ -97,13 +96,17 @@ You sort the rows by one column, in ascending order or in descending order. In t
 
 | State | Location |
 |---|---|
-| The conditions, the mode of the condition on data types, whether the condition on the selected patients is active, the sort order, the page, the number of rows of a page, and the columns | The URL |
-| The selected patients and the selected samples | The local storage of the browser |
+| The conditions, the mode of the condition on data types, whether the condition on the selected patients is active, the sort order, the page, and the number of rows of a page | The URL |
+| The columns of each view, the selected patients, and the selected samples | The local storage of the browser |
 
-Therefore, if you open the URL of a view again, then you see the same conditions, the same columns, and the same order. The two selections are the only state that a URL does not reproduce.
+Therefore, if you open the URL of a view again, then you see the same conditions and the same order. The URL does not reproduce the columns and the two selections. Like the two selections, the columns are the same in every tab of the browser, and the columns stay after you close the browser.
 
-- The URL of a view has the sort order, the page, the number of rows of a page, and the columns of both views. Therefore, if you move to the other view and then come back, then the table of the first view is the same as before.
-- If a URL has a condition, a column, or a sort order that the data in the database file do not have, then the view shows an error and does not show a result. For example, a load command with another config file removes a field after you saved the URL. If the view ignored the condition, then the counts would belong to other conditions than the conditions in the URL.
+- The URL of a view has the sort order, the page, and the number of rows of a page of both views. Therefore, if you move to the other view and then come back, then the table of the first view is the same as before.
+- The columns are not in the URL, because a view can show hundreds of columns, and a web server refuses a request that has a very long URL.
+- The browser sends the columns in the body of each request for the result of a view. Therefore, the first response of a view has no result, and the view shows the result after the scripts of the page run.
+- If a URL has a condition or a sort order that the data in the database file do not have, then the view shows an error and does not show a result. For example, a load command with another config file removes a field after you saved the URL. If the view ignored the condition, then the counts would belong to other conditions than the conditions in the URL.
+- If the local storage has a column that the data in the database file do not have, then the view does not show the column, and the view shows no error. You cannot correct the local storage as you correct a URL.
+- The local storage of a browser has a maximum size. If the columns or the IDs do not fit, then the stored state does not change, and the view shows a message.
 
 ## TSV export
 

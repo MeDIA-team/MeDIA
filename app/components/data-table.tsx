@@ -2,9 +2,10 @@ import type { ReactNode } from "react"
 import { Link } from "react-router"
 
 import type { Config, FieldType } from "~/data-files/config"
+import { columnToken } from "~/search/columns"
 import type { Column, SortKey, View } from "~/search/conditions"
 import type { Cell } from "~/search/rows.server"
-import { columnToken, hrefOf, nextSort, withTable, type UrlState } from "~/search/state"
+import { hrefOf, nextSort, withTable, type UrlState } from "~/search/state"
 import type { ViewResult } from "~/search/view.server"
 
 import { EMPTY_TEXT, dataTypeLabel, fieldLabel } from "./labels"
@@ -101,10 +102,12 @@ function Header({ view, state, by, title, center, children }: { view: View, stat
  * The table of a view: one row for each patient or for each sample of the page.
  *
  * The Patients view always has the column of the number of matching samples, which is
- * the first column. The other columns are the chosen columns.
+ * the first column. The other columns are the chosen columns. Without a chosen column,
+ * the Samples view has no column, and tells where to choose a column.
  */
 export function DataTable({ config, state, result }: { config: Config, state: UrlState, result: ViewResult }) {
   const { view, columns } = result
+  if (view === "samples" && columns.length === 0) return <p className="px-3 py-6 text-center text-gray-500">The table has no column. Choose a column in the Columns pane.</p>
   const cellClass = (column: Column): string => (column.kind === "availability" ? "border-l border-l-gray-100 text-center" : "text-left")
   const idClass = (column: Column): string => (column.kind === "field" && (column.field === "patientId" || column.field === "sampleId") ? " font-mono text-[11.5px]" : "")
   const cells = (row: { cells: Cell[] }): ReactNode => columns.map((column, index) => (

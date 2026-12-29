@@ -175,9 +175,20 @@ test("the table of a view is the same after a visit to the other view", async ({
   expect(await columnTexts(page, "AID")).toEqual(ids)
 })
 
-test("a URL with a field that the data do not have gets the status 400, and the view shows the problem and no result", async ({ page }) => {
-  const response = await page.goto("/samples?v.height=170&v.sex=Male")
-  expect(response?.status()).toBe(400)
+test("the first response of a view has no result, because only the browser has the columns of the view", async ({ page }) => {
+  const response = await page.request.get("/samples?v.sex=Male")
+  expect(response.status()).toBe(200)
+  const html = await response.text()
+  expect(html).toContain("Loading the samples…")
+  expect(html).not.toContain("<table")
+})
+
+test("a URL with a field that the data do not have gets the status 400 for its result, and the view shows the problem and no result", async ({ page }) => {
+  const [response] = await Promise.all([
+    page.waitForResponse((one) => new URL(one.url()).pathname === "/result/samples"),
+    page.goto("/samples?v.height=170&v.sex=Male"),
+  ])
+  expect(response.status()).toBe(400)
   await expect(page.getByText("The data have no field \"height\".")).toBeVisible()
   await expect(page.locator("table")).toHaveCount(0)
 

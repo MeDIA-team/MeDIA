@@ -36,6 +36,8 @@ A rule that is either true or false for the sources is a test, not a sentence in
 
 A test can replace only the outside of MeDIA with a mock: the Elasticsearch that `es:export` reads, the time, and random numbers.
 
+The unit tests have no browser. Therefore, a unit test of code that runs in a browser can also replace the local storage of the browser and the request to the web server. The e2e tests check the same code with a real browser and a real web server.
+
 A test does not replace DuckDB with a mock. The conditions and the counts are queries on the database file, so a test with a mock cannot find a wrong query. A test that needs data writes a real database file.
 
 ## Independence of the tests
@@ -47,4 +49,4 @@ The e2e tests follow these rules:
 - The e2e tests do not build the app and do not start the app. The tests get the address of a running instance from the environment variable `MEDIA_E2E_BASE_URL`. Therefore, the same tests run against the dev server and against a deployment.
 - The e2e tests do not load data and do not change data. The instance must have the synthetic data that `tests/example-data.ts` writes with the default arguments. A test counts each expected value from the same data entries (`tests/e2e/_data.ts`). If the instance has other data, then each test fails with this reason before the test opens a view.
 - The e2e tests run one at a time, because the instance has one set of data. Playwright does not retry a failed test.
-- After a test opens a page, the test waits for the attribute `data-hydrated` of the `html` element before the test clicks an element (`openScreen` in `tests/e2e/_screen.ts`). A click before the hydration reaches only the HTML of the server, and the scripts of the page do not handle the click. Do not wait for `networkidle`.
+- After a test opens a page, the test waits for the attribute `data-hydrated` of the `html` element before the test clicks an element (`openScreen` in `tests/e2e/_screen.ts`). A click before the hydration reaches only the HTML of the server, and the scripts of the page do not handle the click. The test also waits until the `main` element is not busy, because the first response of a view has no result ([search.md](search.md)). Do not wait for `networkidle`.

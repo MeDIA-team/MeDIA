@@ -1,6 +1,6 @@
 import type { Database } from "../database/open.server"
 
-import type { MetaFields } from "./state"
+import type { MetaFields } from "./columns"
 
 /**
  * The names of the meta fields of each data type, which the load command collected from

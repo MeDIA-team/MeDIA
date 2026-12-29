@@ -1,27 +1,16 @@
 import { dataTypeNodes, type Config, type Field, type FieldType } from "../data-files/config"
 import { isDate } from "../data-files/entry"
 
+import { allColumns, columnToken, readToken, sortAfter, type MetaFields } from "./columns"
 import type { Column, Conditions, DataTypeCondition, DataTypeMode, RangeCondition, Sort, SortKey, ValueCondition, View } from "./conditions"
-
-/** The names of the meta fields of one data type, in ascending order. */
-export interface DataTypeMetaFields {
-  /** The `id` of the data type. */
-  dataType: string
-  keys: readonly string[]
-}
-
-/** The meta fields that the data entries of the database file have. A data type without a meta field is absent. */
-export type MetaFields = readonly DataTypeMetaFields[]
 
 /** The numbers of rows of a page that a table offers. */
 export const PAGE_SIZES = [10, 30, 100] as const
 export type PageSize = (typeof PAGE_SIZES)[number]
 export const DEFAULT_PAGE_SIZE: PageSize = 30
 
-/** What the table of one view shows. */
+/** The part of the table of one view that a URL has. The columns of a table are in the storage of the browser. */
 export interface TableState {
-  /** The chosen columns, or `null` for the default columns of the view. */
-  columns: readonly Column[] | null
   /** `null` for the default order of the view. */
   sort: Sort | null
   /** The number of the page, from 1. */
@@ -33,9 +22,9 @@ export interface TableState {
  * The state that a URL has. The URL of a view has the state of the tables of both views,
  * so that the table of a view is the same after a visit to the other view.
  *
- * In a state that `readState` returns, every list has a fixed order: the conditions and
- * the columns are in the order of the config file, and the values of a condition are in
- * ascending order. Therefore, two URLs with the same state are the same text.
+ * In a state that `readState` returns, every list has a fixed order: the conditions are
+ * in the order of the config file, and the values of a condition are in ascending order.
+ * Therefore, two URLs with the same state are the same text.
  */
 export interface UrlState {
   values: readonly ValueCondition[]
@@ -60,7 +49,6 @@ const DATA_TYPE = "dt"
 const MODE = "mode"
 const SELECTED_PATIENTS = "selected"
 const TABLE = { patients: "p.", samples: "s." } as const satisfies Record<View, string>
-const COLUMN = "col"
 const SORT = "sort"
 const DESCENDING = "desc"
 const PAGE = "page"
@@ -70,16 +58,6 @@ const ON = "1"
 const MODES: readonly DataTypeMode[] = ["sample", "patient", "any"]
 const DEFAULT_MODE: DataTypeMode = "sample"
 const VIEWS: readonly View[] = ["patients", "samples"]
-
-const FIELD_TOKEN = "f:"
-const AVAILABILITY_TOKEN = "a:"
-const META_TOKEN = "m:"
-const MATCHING_SAMPLES_TOKEN = "n"
-
-/** The fields that a table can show as a column. The data availability columns show the data types of a row. */
-export function columnFields(config: Config): Field[] {
-  return config.filter.fields.filter((field) => field.id !== "dataType")
-}
 
 /** The fields that have a condition with values: the `string` fields other than `dataType`. */
 export function valueFields(config: Config): Field[] {
@@ -91,73 +69,9 @@ function dataTypeIds(config: Config): string[] {
   return dataTypeNodes(config.selector.dataType).filter((node) => node.child === undefined).map((node) => node.id)
 }
 
-/**
- * The text of a column or of a sort key in a URL.
- *
- * An `id` and the name of a meta field can have any character, so no character can
- * separate the two parts of a column of a meta field. Therefore, the two parts are a
- * JSON array.
- */
-export function columnToken(key: SortKey): string {
-  switch (key.kind) {
-    case "field":
-      return FIELD_TOKEN + key.field
-    case "availability":
-      return AVAILABILITY_TOKEN + key.dataType
-    case "meta":
-      return META_TOKEN + JSON.stringify([key.dataType, key.key])
-    case "matchingSamples":
-      return MATCHING_SAMPLES_TOKEN
-  }
-}
-
-function readToken(token: string): SortKey | null {
-  if (token === MATCHING_SAMPLES_TOKEN) return { kind: "matchingSamples" }
-  if (token.startsWith(FIELD_TOKEN)) return { kind: "field", field: token.slice(FIELD_TOKEN.length) }
-  if (token.startsWith(AVAILABILITY_TOKEN)) return { kind: "availability", dataType: token.slice(AVAILABILITY_TOKEN.length) }
-  if (!token.startsWith(META_TOKEN)) return null
-  let parts: unknown
-  try {
-    parts = JSON.parse(token.slice(META_TOKEN.length))
-  } catch {
-    return null
-  }
-  if (!Array.isArray(parts) || parts.length !== 2) return null
-  const [dataType, key] = parts as unknown[]
-  return typeof dataType === "string" && typeof key === "string" ? { kind: "meta", dataType, key } : null
-}
-
-/** The place of each column that the data have, in the order of the columns of a table. */
-function columnPlaces(config: Config, metaFields: MetaFields): Map<string, number> {
-  const keysOf = new Map(metaFields.map((item) => [item.dataType, item.keys]))
-  const columns: Column[] = [
-    ...columnFields(config).map((field): Column => ({ kind: "field", field: field.id })),
-    ...dataTypeIds(config).flatMap((dataType): Column[] => [
-      { kind: "availability", dataType },
-      ...(keysOf.get(dataType) ?? []).map((key): Column => ({ kind: "meta", dataType, key })),
-    ]),
-  ]
-  return new Map(columns.map((column, index) => [columnToken(column), index]))
-}
-
-/**
- * The columns that a table shows if the URL has no columns: every field that a table can
- * show. The Patients view does not show `sampleId`, because a patient can have many samples.
- */
-export function defaultColumns(config: Config, view: View): Column[] {
-  return columnFields(config)
-    .filter((field) => view === "samples" || field.id !== "sampleId")
-    .map((field) => ({ kind: "field", field: field.id }))
-}
-
-/** The columns of the table of a view, in the order of the cells of a row. */
-export function shownColumns(config: Config, view: View, state: UrlState): readonly Column[] {
-  return state[view].columns ?? defaultColumns(config, view)
-}
-
 /** The state of a URL without a query: no condition, and the default table of each view. */
 export function emptyState(): UrlState {
-  const table: TableState = { columns: null, sort: null, page: 1, pageSize: DEFAULT_PAGE_SIZE }
+  const table: TableState = { sort: null, page: 1, pageSize: DEFAULT_PAGE_SIZE }
   return { values: [], ranges: [], dataTypes: { ids: [], mode: DEFAULT_MODE }, selectedPatients: false, patients: table, samples: table }
 }
 
@@ -202,22 +116,9 @@ function readLimit(field: Field, text: string, problems: string[]): number | str
   return null
 }
 
-function readTable(places: ReadonlyMap<string, number>, view: View, params: URLSearchParams, problems: string[]): TableState {
+/** @param columns The texts of every column that the data have. A table sorts its rows by one of these columns. */
+function readTable(columns: ReadonlySet<string>, view: View, params: URLSearchParams, problems: string[]): TableState {
   const name = (part: string): string => TABLE[view] + part
-
-  // An empty text is not a column. A URL with only an empty text has the choice of no column.
-  const tokens = params.getAll(name(COLUMN))
-  const chosen = new Map<number, Column>()
-  for (const token of tokens.filter((text) => text !== "")) {
-    const column = readToken(token)
-    const place = places.get(token)
-    if (column === null || column.kind === "matchingSamples" || place === undefined) {
-      problems.push(`The data have no column ${quoted(token)}.`)
-    } else {
-      chosen.set(place, column)
-    }
-  }
-  const columns = tokens.length === 0 ? null : [...chosen.entries()].sort(([a], [b]) => a - b).map(([, column]) => column)
 
   let sort: Sort | null = null
   const sortToken = single(params, name(SORT), problems)
@@ -225,7 +126,7 @@ function readTable(places: ReadonlyMap<string, number>, view: View, params: URLS
   if (descending !== undefined && descending !== ON) problems.push(`${quoted(descending)} is not a value of ${quoted(name(DESCENDING))}.`)
   if (sortToken !== undefined) {
     const by = readToken(sortToken)
-    const known = by !== null && (by.kind === "matchingSamples" ? view === "patients" : places.has(sortToken))
+    const known = by !== null && (by.kind === "matchingSamples" ? view === "patients" : columns.has(sortToken))
     if (known) {
       sort = { by, descending: descending === ON }
     } else {
@@ -256,7 +157,7 @@ function readTable(places: ReadonlyMap<string, number>, view: View, params: URLS
     }
   }
 
-  return { columns, sort, page, pageSize }
+  return { sort, page, pageSize }
 }
 
 /**
@@ -336,9 +237,9 @@ export function readState(config: Config, metaFields: MetaFields, params: URLSea
   const selected = single(params, SELECTED_PATIENTS, problems)
   if (selected !== undefined && selected !== ON) problems.push(`${quoted(selected)} is not a value of ${quoted(SELECTED_PATIENTS)}.`)
 
-  const places = columnPlaces(config, metaFields)
-  const patients = readTable(places, "patients", params, problems)
-  const samples = readTable(places, "samples", params, problems)
+  const columns = new Set(allColumns(config, metaFields).map(columnToken))
+  const patients = readTable(columns, "patients", params, problems)
+  const samples = readTable(columns, "samples", params, problems)
 
   if (problems.length > 0) return { ok: false, problems }
   return {
@@ -384,11 +285,6 @@ export function writeState(state: UrlState): URLSearchParams {
   for (const view of VIEWS) {
     const table = state[view]
     const name = (part: string): string => TABLE[view] + part
-    if (table.columns !== null) {
-      // An empty text tells that the choice has no column.
-      if (table.columns.length === 0) params.append(name(COLUMN), "")
-      for (const column of table.columns) params.append(name(COLUMN), columnToken(column))
-    }
     if (table.sort !== null) {
       params.set(name(SORT), columnToken(table.sort.by))
       if (table.sort.descending) params.set(name(DESCENDING), ON)
@@ -450,6 +346,19 @@ export function withTable(state: UrlState, view: View, changed: Partial<TableSta
 export function nextSort(current: Sort | null, by: SortKey): Sort | null {
   if (current === null || columnToken(current.by) !== columnToken(by)) return { by, descending: false }
   return current.descending ? null : { by, descending: true }
+}
+
+/**
+ * The address that a view moves to after a change of its columns, or `null` for a view
+ * that stays at its address. The view moves if its table sorted the rows by a column that
+ * the table does not show any more. The table then has the default order, from the first page.
+ *
+ * @param columns The columns of the table of the view after the change.
+ */
+export function hrefAfterColumns(view: View, state: UrlState, columns: readonly Column[]): string | null {
+  const { sort } = state[view]
+  const after = sortAfter(columns, sort)
+  return after === sort ? null : hrefOf(view, withTable(state, view, { sort: after, page: 1 }))
 }
 
 /**
@@ -517,7 +426,7 @@ export function withoutCondition(state: UrlState, fieldId: string): UrlState {
   })
 }
 
-/** The state without the conditions of the fields. The tables keep their columns and their sort orders. */
+/** The state without the conditions of the fields. The tables keep their sort orders. */
 export function withoutConditions(state: UrlState): UrlState {
   return withConditions(state, { values: [], ranges: [], dataTypes: { ...state.dataTypes, ids: [] } })
 }

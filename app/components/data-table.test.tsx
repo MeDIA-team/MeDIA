@@ -155,6 +155,13 @@ describe("DataTable", () => {
     expect(html.match(/aria-label="Not available"/g)).toHaveLength(1)
   })
 
+  it("tells where to choose a column, and has no table, for the Samples view without a column", () => {
+    const html = table(samples([], [{ patientId: "P1", sampleId: "S1", cells: [] }]))
+    expect(html).not.toContain("<table")
+    expect(textOf(html)).toBe("The table has no column. Choose a column in the Columns pane.")
+    expect(textOf(table(samples([], [])))).toBe("The table has no column. Choose a column in the Columns pane.")
+  })
+
   it("shortens the numbers of a column of an integer field, and not the texts of a meta field that look like numbers", () => {
     const rows: SampleRow[] = [{ patientId: "P1", sampleId: "S1", cells: [[1, 2, 3, 4], ["1", "2", "3", "4"]] }]
     expect(bodyOf(table(samples([field("age"), { kind: "meta", dataType: "bloodTest", key: "IgE" }], rows)))).toEqual([["1 – 4", "1 2 3 1 more 4"]])

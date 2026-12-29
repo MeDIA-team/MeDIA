@@ -12,12 +12,17 @@ import { databaseFile, type DatabaseFile } from "../database/open.server"
 
 import { withDatabase } from "./_database"
 import { ENTRIES, conditions } from "./_example"
-import type { Column } from "./conditions"
+import { defaultColumns } from "./columns"
+import type { Column, View } from "./conditions"
 import { emptyState, withTable, type UrlState } from "./state"
 import { LISTED_VALUES, allEnded, loadValues, loadView, valueCounts, viewResult } from "./view.server"
 
 const CONFIG = exampleConfig()
 const field = (id: string): Column => ({ kind: "field", field: id })
+/** The columns of a view for a person who chose no columns. */
+const first = (view: View): Column[] => defaultColumns(CONFIG, view)
+/** The body of a request of a browser without stored columns. */
+const NO_COLUMNS = { columns: null }
 
 /** 25 patients `P01` to `P25`. The patient `P<n>` has the age `n` and one sample `S<n>`. */
 const MANY = Array.from({ length: 25 }, (_, index) => {
@@ -117,9 +122,9 @@ describe("valueCounts", () => {
 })
 
 describe("viewResult", () => {
-  it("returns the counts and the default columns of the Patients view, with a row for each matching patient", async () => {
+  it("returns the counts and the columns of the Patients view, with a row for each matching patient", async () => {
     const state: UrlState = { ...emptyState(), values: [{ field: "sex", values: ["female"], noValue: false }] }
-    const { valueCounts: counted, ...result } = await withDatabase(CONFIG, ENTRIES, (database) => viewResult(database, "patients", state, []))
+    const { valueCounts: counted, ...result } = await withDatabase(CONFIG, ENTRIES, (database) => viewResult(database, "patients", state, first("patients"), []))
     expect(counted.fields.map((item) => item.field)).toEqual(["patientId", "sampleId", "sex"])
     // The counts next to the values use the conditions of the rows: the female patients are P1 and P4.
     expect(counted.dataTypes).toEqual([{ id: "16sSequencing", count: 2 }, { id: "metagenomeSequencing", count: 0 }, { id: "bloodTest", count: 2 }])
@@ -136,9 +141,9 @@ describe("viewResult", () => {
     })
   })
 
-  it("returns the counts and the default columns of the Samples view, with a row for each matching sample", async () => {
+  it("returns the counts and the columns of the Samples view, with a row for each matching sample", async () => {
     const state: UrlState = { ...emptyState(), ranges: [{ field: "age", min: 40, max: null }] }
-    const { valueCounts: counted, ...result } = await withDatabase(CONFIG, ENTRIES, (database) => viewResult(database, "samples", state, []))
+    const { valueCounts: counted, ...result } = await withDatabase(CONFIG, ENTRIES, (database) => viewResult(database, "samples", state, first("samples"), []))
     expect(counted.dataTypes).toEqual([{ id: "16sSequencing", count: 1 }, { id: "metagenomeSequencing", count: 1 }, { id: "bloodTest", count: 1 }])
     expect(result).toEqual({
       view: "samples",
@@ -153,16 +158,16 @@ describe("viewResult", () => {
     })
   })
 
-  it("uses the chosen columns and the sort order of the view, and not of the other view", async () => {
+  it("has a cell for each given column, and uses the sort order of the view, and not of the other view", async () => {
     const columns: Column[] = [field("sampleId"), { kind: "availability", dataType: "bloodTest" }, { kind: "meta", dataType: "16sSequencing", key: "filepath" }]
     const state = withTable(
-      withTable(emptyState(), "samples", { columns, sort: { by: field("age"), descending: true } }),
+      withTable(emptyState(), "samples", { sort: { by: field("age"), descending: true } }),
       "patients",
-      { columns: [], sort: { by: { kind: "matchingSamples" }, descending: true } },
+      { sort: { by: { kind: "matchingSamples" }, descending: true } },
     )
     const [samples, patients] = await withDatabase(CONFIG, ENTRIES, async (database) => [
-      await viewResult(database, "samples", state, []),
-      await viewResult(database, "patients", state, []),
+      await viewResult(database, "samples", state, columns, []),
+      await viewResult(database, "patients", state, [], []),
     ])
     expect(samples.columns).toEqual(columns)
     expect(samples.rows.slice(0, 3)).toEqual([
@@ -177,10 +182,10 @@ describe("viewResult", () => {
   it("applies the condition on the selected patients only in the Samples view, and only if the condition is active", async () => {
     const active: UrlState = { ...emptyState(), selectedPatients: true }
     const results = await withDatabase(CONFIG, ENTRIES, async (database) => ({
-      samples: await viewResult(database, "samples", active, ["P1", "P3"]),
-      none: await viewResult(database, "samples", active, []),
-      patients: await viewResult(database, "patients", active, ["P1", "P3"]),
-      inactive: await viewResult(database, "samples", emptyState(), ["P1", "P3"]),
+      samples: await viewResult(database, "samples", active, first("samples"), ["P1", "P3"]),
+      none: await viewResult(database, "samples", active, first("samples"), []),
+      patients: await viewResult(database, "patients", active, first("patients"), ["P1", "P3"]),
+      inactive: await viewResult(database, "samples", emptyState(), first("samples"), ["P1", "P3"]),
     }))
     expect(results.samples.counts).toEqual({ patients: 2, samples: 3, allPatients: 4, allSamples: 7 })
     expect(results.samples.rows.map((row) => row.patientId)).toEqual(["P1", "P1", "P3"])
@@ -195,7 +200,7 @@ describe("viewResult", () => {
 
   it("returns the rows of the page, and the number of the last page", async () => {
     const pageOf = (page: number, pageSize: 10 | 30 = 10) => withDatabase(CONFIG, MANY, async (database) => {
-      const result = await viewResult(database, "patients", withTable(emptyState(), "patients", { page, pageSize, columns: [] }), [])
+      const result = await viewResult(database, "patients", withTable(emptyState(), "patients", { page, pageSize }), [], [])
       return { page: result.page, lastPage: result.lastPage, rows: result.rows.map((row) => row.patientId) }
     })
     expect(await pageOf(1)).toEqual({ page: 1, lastPage: 3, rows: ["P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09", "P10"] })
@@ -210,21 +215,21 @@ describe("viewResult", () => {
     const entries = Array.from({ length: 12 }, (_, index) => ({ patientId: `P${index % 4}`, sampleId: `S${String(index).padStart(2, "0")}`, dataType: "bloodTest" }))
     const state = withTable(withTable(emptyState(), "patients", { page: 2, pageSize: 10 }), "samples", { page: 2, pageSize: 10 })
     const [patients, samples] = await withDatabase(CONFIG, entries, async (database) => [
-      await viewResult(database, "patients", state, []),
-      await viewResult(database, "samples", state, []),
+      await viewResult(database, "patients", state, [], []),
+      await viewResult(database, "samples", state, [], []),
     ])
     expect([patients.page, patients.lastPage, patients.rows.length]).toEqual([1, 1, 4])
     expect([samples.page, samples.lastPage, samples.rows.length]).toEqual([2, 2, 2])
   })
 
   it("has one page for a number of rows that fills the pages exactly", async () => {
-    const result = await withDatabase(CONFIG, MANY.slice(0, 20), (database) => viewResult(database, "samples", withTable(emptyState(), "samples", { page: 2, pageSize: 10 }), []))
+    const result = await withDatabase(CONFIG, MANY.slice(0, 20), (database) => viewResult(database, "samples", withTable(emptyState(), "samples", { page: 2, pageSize: 10 }), first("samples"), []))
     expect([result.page, result.lastPage, result.rows.length]).toEqual([2, 2, 10])
   })
 
   it("returns the last page for a page after the last page, also for the largest number", async () => {
     const pageOf = (page: number) => withDatabase(CONFIG, MANY, async (database) => {
-      const result = await viewResult(database, "samples", withTable(emptyState(), "samples", { page, pageSize: 10, columns: [] }), [])
+      const result = await viewResult(database, "samples", withTable(emptyState(), "samples", { page, pageSize: 10 }), [], [])
       if (result.view !== "samples") throw new Error(result.view)
       return { page: result.page, rows: result.rows.map((row) => row.sampleId) }
     })
@@ -234,7 +239,7 @@ describe("viewResult", () => {
 
   it("has one page without a row if no row matches the conditions", async () => {
     const state: UrlState = { ...withTable(emptyState(), "patients", { page: 5 }), ranges: [{ field: "age", min: 100, max: null }] }
-    const result = await withDatabase(CONFIG, MANY, (database) => viewResult(database, "patients", state, []))
+    const result = await withDatabase(CONFIG, MANY, (database) => viewResult(database, "patients", state, first("patients"), []))
     expect([result.page, result.lastPage, result.rows, result.counts.patients]).toEqual([1, 1, [], 0])
   })
 })
@@ -263,7 +268,7 @@ describe("loadView", () => {
 
   it("answers with the config file, the meta fields, the state of the URL, and the result", async () => {
     await load()
-    const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams("v.sex=male&s.size=10"), null)
+    const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams("v.sex=male&s.size=10"), NO_COLUMNS, null)
     expect(httpStatus).toBe(200)
     if (data.status !== "ready") throw new Error(data.status)
     expect(data.view).toBe("samples")
@@ -272,26 +277,76 @@ describe("loadView", () => {
     expect(data.state).toEqual({ ...withTable(emptyState(), "samples", { pageSize: 10 }), values: [{ field: "sex", values: ["male"], noValue: false }] })
     expect(data.result?.counts).toEqual({ patients: 1, samples: 2, allPatients: 4, allSamples: 7 })
     expect(data.result?.rows.map((row) => row.patientId)).toEqual(["P2", "P2"])
+    // A request of a browser without stored columns gets the default columns of the view.
+    expect(data.result?.columns).toEqual(first("samples"))
+  })
+
+  it("answers with the default columns of the view of the request for a browser without stored columns", async () => {
+    await load()
+    const patients = await loadView(file, "patients", new URLSearchParams(), NO_COLUMNS, null)
+    // The Patients view has no column sampleId.
+    expect(patients.data).toMatchObject({ result: { columns: [field("patientId"), field("sex"), field("age"), field("samplingDate")] } })
+    const samples = await loadView(file, "samples", new URLSearchParams(), NO_COLUMNS, null)
+    expect(samples.data).toMatchObject({ result: { columns: [field("patientId"), field("sampleId"), field("sex"), field("age"), field("samplingDate")] } })
+  })
+
+  it("answers with the columns of the body of the request, in the order of the columns of a table", async () => {
+    await load()
+    const columns = ["m:[\"bloodTest\",\"IgE\"]", "f:sex", "a:bloodTest"]
+    const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams("v.sex=male"), { columns }, null)
+    expect(httpStatus).toBe(200)
+    if (data.status !== "ready" || data.result?.view !== "samples") throw new Error(data.status)
+    expect(data.result.columns).toEqual([field("sex"), { kind: "availability", dataType: "bloodTest" }, { kind: "meta", dataType: "bloodTest", key: "IgE" }])
+    expect(data.result.rows).toEqual([
+      { patientId: "P2", sampleId: "S3", cells: [["male"], true, ["10"]] },
+      { patientId: "P2", sampleId: "S4", cells: [["male"], false, []] },
+    ])
+  })
+
+  it("uses the columns of the body for the view of the request, and has no column for the choice of no column", async () => {
+    await load()
+    const patients = await loadView(file, "patients", new URLSearchParams(), { columns: ["f:sampleId"] }, null)
+    expect(patients.data).toMatchObject({ result: { columns: [field("sampleId")], rows: [{ patientId: "P1", cells: [["S1", "S2"]] }, {}, {}, {}] } })
+    const none = await loadView(file, "samples", new URLSearchParams("v.sex=male"), { columns: [] }, null)
+    expect(none.data).toMatchObject({ result: { columns: [], rows: [{ sampleId: "S3", cells: [] }, { sampleId: "S4", cells: [] }] } })
+  })
+
+  it("ignores a column of the body that the data do not have, and answers with the status 200, because the columns come from the storage of a browser", async () => {
+    await load()
+    const columns = ["f:height", "f:sex", "f:dataType", "a:microbiome", "n", "m:[\"bloodTest\",\"filepath\"]", ""]
+    const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams(), { columns }, null)
+    expect(httpStatus).toBe(200)
+    expect(data).toMatchObject({ status: "ready", result: { columns: [field("sex")] } })
+    const unknown = await loadView(file, "samples", new URLSearchParams(), { columns: ["f:height"] }, null)
+    expect(unknown).toMatchObject({ httpStatus: 200, data: { result: { columns: [] } } })
   })
 
   it("answers with the status 400 and the problems for a URL with a part that the data do not have", async () => {
     await load()
-    expect(await loadView(file, "patients", new URLSearchParams("v.height=1&p.page=0"), null)).toEqual({
+    expect(await loadView(file, "patients", new URLSearchParams("v.height=1&p.page=0"), NO_COLUMNS, null)).toEqual({
       httpStatus: 400,
       data: { status: "invalidUrl", view: "patients", problems: ["The data have no field \"height\".", "\"0\" is not the number of a page."] },
     })
   })
 
-  it("answers with the status 400 for a column of a meta field that the loaded data entries do not have", async () => {
+  it("shows a column of a meta field only while the loaded data entries have the meta field", async () => {
+    const body = { columns: ["m:[\"bloodTest\",\"IgE\"]"] }
     await load([{ patientId: "P1", sampleId: "S1", dataType: "bloodTest" }])
-    const column = new URLSearchParams({ "s.col": "m:[\"bloodTest\",\"IgE\"]" })
-    expect((await loadView(file, "samples", column, null)).httpStatus).toBe(400)
+    expect(await loadView(file, "samples", new URLSearchParams(), body, null)).toMatchObject({ httpStatus: 200, data: { result: { columns: [] } } })
     await load()
-    expect((await loadView(file, "samples", column, null)).httpStatus).toBe(200)
+    expect((await loadView(file, "samples", new URLSearchParams(), body, null)).data).toMatchObject({ result: { columns: [{ kind: "meta", dataType: "bloodTest", key: "IgE" }] } })
+  })
+
+  it("answers with the status 400 for a sort order by a meta field that the loaded data entries do not have", async () => {
+    await load([{ patientId: "P1", sampleId: "S1", dataType: "bloodTest" }])
+    const sorted = new URLSearchParams({ "s.sort": "m:[\"bloodTest\",\"IgE\"]" })
+    expect((await loadView(file, "samples", sorted, NO_COLUMNS, null)).httpStatus).toBe(400)
+    await load()
+    expect((await loadView(file, "samples", sorted, NO_COLUMNS, null)).httpStatus).toBe(200)
   })
 
   it("answers with the status 503 if no load command finished", async () => {
-    expect(await loadView(file, "patients", new URLSearchParams(), null)).toEqual({ httpStatus: 503, data: { status: "missing", view: "patients" } })
+    expect(await loadView(file, "patients", new URLSearchParams(), NO_COLUMNS, null)).toEqual({ httpStatus: 503, data: { status: "missing", view: "patients" } })
   })
 
   it("answers with the status 503 for a database file of another format", async () => {
@@ -301,37 +356,37 @@ describe("loadView", () => {
     await connection.run("UPDATE load SET format = 0")
     connection.closeSync()
     instance.closeSync()
-    expect(await loadView(file, "samples", new URLSearchParams(), null)).toEqual({ httpStatus: 503, data: { status: "otherFormat", view: "samples" } })
+    expect(await loadView(file, "samples", new URLSearchParams(), NO_COLUMNS, null)).toEqual({ httpStatus: 503, data: { status: "otherFormat", view: "samples" } })
   })
 
   it("answers without a result for the active condition on the selected patients if the request has no ids", async () => {
     await load()
     const active = new URLSearchParams("selected=1")
-    const withoutIds = await loadView(file, "samples", active, null)
+    const withoutIds = await loadView(file, "samples", active, NO_COLUMNS, null)
     expect(withoutIds.httpStatus).toBe(200)
     expect(withoutIds.data).toMatchObject({ status: "ready", result: null, state: { selectedPatients: true } })
 
-    const withIds = await loadView(file, "samples", active, ["P2"])
+    const withIds = await loadView(file, "samples", active, NO_COLUMNS, ["P2"])
     expect(withIds.data).toMatchObject({ status: "ready", result: { counts: { patients: 1, samples: 2 } } })
-    const withNoPatient = await loadView(file, "samples", active, [])
+    const withNoPatient = await loadView(file, "samples", active, NO_COLUMNS, [])
     expect(withNoPatient.data).toMatchObject({ status: "ready", result: { counts: { patients: 0, samples: 0 }, rows: [] } })
   })
 
   it("answers with a result in the Patients view, which does not have the condition on the selected patients", async () => {
     await load()
-    const { data } = await loadView(file, "patients", new URLSearchParams("selected=1"), null)
+    const { data } = await loadView(file, "patients", new URLSearchParams("selected=1"), NO_COLUMNS, null)
     expect(data).toMatchObject({ status: "ready", result: { counts: { patients: 4 } } })
   })
 
   it("does not keep a replaced database file open after a request, also after a request with a problem", async () => {
     await load()
-    await loadView(file, "patients", new URLSearchParams(), null)
-    await loadView(file, "patients", new URLSearchParams("v.height=1"), null)
+    await loadView(file, "patients", new URLSearchParams(), NO_COLUMNS, null)
+    await loadView(file, "patients", new URLSearchParams("v.height=1"), NO_COLUMNS, null)
     await loadValues(file, new URLSearchParams("view=samples&field=sex&text=m"), null)
     await loadValues(file, new URLSearchParams("view=samples&field=age"), null)
-    await expect(loadView(file, "samples", new URLSearchParams("selected=1"), ["\uD800"])).resolves.toMatchObject({ httpStatus: 200 })
+    await expect(loadView(file, "samples", new URLSearchParams("selected=1"), NO_COLUMNS, ["\uD800"])).resolves.toMatchObject({ httpStatus: 200 })
     await load(MANY)
-    const { data } = await loadView(file, "patients", new URLSearchParams(), null)
+    const { data } = await loadView(file, "patients", new URLSearchParams(), NO_COLUMNS, null)
     expect(data).toMatchObject({ status: "ready", result: { counts: { allPatients: 25 } } })
     expect(openFiles(dir)).toEqual([databasePath])
   })

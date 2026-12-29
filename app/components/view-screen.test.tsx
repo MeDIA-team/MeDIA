@@ -4,8 +4,8 @@ import { exampleConfig } from "~/data-files/_config"
 import { emptyState, withTable, withValue, type UrlState } from "~/search/state"
 import type { ViewData, ViewResult } from "~/search/view.server"
 
-import { checkboxesIn, groupOf, hrefOfLink, linksIn, render, textOf } from "./_render"
-import { ViewScreen, linkState } from "./view-screen"
+import { checkButtonsIn, checkboxesIn, groupOf, hrefOfLink, linksIn, render, textOf } from "./_render"
+import { ViewLoading, ViewScreen, linkState } from "./view-screen"
 
 const STATE: UrlState = { ...withTable(emptyState(), "samples", { pageSize: 10 }), values: [{ field: "sex", values: ["male"], noValue: false }] }
 
@@ -50,6 +50,20 @@ describe("ViewScreen", () => {
     expect(html.indexOf("<aside")).toBeLessThan(html.indexOf("<table"))
   })
 
+  it("shows the Columns pane after the table, with the default columns of the view before the browser reads its storage", () => {
+    const html = screen(ready(RESULT))
+    expect(html.lastIndexOf("<aside")).toBeGreaterThan(html.indexOf("<table"))
+    expect(checkButtonsIn(groupOf(html, "Fields")).map((box) => [box.name, box.state])).toEqual([
+      ["Patient ID", "on"],
+      ["Sample ID", "on"],
+      ["Sex", "on"],
+      ["Age", "on"],
+      ["Sampling date", "on"],
+    ])
+    expect(checkButtonsIn(groupOf(html, "Data types")).map((box) => [box.name, box.state])).toEqual([["All columns of Microbiome", "off"], ["All columns of Blood test", "off"]])
+    expect(html).toContain("aria-busy=\"false\"")
+  })
+
   it("has the colors of the view, and marks the link of the open view", () => {
     const samples = screen(ready(RESULT))
     expect(samples).toContain("data-view=\"samples\"")
@@ -65,7 +79,7 @@ describe("ViewScreen", () => {
     expect(hrefOfLink(html, "Samples")).toBe("/samples?v.sex=male&s.size=10")
   })
 
-  it("tells that the browser loads the result for the condition on the selected patients, for which the server has no ids", () => {
+  it("tells that the browser loads the result for the condition on the selected patients, for a request without the ids", () => {
     const html = screen(ready(null))
     expect(textOf(html)).toContain("Loading the samples of the selected patients…")
     expect(html).not.toContain("<table")
@@ -93,6 +107,27 @@ describe("ViewScreen", () => {
     const text = textOf(screen({ status: "otherFormat", view: "samples" }))
     expect(text).toContain("The app cannot read the database file.")
     expect(text).toContain("data:load")
+  })
+})
+
+describe("ViewLoading", () => {
+  it("tells that the view loads its rows, in the colors of the view, before the first result", () => {
+    const patients = render(<ViewLoading view="patients" />, "/patients")
+    expect(textOf(patients)).toContain("Loading the patients…")
+    expect(patients).toContain("data-view=\"patients\"")
+    expect(patients).toContain("aria-busy=\"true\"")
+    expect(patients).not.toContain("<table")
+    expect(patients).not.toContain("<aside")
+    const samples = render(<ViewLoading view="samples" />, "/samples")
+    expect(textOf(samples)).toContain("Loading the samples…")
+    expect((/<a aria-current="page"[^>]*>([^<]*)</.exec(samples))?.[1]).toBe("Samples")
+  })
+
+  it("links to the two views with the query of the address, so that the conditions stay in the other view", () => {
+    const html = render(<ViewLoading view="patients" />, "/patients?v.sex=male&s.size=10")
+    expect(hrefOfLink(html, "Patients")).toBe("/patients?v.sex=male&s.size=10")
+    expect(hrefOfLink(html, "Samples")).toBe("/samples?v.sex=male&s.size=10")
+    expect(hrefOfLink(render(<ViewLoading view="samples" />, "/samples"), "Patients")).toBe("/patients")
   })
 })
 

@@ -1,11 +1,13 @@
 import type { Config } from "../data-files/config"
 import type { Database, DatabaseFile } from "../database/open.server"
 
+import { chosenColumns, type MetaFields } from "./columns"
 import type { Column, Conditions, View } from "./conditions"
 import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue, type Counts, type FieldValues, type ValueCount } from "./counts.server"
 import { metaFields } from "./meta-fields.server"
 import { patientRows, sampleRows, type Page, type PatientRow, type SampleRow } from "./rows.server"
-import { VALUES_REQUEST, conditionsOf, readState, shownColumns, valueFields, type MetaFields, type UrlState } from "./state"
+import { VALUES_REQUEST, conditionsOf, readState, valueFields, type UrlState } from "./state"
+import type { ViewBody } from "./view-request"
 
 /** The largest number of values of a field that a view lists. */
 export const LISTED_VALUES = 30
@@ -92,12 +94,12 @@ export type ViewResult =
  * number of rows changes with the data and with the selected patients, so a URL from
  * before can have such a page.
  *
+ * @param columns The columns of the table, in the order of the cells of a row.
  * @param selectedPatients The ids of the selected patients, for the condition on the selected patients.
  */
-export async function viewResult(database: Database, view: View, state: UrlState, selectedPatients: readonly string[]): Promise<ViewResult> {
+export async function viewResult(database: Database, view: View, state: UrlState, columns: readonly Column[], selectedPatients: readonly string[]): Promise<ViewResult> {
   const conditions = conditionsOf(state, view, selectedPatients)
   const table = state[view]
-  const columns = shownColumns(database.config, view, state)
 
   const counted = await counts(database, view, conditions)
   const total = view === "patients" ? counted.patients : counted.samples
@@ -126,8 +128,7 @@ type Refusal =
 export type ViewData =
   /**
    * `result` is `null` if the condition on the selected patients is active and the
-   * request has no ids. Only the browser has the ids of the selected patients, so the
-   * browser sends the ids in another request.
+   * request has no ids of the selected patients. Only the browser has the ids.
    */
   | { status: "ready", view: View, config: Config, metaFields: MetaFields, state: UrlState, result: ViewResult | null }
   | (Refusal & { view: View })
@@ -166,15 +167,20 @@ async function answerFrom<T>(file: DatabaseFile, params: URLSearchParams, answer
 }
 
 /**
- * Answers a request of a view.
+ * Answers a request for the result of a view.
+ *
+ * The columns come from the storage of a browser, so the answer has only the columns that
+ * the data have, and no problem for another column.
  *
  * @param params The query of the URL.
- * @param selectedPatients The ids of the selected patients in the body of the request, or `null` for a request without a body.
+ * @param body The body of the request.
+ * @param selectedPatients The ids of the selected patients, or `null` for a request without the ids.
  */
-export async function loadView(file: DatabaseFile, view: View, params: URLSearchParams, selectedPatients: readonly string[] | null): Promise<ViewResponse> {
+export async function loadView(file: DatabaseFile, view: View, params: URLSearchParams, body: ViewBody, selectedPatients: readonly string[] | null): Promise<ViewResponse> {
   const response = await answerFrom(file, params, async ({ database, metaFields: fields, state }): Promise<ViewData> => {
     const needsIds = view === "samples" && state.selectedPatients && selectedPatients === null
-    const result = needsIds ? null : await viewResult(database, view, state, selectedPatients ?? [])
+    const columns = chosenColumns(database.config, fields, view, body.columns)
+    const result = needsIds ? null : await viewResult(database, view, state, columns, selectedPatients ?? [])
     return { status: "ready", view, config: database.config, metaFields: fields, state, result }
   })
   if (response.answered) return { httpStatus: 200, data: response.answer }

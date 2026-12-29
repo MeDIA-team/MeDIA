@@ -1,8 +1,5 @@
-import { data } from "react-router"
-
-import { ViewScreen } from "~/components/view-screen"
-import { serverDatabaseFile } from "~/database/current.server"
-import { loadView } from "~/search/view.server"
+import { ViewLoading, ViewScreen } from "~/components/view-screen"
+import { requestStoredView } from "~/search/view-request"
 
 import type { Route } from "./+types/patients"
 
@@ -10,9 +7,16 @@ export function meta() {
   return [{ title: "Patients | MeDIA" }]
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const response = await loadView(serverDatabaseFile(), "patients", new URL(request.url).searchParams, null)
-  return data(response.data, { status: response.httpStatus })
+/**
+ * The route has no loader on the server: the columns of the view are in the storage of
+ * the browser, so only the browser can ask for the result.
+ */
+export function clientLoader({ request }: Route.ClientLoaderArgs) {
+  return requestStoredView("patients", request)
+}
+
+export function HydrateFallback() {
+  return <ViewLoading view="patients" />
 }
 
 export default function Patients({ loaderData }: Route.ComponentProps) {
