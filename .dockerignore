@@ -18,6 +18,7 @@ data
 **/*.test.tsx
 app/**/_*.ts
 app/**/_*.tsx
+server/_*.ts
 bin
 # Only the host reads these files, so a change to these files does not rebuild the image.
 compose*.yml

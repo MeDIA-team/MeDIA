@@ -10,6 +10,12 @@ services:
     # app. To accept requests from other hosts, set MEDIA_BIND_HOST.
     ports:
       - "${MEDIA_BIND_HOST:-127.0.0.1}:${MEDIA_PORT:-8080}:8080"
+    # The Basic authentication of the web server. A variable without a value in .env is
+    # empty, and the web server answers without authentication.
+    environment:
+      BASIC_ENABLED: ${BASIC_ENABLED:-}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-}
+      BASIC_AUTH_PASS: ${BASIC_AUTH_PASS:-}
     # The files that a command reads and writes. A path in the arguments of a command is
     # a path in the container.
     volumes:

@@ -37,6 +37,10 @@ services:
     environment:
       # The instance that the tests drive. The default is the app container.
       MEDIA_E2E_BASE_URL: ${MEDIA_E2E_BASE_URL:-http://localhost:8080}
+      # The credentials of an instance with Basic authentication. The dev server has no
+      # Basic authentication, so the default is no credentials.
+      MEDIA_E2E_BASIC_USER: ${MEDIA_E2E_BASIC_USER:-}
+      MEDIA_E2E_BASIC_PASS: ${MEDIA_E2E_BASIC_PASS:-}
     volumes:
       - .:/app
       - e2e_modules:/app/node_modules

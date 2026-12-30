@@ -36,3 +36,19 @@ describe("the port of the app in the container", () => {
     })
   })
 })
+
+describe("the variables of the Basic authentication", () => {
+  it("reach the web server: compose.yml gives the app container each variable that the web server reads", () => {
+    const names = new Set([...read("server/settings.ts").matchAll(/\benv\.(BASIC_[A-Z_]+)/g)].map((match) => match[1] ?? ""))
+    expect([...names].sort()).toEqual(["BASIC_AUTH_PASS", "BASIC_AUTH_USER", "BASIC_ENABLED"])
+    const given = [...read("compose.yml").matchAll(/^ {6}(BASIC_[A-Z_]+): \$\{(BASIC_[A-Z_]+):-\}$/gm)].map((match) => [match[1], match[2]])
+    expect(given.sort()).toEqual([...names].sort().map((name) => [name, name]))
+  })
+
+  it("reach the end-to-end tests: compose.dev.yml gives the e2e service each variable of the credentials that the tests read", () => {
+    const names = new Set([...read("tests/e2e/_instance.ts").matchAll(/\benv\.(MEDIA_E2E_BASIC_[A-Z_]+)/g)].map((match) => match[1] ?? ""))
+    expect([...names].sort()).toEqual(["MEDIA_E2E_BASIC_PASS", "MEDIA_E2E_BASIC_USER"])
+    const given = [...read("compose.dev.yml").matchAll(/^ {6}(MEDIA_E2E_BASIC_[A-Z_]+): \$\{(MEDIA_E2E_BASIC_[A-Z_]+):-\}$/gm)].map((match) => [match[1], match[2]])
+    expect(given.sort()).toEqual([...names].sort().map((name) => [name, name]))
+  })
+})

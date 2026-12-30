@@ -6,6 +6,8 @@ import type { MetaFields } from "../../app/search/columns"
 import type { Column } from "../../app/search/conditions"
 import { EXAMPLE_CONFIG, exampleEntries } from "../example-data"
 
+import { expectAccepted } from "./_instance"
+
 /**
  * The data that the instance must have: the synthetic data of `tests/example-data.ts`
  * with the default number of patients and the default seed. The tests count each
@@ -46,6 +48,7 @@ export function count(value: number): string {
  */
 export async function expectExampleData(page: Page): Promise<void> {
   const response = await page.request.post("/result/patients", { data: { columns: null } })
+  expectAccepted(response.status())
   const counts = response.status() === 200 ? (await response.json() as { result: { counts: { allPatients: number, allSamples: number } } }).result.counts : null
   if (counts?.allPatients !== ALL_PATIENTS || counts.allSamples !== ALL_SAMPLES) {
     throw new Error("The instance does not have the synthetic data of tests/example-data.ts. Create and load the data before the end-to-end tests (docs/development.md).")

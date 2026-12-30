@@ -2,6 +2,8 @@ import { expect, type Locator, type Page } from "@playwright/test"
 
 import { HYDRATED_ATTRIBUTE } from "../../app/hydrated"
 
+import { expectAccepted } from "./_instance"
+
 /**
  * Opens a page of the app, and waits until React hydrates the page and the page has its
  * first result.
@@ -11,7 +13,7 @@ import { HYDRATED_ATTRIBUTE } from "../../app/hydrated"
  * browser asks for the result after the hydration.
  */
 export async function openScreen(page: Page, path: string): Promise<void> {
-  await page.goto(path)
+  expectAccepted((await page.goto(path))?.status())
   await page.locator(`html[${HYDRATED_ATTRIBUTE}]`).waitFor({ state: "attached" })
   await page.locator("main:not([aria-busy=true])").waitFor({ state: "attached" })
 }

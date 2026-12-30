@@ -93,6 +93,9 @@ describe("bodyOf", () => {
   })
 })
 
+/** The origin of the page that sends the requests. The origin of a page never has a user name and a password. */
+const PAGE_ORIGIN = "https://media.example:8443"
+
 describe("a request to the web server", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -101,6 +104,7 @@ describe("a request to the web server", () => {
   /** Replaces the request to the web server, and returns the requests that the app made. */
   function answer(response: () => Response): { url: string, init: RequestInit }[] {
     const requests: { url: string, init: RequestInit }[] = []
+    vi.stubGlobal("window", { location: { origin: PAGE_ORIGIN } })
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
       requests.push({ url, init })
       return Promise.resolve(response())
@@ -120,7 +124,7 @@ describe("a request to the web server", () => {
     const data = await requestView("samples", "?v.sex=male&s.page=2", body, signal)
     expect(data).toEqual({ status: "missing", view: "samples" })
     expect(requests).toHaveLength(1)
-    expect(requests[0]?.url).toBe("/result/samples?v.sex=male&s.page=2")
+    expect(requests[0]?.url).toBe(`${PAGE_ORIGIN}/result/samples?v.sex=male&s.page=2`)
     expect(requests[0]?.init.method).toBe("POST")
     expect(JSON.parse(requests[0]?.init.body as string)).toEqual(body)
     expect(new Headers(requests[0]?.init.headers).get("Content-Type")).toBe("application/json")
@@ -146,7 +150,7 @@ describe("a request to the web server", () => {
     const requests = answer(() => Response.json(values))
     const signal = new AbortController().signal
     expect(await requestValues("/values?selected=1&view=samples&field=sex&text=m", { selectedPatients: ["P1"] }, signal)).toEqual(values)
-    expect(requests[0]?.url).toBe("/values?selected=1&view=samples&field=sex&text=m")
+    expect(requests[0]?.url).toBe(`${PAGE_ORIGIN}/values?selected=1&view=samples&field=sex&text=m`)
     expect(requests[0]?.init.method).toBe("POST")
     expect(JSON.parse(requests[0]?.init.body as string)).toEqual({ selectedPatients: ["P1"] })
     expect(requests[0]?.init.signal).toBe(signal)
@@ -156,7 +160,7 @@ describe("a request to the web server", () => {
     const requests = answer(() => Response.json({ status: "ready", ids: ["S1", "S2"] }))
     const signal = new AbortController().signal
     expect(await requestMatchingIds("/matching-ids/samples?v.sex=male&selected=1", { selectedPatients: ["P1", "P2"] }, signal)).toEqual({ status: "ready", ids: ["S1", "S2"] })
-    expect(requests[0]?.url).toBe("/matching-ids/samples?v.sex=male&selected=1")
+    expect(requests[0]?.url).toBe(`${PAGE_ORIGIN}/matching-ids/samples?v.sex=male&selected=1`)
     expect(requests[0]?.init.method).toBe("POST")
     expect(JSON.parse(requests[0]?.init.body as string)).toEqual({ selectedPatients: ["P1", "P2"] })
     expect(requests[0]?.init.signal).toBe(signal)
@@ -171,6 +175,7 @@ describe("requestStoredView", () => {
   /** Replaces the request to the web server, and returns the requests that the app made. */
   function answer(): { url: string, body: unknown, signal: unknown }[] {
     const requests: { url: string, body: unknown, signal: unknown }[] = []
+    vi.stubGlobal("window", { location: { origin: PAGE_ORIGIN } })
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
       requests.push({ url, body: JSON.parse(init.body as string), signal: init.signal })
       return Promise.resolve(Response.json({ status: "missing", view: "patients" }))
@@ -185,7 +190,7 @@ describe("requestStoredView", () => {
     const requests = answer()
     const request = new Request("http://localhost:8080/patients?v.sex=male&dt=a%26b")
     expect(await requestStoredView("patients", request, stored())).toEqual({ data: { status: "missing", view: "patients" }, patientsText: null })
-    expect(requests).toEqual([{ url: "/result/patients?v.sex=male&dt=a%26b", body: { columns: null, selectedPatients: [] }, signal: request.signal }])
+    expect(requests).toEqual([{ url: `${PAGE_ORIGIN}/result/patients?v.sex=male&dt=a%26b`, body: { columns: null, selectedPatients: [] }, signal: request.signal }])
   })
 
   it("sends the columns of the view of the request", async () => {
@@ -201,7 +206,7 @@ describe("requestStoredView", () => {
     const texts = { "media.selected.patients": PATIENTS, "media.selected.samples": "[\"S1\"]" }
     const sent = await requestStoredView("samples", new Request("http://localhost:8080/samples?v.sex=male&selected=1"), stored(texts))
     expect(sent.patientsText).toBe(PATIENTS)
-    expect(requests).toMatchObject([{ url: "/result/samples?v.sex=male&selected=1", body: { columns: null, selectedPatients: ["P2", "P1"] } }])
+    expect(requests).toMatchObject([{ url: `${PAGE_ORIGIN}/result/samples?v.sex=male&selected=1`, body: { columns: null, selectedPatients: ["P2", "P1"] } }])
   })
 
   it("sends no selected patient for the active condition without a selected patient", async () => {

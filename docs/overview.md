@@ -64,11 +64,13 @@ You set the app with variables in the `.env` file. Docker Compose reads the `.en
 |---|---|
 | `MEDIA_BIND_HOST` | The address of the host on which Docker Compose publishes the app. The default is `127.0.0.1`. |
 | `MEDIA_PORT` | The port of the host on which Docker Compose publishes the app. The default is `8080`. |
-| `BASIC_ENABLED` | If the value is `true`, then the web server requires Basic authentication. |
+| `BASIC_ENABLED` | Whether the web server requires Basic authentication: `true` or `false`. The default is `false`. |
 | `BASIC_AUTH_USER` | The user name of the Basic authentication |
 | `BASIC_AUTH_PASS` | The password of the Basic authentication |
 
 - If `BASIC_ENABLED` is `true`, then every path of the web server requires the authentication, including the TSV export.
+- If `BASIC_ENABLED` is `false` or empty, then the web server answers every request without authentication. In that case, limit the hosts that can connect to the port of the app.
+- If `BASIC_ENABLED` has another value, then the web server does not start. If the web server ignored the value, then a mistake in the value would run a deployment without authentication.
 - If `BASIC_ENABLED` is `true` and the user name or the password is empty, then the web server does not start. The settings have no default password, so that a deployment cannot run with a password that everyone knows.
-- If `BASIC_ENABLED` is not `true`, then the web server answers every request without authentication. In that case, limit the hosts that can connect to the port of the app.
+- Docker Compose changes two kinds of characters in a value of the `.env` file: a `$` starts the name of a variable, and a `#` after a space starts a comment. If the password has a `$` or a `#`, then enclose the password in single quotes, for example `BASIC_AUTH_PASS='pa$word'`. Without the single quotes, the web server gets another password.
 - With the default `MEDIA_BIND_HOST`, only the host itself can connect to the app. To accept requests from other hosts, set `MEDIA_BIND_HOST` to an address of the host, or to `0.0.0.0` for every address.

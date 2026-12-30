@@ -64,13 +64,25 @@ export async function bodyOf(request: Request): Promise<unknown> {
 }
 
 /**
+ * The address of a request to the web server: the address with the origin of the page.
+ *
+ * A page that a person opened with `http://<user name>:<password>@<host>/` keeps the
+ * two values in its address, and an address without an origin gets the two values from
+ * the address of the page. A browser refuses a `fetch` request to an address with the
+ * two values. The origin of a page never has the two values.
+ */
+export function requestAddress(href: string): string {
+  return new URL(href, window.location.origin).href
+}
+
+/**
  * Sends a body to an address of the web server, and returns the answer.
  *
  * @param what What the request asks for, for the text of a failure.
  * @param signal Ends the request, for a person who moves on before the answer arrives.
  */
 async function post<T>(href: string, body: unknown, signal: AbortSignal, what: string): Promise<T> {
-  const response = await fetch(href, {
+  const response = await fetch(requestAddress(href), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

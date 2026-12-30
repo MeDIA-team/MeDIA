@@ -48,6 +48,8 @@ COMPOSE_FILE=compose.yml docker compose up -d --build    # Build and run the pro
 docker compose up -d                                     # Return to the dev server.
 ```
 
+The dev server has no Basic authentication, and does not read the variables of the Basic authentication ([overview.md](overview.md)). Only the web server of the production image has the authentication. To check the authentication, set the three variables in `.env`, and run the production image.
+
 ## Dependencies and images
 
 ```bash
@@ -65,10 +67,13 @@ docker compose restart app                                             # Make th
 The end-to-end (e2e) tests drive a browser against a running instance ([testing.md](testing.md)). The `e2e` service has the browsers. The `e2e` service starts only if you give the profile `e2e`.
 
 ```bash
-docker compose --profile e2e run --rm e2e                                   # Run the tests against the app container.
+docker compose --profile e2e run --rm e2e                                   # Run the tests against the dev server.
+docker compose --profile e2e run --rm --no-deps e2e                         # Run the tests against the production image that runs as the app container.
 docker compose --profile e2e run --rm -e MEDIA_E2E_BASE_URL=<origin> e2e    # Run the tests against another instance.
 ```
 
 - Start the `app` container first. The `e2e` container shares the network of the `app` container, so `http://localhost:8080` in the `e2e` container is the app.
 - Load the synthetic data of [Example data](#example-data) first, with the default number of patients and the default seed. The tests count each expected value from the same data entries, so the tests fail with other data ([testing.md](testing.md)).
+- To run the tests against the production image, give `--no-deps`. Without `--no-deps`, Docker Compose replaces the production image with the dev server before the tests start, because `.env` describes the dev server.
+- If the instance has Basic authentication, then set `MEDIA_E2E_BASIC_USER` and `MEDIA_E2E_BASIC_PASS` in `.env`, or give the two variables with `-e`. With the two variables, the tests also check that the instance refuses a request without the credentials ([testing.md](testing.md)).
 - If a test fails, then Playwright writes a trace of the test into `test-results/`.
