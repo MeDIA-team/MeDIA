@@ -1,8 +1,8 @@
 import type { ReactNode } from "react"
-import { Link } from "react-router"
 
 import type { View } from "~/search/conditions"
 
+import { Button, ButtonLink } from "./button"
 import { formatCount } from "./counts"
 
 /**
@@ -36,17 +36,17 @@ export function problemText(view: View, problem: SelectionProblem): string {
     : `The web server did not return the matching ${UNITS[view][1]}, so the selection did not change. Open the page again.`
 }
 
-function BarButton({ onPress, disabled = false, busy = false, children }: { onPress: () => void, disabled?: boolean, busy?: boolean, children: ReactNode }) {
-  return (
-    <button type="button" onClick={onPress} disabled={disabled} aria-busy={busy ? true : undefined} className="cursor-pointer text-xs text-view hover:underline disabled:cursor-default disabled:text-gray-400 disabled:no-underline">
-      {children}
-    </button>
-  )
+/** The text that tells why a person cannot press the button that selects all rows. */
+export function noMatchText(view: View): string {
+  return `No ${UNITS[view][0]} matches the conditions, so the button has no row to select.`
 }
 
 /**
  * The line above the table of a view with the selected rows: the number of selected
- * rows, and the buttons that change the whole selection.
+ * rows, the buttons that change the whole selection, and the steps with the selected rows.
+ *
+ * The texts of the buttons are short, because the line tells that the buttons are about
+ * the selected rows. Each button has its whole name for a reader who does not see the page.
  *
  * The number counts every selected row, also a row that does not match the conditions,
  * because the selected rows stay after the conditions change.
@@ -56,7 +56,7 @@ function BarButton({ onPress, disabled = false, busy = false, children }: { onPr
  * that a person does not lose a selection of many single presses by one wrong press.
  *
  * @param count The number of selected rows of the view.
- * @param matching The number of rows that match the conditions. Without a matching row, "Select all" has no row to add, and a person cannot press the button.
+ * @param matching The number of rows that match the conditions. Without a matching row, "Select all" has no row to add, so a person cannot press the button, and the button tells why.
  * @param selectingAll Whether the view waits for the ids of the matching rows.
  * @param canUndo Whether the last change was "Select all" or "Clear the selection".
  * @param samplesHref The address of the Samples view with the active condition on the selected patients, or `null` for a view without the link.
@@ -79,22 +79,19 @@ export function SelectionBar({ view, count, matching, selectingAll, canUndo, pro
     <div role="group" aria-label={`Selected ${UNITS[view][1]}`} className={`flex-none border-b px-3 py-2 ${count > 0 ? "border-view-line bg-view-tint" : "border-gray-100"}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p role="status" className={count > 0 ? "font-semibold" : "text-gray-500"}>{selectedCountText(view, count)}</p>
-        <BarButton onPress={onSelectAll} disabled={selectingAll || matching === 0} busy={selectingAll}>{selectAllText(matching)}</BarButton>
-        {count > 0 && <BarButton onPress={onClear}>Clear the selection</BarButton>}
-        {canUndo && <BarButton onPress={onUndo}>Undo</BarButton>}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button icon="list-checks" onPress={onSelectAll} disabled={matching === 0 ? noMatchText(view) : selectingAll} busy={selectingAll}>{selectAllText(matching)}</Button>
+          {count > 0 && <Button icon="x" label="Clear the selection" onPress={onClear}>Clear</Button>}
+          {canUndo && <Button icon="undo" onPress={onUndo}>Undo</Button>}
+        </div>
         {count > 0 && (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
             {exportSelected}
-            {samplesHref !== null && (
-              <Link to={samplesHref} className="rounded-md bg-view px-3 py-1 text-xs whitespace-nowrap text-white hover:opacity-90">
-                {"Samples of the selected patients "}
-                <span aria-hidden="true">→</span>
-              </Link>
-            )}
+            {samplesHref !== null && <ButtonLink to={samplesHref} look="fill" trailingIcon="arrow-right" label="Show samples of the selected patients">Show samples</ButtonLink>}
           </div>
         )}
       </div>
-      {problem !== null && <p role="alert" className="mt-1 text-xs text-red-700">{problemText(view, problem)}</p>}
+      {problem !== null && <p role="alert" className="mt-1 text-fs-tiny text-red-700">{problemText(view, problem)}</p>}
     </div>
   )
 }

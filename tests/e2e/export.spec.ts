@@ -113,7 +113,8 @@ test("the button in the line of the selected rows saves a file with every select
   await openScreen(page, "/patients?v.sex=Male&p.sort=n&p.desc=1")
 
   const button = exportButton(page, "selected")
-  await expect(button).toHaveText("Export TSV (4 selected patients)")
+  await expect(button).toHaveText("Export TSV")
+  await expect(button).toHaveAccessibleName("Export TSV (4 selected patients)")
   const [request, download] = await Promise.all([
     page.waitForRequest((one) => new URL(one.url()).pathname === "/tsv/patients"),
     saved(page, button),
@@ -141,7 +142,8 @@ test("the Samples view saves a file with the selected samples, in the default or
   await openScreen(page, "/samples?selected=1")
 
   const button = exportButton(page, "selected")
-  await expect(button).toHaveText("Export TSV (3 selected samples)")
+  await expect(button).toHaveText("Export TSV")
+  await expect(button).toHaveAccessibleName("Export TSV (3 selected samples)")
   const text = await textOf(await saved(page, button))
   expect(text).toBe(expectedTsv(CONFIG, SAMPLES, "samples", conditions({ selectedPatients: ["no such patient"] }), selected, FIRST_OF_SAMPLES, null))
   expect(text.split("\n").slice(1, -1).map((line) => line.split("\t")[7])).toEqual([all[3], all[40], all[2000]])
@@ -186,7 +188,7 @@ test("the line of the selected rows has the button only with a selected row", as
   await expect(exportButton(page, "selected")).toHaveCount(0)
 
   await rowBox(page, "patients", first).click()
-  await expect(exportButton(page, "selected")).toHaveText("Export TSV (1 selected patient)")
+  await expect(exportButton(page, "selected")).toHaveAccessibleName("Export TSV (1 selected patient)")
   // The button is in the line of the selected rows, and the button of the matching rows is not.
   await expect(selectionBar(page, "patients").getByRole("button", { name: /^Export TSV/ })).toHaveCount(1)
 
@@ -203,7 +205,13 @@ test("a view without a column cannot export, and tells why", async ({ page }) =>
   for (const view of ["patients", "samples"] as const) {
     await openScreen(page, `/${view}`)
     await expect(exportButton(page, "matching")).toBeDisabled()
-    await expect(exportButton(page, "matching")).toHaveAttribute("title", "The table has no column for a TSV file. Choose a column in the Columns pane.")
+    // The button tells why a person cannot press it, only while the pointer is on the button.
+    const reason = exportButton(page, "matching").locator("xpath=following-sibling::*[@role='tooltip']")
+    await expect(reason).toBeHidden()
+    await reason.locator("xpath=..").hover()
+    await expect(reason).toBeVisible()
+    await expect(reason).toHaveText("The table has no column for a TSV file. Choose a column in the Columns pane.")
+    await expect(reason).toBeInViewport({ ratio: 1 })
   }
   await openScreen(page, "/patients")
   await expect(exportButton(page, "selected")).toBeDisabled()

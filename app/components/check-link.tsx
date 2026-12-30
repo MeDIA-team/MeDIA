@@ -26,7 +26,7 @@ export function CheckLink({ to, checked, title, muted = false, wrap = false, chi
         event.preventDefault()
         event.currentTarget.click()
       }}
-      className={`group flex min-w-0 flex-1 gap-1.5 rounded-sm py-px ${wrap ? "items-start" : "items-center"}`}
+      className={`group -mx-1 flex min-w-0 flex-1 gap-1.5 rounded-sm px-1 py-px transition-colors duration-150 hover:bg-view-tint active:bg-view-line ${wrap ? "items-start" : "items-center"}`}
     >
       <span className={wrap ? "flex h-[1lh] flex-none items-center" : "contents"}><CheckMark state={checked ? "on" : "off"} /></span>
       <span className={`min-w-0 ${wrap ? "" : "truncate"} ${muted && !checked ? "text-gray-400" : ""}`}>{children}</span>

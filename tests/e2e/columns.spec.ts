@@ -6,7 +6,7 @@ import { expectedPatientRows, expectedSampleRows } from "../../app/search/_model
 import type { Column, Sort } from "../../app/search/conditions"
 
 import { ALL_COLUMNS, CONFIG, META_FIELDS, SAMPLES, expectExampleData } from "./_data"
-import { availabilityTexts, columnBox, columnBoxesOf, columnTexts, columnsPane, columnsSection, headerLink, headerTexts, openScreen, storeColumns, tableScroller, treeToggle, viewLink } from "./_screen"
+import { availabilityTexts, columnBox, columnBoxesOf, columnTexts, columnsPane, columnsSection, headerLabel, headerTexts, openScreen, storeColumns, tableScroller, treeButton, treeToggle, viewLink } from "./_screen"
 
 /** The key of the local storage that has the columns of the Samples view. */
 const SAMPLES_KEY = "media.columns.samples"
@@ -291,6 +291,59 @@ test("an item with a part of its columns in the table is open when the view open
   ])
 })
 
+test("the buttons in the line of the name of a tree of the Columns pane open and close every item of the tree, at every level, and do not change the other tree", async ({ page }) => {
+  type Nodes = typeof CONFIG.selector.dataType
+  // The names of the checkboxes of the open tree of the data availability, in the order of the tree.
+  const availabilityNames = (nodes: Nodes): string[] => nodes.flatMap((node) => (node.child === undefined ? [`${node.label}: Data availability`] : [`Data availability of ${node.label}`, ...availabilityNames(node.child)]))
+  // The names of the checkboxes of the open tree of the meta fields: only the items with a meta field.
+  const metaNames = (nodes: Nodes): string[] => nodes.flatMap((node) => {
+    if (node.child === undefined) {
+      const keys = META_FIELDS.find((item) => item.dataType === node.id)?.keys ?? []
+      return keys.length === 0 ? [] : [`Meta fields of ${node.label}`, ...keys.map((key) => `${node.label}: ${key}`)]
+    }
+    const below = metaNames(node.child)
+    return below.length === 0 ? [] : [`Meta fields of ${node.label}`, ...below]
+  })
+  const names = async (section: string): Promise<string[]> => (await columnBoxesOf(columnsSection(page, section))).map((box) => box.name)
+  const groups = CONFIG.selector.dataType.map((node) => node.label)
+  const [allAvailability, allMeta] = [availabilityNames(CONFIG.selector.dataType), metaNames(CONFIG.selector.dataType)]
+  // The trees have a group in a group, and a meta field is at the third level or deeper.
+  expect(allAvailability.length).toBeGreaterThan(groups.length + 5)
+  expect(allMeta.length).toBeGreaterThan(allAvailability.length)
+
+  await openScreen(page, "/samples")
+  expect(await names(AVAILABILITY)).toEqual(groups.map((label) => `Data availability of ${label}`))
+
+  await treeButton(page, AVAILABILITY, "Open").click()
+  await expect.poll(() => names(AVAILABILITY)).toEqual(allAvailability)
+  // The tree of the meta fields stays closed.
+  expect(await names(META)).toEqual(groups.map((label) => `Meta fields of ${label}`))
+
+  await treeButton(page, META, "Open").click()
+  await expect.poll(() => names(META)).toEqual(allMeta)
+  expect(await names(AVAILABILITY)).toEqual(allAvailability)
+
+  // A person still closes one item, and the button opens the item again with the items below it.
+  await treeToggle(page, META, "Category A").click()
+  await expect.poll(async () => (await names(META)).length).toBeLessThan(allMeta.length)
+  await treeButton(page, META, "Open").click()
+  await expect.poll(() => names(META)).toEqual(allMeta)
+
+  await treeButton(page, META, "Close").click()
+  await expect.poll(() => names(META)).toEqual(groups.map((label) => `Meta fields of ${label}`))
+  expect(await names(AVAILABILITY)).toEqual(allAvailability)
+  // An item that a person opens after the button closed every item has its items closed.
+  await treeToggle(page, META, "Category A").click()
+  await expect(treeToggle(page, META, "Category A")).toHaveAttribute("aria-expanded", "true")
+  const inCategoryA = CONFIG.selector.dataType[0]?.child ?? []
+  expect(await names(META)).toEqual([`Meta fields of ${groups[0] ?? ""}`, ...inCategoryA.filter((node) => metaNames([node]).length > 0).map((node) => `Meta fields of ${node.label}`), ...groups.slice(1).map((label) => `Meta fields of ${label}`)])
+
+  await treeButton(page, AVAILABILITY, "Close").click()
+  await expect.poll(() => names(AVAILABILITY)).toEqual(groups.map((label) => `Data availability of ${label}`))
+  // The buttons do not change the columns of the table.
+  expect(await page.evaluate((key) => window.localStorage.getItem(key), SAMPLES_KEY)).toBeNull()
+})
+
 test("the header of a data availability column has a short label on one line, and a long label on more lines, in a table that is wider than its place", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await openScreen(page, "/samples")
@@ -299,7 +352,7 @@ test("the header of a data availability column has a short label on one line, an
   expect(await headerTexts(page)).toEqual([...headersOf(FIELDS), "Skin image", "RNA-seq", "処方 (Medication data)"])
   expect(await tableScroller(page).evaluate((part) => part.scrollWidth > part.clientWidth)).toBe(true)
 
-  const sizeOf = async (name: string) => await headerLink(page, name).boundingBox() ?? { width: 0, height: 0 }
+  const sizeOf = async (name: string) => await headerLabel(page, name).boundingBox() ?? { width: 0, height: 0 }
   const line = (await sizeOf("Sex")).height
   expect(line).toBeGreaterThan(0)
   // A label with a hyphen and a label with a space are shorter than the width of a header, and stay on one line.

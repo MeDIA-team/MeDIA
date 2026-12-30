@@ -10,7 +10,7 @@ export function CheckMark({ state }: { state: CheckState }) {
   return (
     <span
       aria-hidden="true"
-      className={`flex size-[13px] flex-none items-center justify-center rounded-[3px] border-[1.5px] ${state === "off" ? "border-gray-400 bg-white group-hover:border-view" : "border-view bg-view"}`}
+      className={`flex size-3.5 flex-none items-center justify-center rounded-[3px] border-[1.5px] transition-colors duration-150 ${state === "off" ? "border-gray-400 bg-white group-hover:border-view" : "border-view bg-view"}`}
     >
       {state !== "off" && (
         <svg viewBox="0 0 12 12" className="size-2.5">

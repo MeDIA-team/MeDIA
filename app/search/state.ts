@@ -2,7 +2,7 @@ import { dataTypeNodes, type Config, type Field, type FieldType } from "../data-
 import { isDate } from "../data-files/entry"
 
 import { allColumns, columnToken, readToken, sortAfter, type MetaFields } from "./columns"
-import { VIEWS, type Column, type Conditions, type DataTypeCondition, type DataTypeMode, type RangeCondition, type Sort, type SortKey, type ValueCondition, type View } from "./conditions"
+import { VIEWS, type Column, type Conditions, type DataTypeCondition, type DataTypeMode, type RangeCondition, type Sort, type ValueCondition, type View } from "./conditions"
 
 /** The numbers of rows of a page that a table offers. */
 export const PAGE_SIZES = [10, 30, 100] as const
@@ -373,15 +373,6 @@ export function withTable(state: UrlState, view: View, changed: Partial<TableSta
   return view === "patients"
     ? { ...state, patients: { ...state.patients, ...changed } }
     : { ...state, samples: { ...state.samples, ...changed } }
-}
-
-/**
- * The sort order after a press on the header of a column: ascending, then descending,
- * and then the default order of the view.
- */
-export function nextSort(current: Sort | null, by: SortKey): Sort | null {
-  if (current === null || columnToken(current.by) !== columnToken(by)) return { by, descending: false }
-  return current.descending ? null : { by, descending: true }
 }
 
 /**

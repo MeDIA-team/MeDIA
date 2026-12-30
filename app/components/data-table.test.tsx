@@ -8,7 +8,7 @@ import type { Cell, PatientRow, SampleRow } from "~/search/rows.server"
 import { emptyState, withTable, type UrlState } from "~/search/state"
 import type { ViewResult } from "~/search/view.server"
 
-import { checkButtonsIn, hrefOfLink, linksIn, render, textOf } from "./_render"
+import { checkButtonsIn, iconsIn, linksIn, render, textOf } from "./_render"
 import { CellContent, DataTable, columnLabel } from "./data-table"
 
 const CONFIG = exampleConfig()
@@ -40,6 +40,17 @@ function rowsOf(html: string): { attributes: string, cells: string[] }[] {
 /** The text of each cell of each row of the body, without the cell of the checkbox, which is the first cell. */
 function bodyOf(html: string): string[][] {
   return rowsOf(html).map((row) => row.cells.slice(1).map(textOf))
+}
+
+/** The texts of the headers of the columns. The first cell of the header has the checkbox of the rows, and is not a column. */
+function headersOf(html: string): string[] {
+  return [...(/<thead>.*<\/thead>/s.exec(html)?.[0] ?? "").matchAll(/<th\b[^>]*>(.*?)<\/th>/gs)].slice(1).map(([, header = ""]) => textOf(header))
+}
+
+/** The icons of the header of the column with the text. */
+function headerIcons(html: string, text: string): string[] {
+  const headers = [...(/<thead>.*<\/thead>/s.exec(html)?.[0] ?? "").matchAll(/<th\b[^>]*>(.*?)<\/th>/gs)].map(([, header = ""]) => header)
+  return iconsIn(headers.find((header) => textOf(header) === text) ?? "")
 }
 
 /** The checkbox of the header of the table, or `undefined` for a header without a checkbox. */
@@ -89,11 +100,21 @@ describe("CellContent", () => {
 
   it("shows three of more than three texts, and the other texts after the reader opens the texts", () => {
     const html = content(["a", "b", "c", "d", "e"])
-    const [shown = "", hidden = ""] = html.split("<details>")
+    const [shown = "", hidden = ""] = html.split(/<details[^>]*>/)
     expect(textOf(shown)).toBe("a b c")
-    expect(textOf(hidden)).toBe("2 more d e")
+    expect(textOf(hidden)).toBe("2 more Show less d e")
     expect(hidden).toContain("<summary")
-    expect(textOf(content(["a", "b", "c", "d"]))).toBe("a b c 1 more d")
+    expect(textOf(content(["a", "b", "c", "d"]))).toBe("a b c 1 more Show less d")
+  })
+
+  it("has a control that tells the number of the other texts while they are out of sight, and that offers to show less while they are in sight, with an arrow", () => {
+    const summary = /<summary[^>]*>(.*?)<\/summary>/s.exec(content(["a", "b", "c", "d", "e"]))?.[1] ?? ""
+    const [closed = "", open = ""] = [...summary.matchAll(/<span class="([^"]*)">([^<]*)<\/span>/g)].map(([, classes = "", text = ""]) => `${text}|${classes}`)
+    expect(closed).toBe("2 more|group-open/more:hidden")
+    expect(open).toBe("Show less|hidden group-open/more:inline")
+    expect(iconsIn(summary)).toEqual(["chevron-right"])
+    // The control is a text with an arrow, and not a button with a line.
+    expect(/<summary class="([^"]*)"/.exec(content(["a", "b", "c", "d", "e"]))?.[1]).not.toContain("border")
   })
 
   it("has the whole text in the title, because a long text ends with an ellipsis", () => {
@@ -133,7 +154,7 @@ describe("CellContent", () => {
 describe("DataTable", () => {
   it("has a header for each chosen column, in the order of the columns", () => {
     const html = table(samples([field("sampleId"), field("age"), BLOOD_TEST, FILEPATH], []))
-    expect(linksIn(/<thead>.*<\/thead>/s.exec(html)?.[0] ?? "").map((link) => link.text)).toEqual(["Sample ID", "Age", "Blood test", "16S Sequencing: filepath"])
+    expect(headersOf(html)).toEqual(["Sample ID", "Age", "Blood test", "16S Sequencing: filepath"])
     expect(html).toContain("title=\"Blood test: Data availability\"")
   })
 
@@ -143,11 +164,11 @@ describe("DataTable", () => {
       { patientId: "P2", matchingSamples: 12, samples: 12, cells: [["P2"], []] },
     ]
     const html = table(patients([field("patientId"), field("age")], rows))
-    expect(linksIn(html).map((link) => link.text)).toEqual(["Matching samples", "Patient ID", "Age"])
+    expect(headersOf(html)).toEqual(["Matching samples", "Patient ID", "Age"])
     expect(bodyOf(html)).toEqual([["1 of 9", "P1", "30, 31"], ["12 of 12", "P2", "—"]])
 
     const none = table(patients([], rows))
-    expect(linksIn(none).map((link) => link.text)).toEqual(["Matching samples"])
+    expect(headersOf(none)).toEqual(["Matching samples"])
     expect(bodyOf(none)).toEqual([["1 of 9"], ["12 of 12"]])
   })
 
@@ -175,7 +196,7 @@ describe("DataTable", () => {
 
   it("shortens the numbers of a column of an integer field, and not the texts of a meta field that look like numbers", () => {
     const rows: SampleRow[] = [{ patientId: "P1", sampleId: "S1", cells: [[1, 2, 3, 4], ["1", "2", "3", "4"]] }]
-    expect(bodyOf(table(samples([field("age"), { kind: "meta", dataType: "bloodTest", key: "IgE" }], rows)))).toEqual([["1 – 4", "1 2 3 1 more 4"]])
+    expect(bodyOf(table(samples([field("age"), { kind: "meta", dataType: "bloodTest", key: "IgE" }], rows)))).toEqual([["1 – 4", "1 2 3 1 more Show less 4"]])
   })
 
   it("tells that no row matches, with the kind of row of the view", () => {
@@ -229,6 +250,37 @@ describe("DataTable", () => {
     })
   })
 
+  describe("the columns that stay at the left edge", () => {
+    /** For each cell of the first line of a part of the table, the place at the left edge at which the cell stays, or `null` for a cell that scrolls to the left. A cell of the header also stays at the top. */
+    function stays(html: string, part: "thead" | "tbody"): (string | null)[] {
+      const line = new RegExp(`<${part}[^>]*><tr[^>]*>(.*?)</tr>`, "s").exec(html)?.[1] ?? ""
+      return [...line.matchAll(/<t[hd]\b[^>]*class="([^"]*)"/g)].map(([, classes = ""]) => (/\bsticky\b/.test(classes) ? /\bleft-[0-9]+\b/.exec(classes)?.[0] ?? null : null))
+    }
+    const patientRows: PatientRow[] = [{ patientId: "P1", matchingSamples: 1, samples: 2, cells: [[30], ["male"]] }]
+    const sampleRows: SampleRow[] = [{ patientId: "P1", sampleId: "S1", cells: [[30], ["male"]] }]
+
+    it("are the column of the checkboxes and the column of the matching samples in the Patients view, next to each other", () => {
+      const html = table(patients([field("age"), field("sex")], patientRows))
+      expect(stays(html, "thead")).toEqual(["left-0", "left-8", null, null])
+      expect(stays(html, "tbody")).toEqual(["left-0", "left-8", null, null])
+      // The second column starts at the width of the column of the checkboxes.
+      expect(/<th\b[^>]*class="([^"]*)"/.exec(html)?.[1]).toContain("w-8")
+    })
+
+    it("is only the column of the checkboxes in the Samples view", () => {
+      const html = table(samples([field("age"), field("sex")], sampleRows))
+      expect(stays(html, "thead")).toEqual(["left-0", null, null])
+      expect(stays(html, "tbody")).toEqual(["left-0", null, null])
+    })
+
+    it("have a color of their own, so that the cells that scroll behind them are not in sight: the light color of the view in a selected row", () => {
+      const cellsOf = (selected: readonly string[]): string[] => [...(/<tbody[^>]*><tr[^>]*>(.*?)<\/tr>/s.exec(table(patients([field("age")], patientRows), emptyState(), CONFIG, selected))?.[1] ?? "").matchAll(/<td\b[^>]*class="([^"]*)"/g)].map(([, classes = ""]) => classes)
+      expect(cellsOf([]).slice(0, 2).map((classes) => classes.includes("bg-white"))).toEqual([true, true])
+      expect(cellsOf(["P1"]).slice(0, 2).map((classes) => classes.includes("bg-view-tint"))).toEqual([true, true])
+      expect(cellsOf(["P1"]).slice(0, 2).map((classes) => classes.includes("bg-white"))).toEqual([false, false])
+    })
+  })
+
   describe("the checkbox of the header", () => {
     const rows: PatientRow[] = ["P1", "P2", "P3"].map((patientId) => ({ patientId, matchingSamples: 1, samples: 1, cells: [] }))
     const box = (selected: readonly string[]) => headerBox(table(patients([], rows), emptyState(), CONFIG, selected))
@@ -258,49 +310,42 @@ describe("DataTable", () => {
     })
   })
 
-  describe("the link of a header", () => {
+  describe("the header of the column of the sort order", () => {
     const columns = [field("age"), BLOOD_TEST, FILEPATH]
     const sorted = (state: UrlState): string => table(samples(columns, []), state)
 
-    it("sorts in ascending order by a column that is not the sort order, for a column of each kind", () => {
+    it("has no arrow and no order for a table in the default order", () => {
       const html = sorted(emptyState())
-      expect(hrefOfLink(html, "Age")).toBe("/samples?s.sort=f%3Aage")
-      expect(hrefOfLink(html, "Blood test")).toBe("/samples?s.sort=a%3AbloodTest")
-      expect(hrefOfLink(html, "16S Sequencing: filepath")).toBe("/samples?s.sort=m%3A%5B%2216sSequencing%22%2C%22filepath%22%5D")
       expect(html).not.toContain("aria-sort")
+      expect(iconsIn(/<thead>.*<\/thead>/s.exec(html)?.[0] ?? "")).toEqual([])
     })
 
-    it("sorts in descending order by the column of an ascending sort order, and tells the current order", () => {
-      const html = sorted(withTable(emptyState(), "samples", { sort: { by: field("age"), descending: false } }))
-      expect(hrefOfLink(html, "Age ▲")).toBe("/samples?s.sort=f%3Aage&s.desc=1")
-      expect(hrefOfLink(html, "Blood test")).toBe("/samples?s.sort=a%3AbloodTest")
-      expect(html.match(/aria-sort="[a-z]+"/g)).toEqual(["aria-sort=\"ascending\""])
+    it("has an arrow in the direction of the order, and tells the order to a reader who does not see the page, only in the header of the column of the order", () => {
+      const ascending = sorted(withTable(emptyState(), "samples", { sort: { by: field("age"), descending: false } }))
+      expect(ascending.match(/aria-sort="[a-z]+"/g)).toEqual(["aria-sort=\"ascending\""])
+      expect(headerIcons(ascending, "Age")).toEqual(["arrow-up"])
+      expect(headerIcons(ascending, "Blood test")).toEqual([])
+      const descending = sorted(withTable(emptyState(), "samples", { sort: { by: BLOOD_TEST, descending: true } }))
+      expect(descending.match(/aria-sort="[a-z]+"/g)).toEqual(["aria-sort=\"descending\""])
+      expect(headerIcons(descending, "Blood test")).toEqual(["arrow-down"])
+      expect(headerIcons(descending, "Age")).toEqual([])
     })
 
-    it("returns to the default order from a descending sort order", () => {
-      const html = sorted(withTable(emptyState(), "samples", { sort: { by: BLOOD_TEST, descending: true } }))
-      expect(hrefOfLink(html, "Blood test ▼")).toBe("/samples")
-      expect(html.match(/aria-sort="[a-z]+"/g)).toEqual(["aria-sort=\"descending\""])
-    })
-
-    it("starts at the first page, and keeps the conditions, the number of rows of a page, and the table of the other view", () => {
-      const state: UrlState = {
-        ...withTable(withTable(emptyState(), "samples", { page: 4, pageSize: 100 }), "patients", { page: 2, sort: { by: field("sex"), descending: false } }),
-        ranges: [{ field: "age", min: 20, max: null }],
-      }
-      expect(hrefOfLink(sorted(state), "Age")).toBe("/samples?min.age=20&p.sort=f%3Asex&p.page=2&s.sort=f%3Aage&s.size=100")
-    })
-
-    it("sorts the Patients view by the number of matching samples", () => {
+    it("is the header of the number of matching samples for that order in the Patients view", () => {
       const html = table(patients([field("age")], []), withTable(emptyState(), "patients", { sort: { by: { kind: "matchingSamples" }, descending: false } }))
-      expect(hrefOfLink(html, "Matching samples ▲")).toBe("/patients?p.sort=n&p.desc=1")
-      expect(hrefOfLink(html, "Age")).toBe("/patients?p.sort=f%3Aage")
+      expect(headerIcons(html, "Matching samples")).toEqual(["arrow-up"])
+      expect(headerIcons(html, "Age")).toEqual([])
     })
 
     it("does not show the sort order of the other view", () => {
       const html = table(patients([field("age")], []), withTable(emptyState(), "samples", { sort: { by: field("age"), descending: true } }))
       expect(html).not.toContain("aria-sort")
-      expect(hrefOfLink(html, "Age")).toBe("/patients?p.sort=f%3Aage&s.sort=f%3Aage&s.desc=1")
+      expect(headerIcons(html, "Age")).toEqual([])
+    })
+
+    it("has no link, because a person changes the sort order with the list above the table", () => {
+      const html = sorted(withTable(emptyState(), "samples", { sort: { by: field("age"), descending: false } }))
+      expect(linksIn(/<thead>.*<\/thead>/s.exec(html)?.[0] ?? "")).toEqual([])
     })
   })
 })

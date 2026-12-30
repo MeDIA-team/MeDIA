@@ -22,7 +22,7 @@ export function CheckButton({ state, onPress, label, title, children }: { state:
       aria-label={label}
       title={title}
       onClick={onPress}
-      className={`group flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm py-px text-left ${children === undefined ? "flex-none" : "flex-1"}`}
+      className={`group flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm py-px text-left transition-colors duration-150 ${children === undefined ? "flex-none" : "-mx-1 flex-1 px-1 hover:bg-view-tint active:bg-view-line"}`}
     >
       <CheckMark state={state} />
       {children !== undefined && <span className="min-w-0 truncate">{children}</span>}

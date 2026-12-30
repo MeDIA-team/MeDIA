@@ -4,7 +4,7 @@ import { exampleConfig } from "~/data-files/_config"
 import type { View } from "~/search/conditions"
 import { readState, type UrlState } from "~/search/state"
 
-import { hrefOfLabel, hrefOfLink, linksIn, render, textOf } from "./_render"
+import { hrefOfLabel, iconsIn, linksIn, render, textOf } from "./_render"
 import { CHIP_VALUES, ConditionChips, chipsOf } from "./condition-chips"
 
 const CONFIG = exampleConfig()
@@ -16,7 +16,13 @@ function stateOf(query: string): UrlState {
 }
 
 function chips(query: string, view: View = "patients", selectedPatients = 0): string {
-  return render(<ConditionChips view={view} config={CONFIG} state={stateOf(query)} selectedPatients={selectedPatients} />, `/${view}`)
+  return render(<ConditionChips chips={chipsOf(view, CONFIG, stateOf(query), selectedPatients)} />, `/${view}`)
+}
+
+/** The text of each chip, in the order of the HTML: the name of the field, and the values. */
+function chipTexts(html: string): string[] {
+  const part = (content: string, name: string): string => textOf(new RegExp(`<span data-chip="${name}"[^>]*>(.*?)</span>(?=<svg|<span class="flex)`, "s").exec(content)?.[1] ?? "")
+  return [...html.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, content = ""]) => `${part(content, "field")}: ${part(content, "value")}`)
 }
 
 describe("chipsOf", () => {
@@ -27,18 +33,20 @@ describe("chipsOf", () => {
   it("has one chip for each field with a condition, first the data types and then the fields in the order of the config file", () => {
     const query = "min.age=20&v.sex=male&v.sex=female&none=sex&v.patientId=P1&dt=bloodTest&dt=16sSequencing&mode=patient&max.samplingDate=2020-12-31&s.page=3"
     expect(chipsOf("samples", CONFIG, stateOf(query), 0)).toEqual([
-      { field: "dataType", name: "Data type, all in one patient", values: ["16S Sequencing", "Blood test"], href: "/samples?mode=patient&v.patientId=P1&v.sex=female&v.sex=male&none=sex&min.age=20&max.samplingDate=2020-12-31" },
-      { field: "patientId", name: "Patient ID", values: ["P1"], href: "/samples?dt=16sSequencing&dt=bloodTest&mode=patient&v.sex=female&v.sex=male&none=sex&min.age=20&max.samplingDate=2020-12-31" },
-      { field: "sex", name: "Sex", values: ["female", "male", "(no value)"], href: "/samples?dt=16sSequencing&dt=bloodTest&mode=patient&v.patientId=P1&min.age=20&max.samplingDate=2020-12-31" },
-      { field: "age", name: "Age", values: ["from 20"], href: "/samples?dt=16sSequencing&dt=bloodTest&mode=patient&v.patientId=P1&v.sex=female&v.sex=male&none=sex&max.samplingDate=2020-12-31" },
-      { field: "samplingDate", name: "Sampling date", values: ["to 2020-12-31"], href: "/samples?dt=16sSequencing&dt=bloodTest&mode=patient&v.patientId=P1&v.sex=female&v.sex=male&none=sex&min.age=20" },
+      { field: "dataType", name: "Data type", note: "All in one patient", values: ["16S Sequencing", "Blood test"], href: "/samples?mode=patient&v.patientId=P1&v.sex=female&v.sex=male&none=sex&min.age=20&max.samplingDate=2020-12-31" },
+      { field: "patientId", name: "Patient ID", note: null, values: ["P1"], href: "/samples?dt=16sSequencing&dt=bloodTest&mode=patient&v.sex=female&v.sex=male&none=sex&min.age=20&max.samplingDate=2020-12-31" },
+      { field: "sex", name: "Sex", note: null, values: ["female", "male", "(no value)"], href: "/samples?dt=16sSequencing&dt=bloodTest&mode=patient&v.patientId=P1&min.age=20&max.samplingDate=2020-12-31" },
+      { field: "age", name: "Age", note: null, values: ["from 20"], href: "/samples?dt=16sSequencing&dt=bloodTest&mode=patient&v.patientId=P1&v.sex=female&v.sex=male&none=sex&max.samplingDate=2020-12-31" },
+      { field: "samplingDate", name: "Sampling date", note: null, values: ["to 2020-12-31"], href: "/samples?dt=16sSequencing&dt=bloodTest&mode=patient&v.patientId=P1&v.sex=female&v.sex=male&none=sex&min.age=20" },
     ])
   })
 
-  it("names the mode only for two data types or more, because the three modes match the same samples for one data type", () => {
-    expect(chipsOf("samples", CONFIG, stateOf("dt=bloodTest&mode=any"), 0).map((chip) => chip.name)).toEqual(["Data type"])
-    expect(chipsOf("samples", CONFIG, stateOf("dt=bloodTest&dt=16sSequencing"), 0).map((chip) => chip.name)).toEqual(["Data type, all in one sample"])
-    expect(chipsOf("samples", CONFIG, stateOf("dt=bloodTest&dt=16sSequencing&mode=any"), 0).map((chip) => chip.name)).toEqual(["Data type, any"])
+  it("has the mode only for two data types or more, because the three modes match the same samples for one data type", () => {
+    const notes = (query: string) => chipsOf("samples", CONFIG, stateOf(query), 0).map((chip) => [chip.name, chip.note])
+    expect(notes("dt=bloodTest&mode=any")).toEqual([["Data type", null]])
+    expect(notes("dt=bloodTest&dt=16sSequencing")).toEqual([["Data type", "All in one sample"]])
+    expect(notes("dt=bloodTest&dt=16sSequencing&mode=patient")).toEqual([["Data type", "All in one patient"]])
+    expect(notes("dt=bloodTest&dt=16sSequencing&mode=any")).toEqual([["Data type", "Any"]])
   })
 
   it("has the two limits of a range, the lower limit, or the upper limit", () => {
@@ -56,11 +64,11 @@ describe("chipsOf", () => {
 
   it("has the chip of the condition on the selected patients first in the Samples view, with the number of selected patients", () => {
     expect(chipsOf("samples", CONFIG, stateOf("v.sex=male&dt=bloodTest&selected=1&s.page=2"), 1234)).toEqual([
-      { field: null, name: "Selected patients", values: ["1,234"], href: "/samples?dt=bloodTest&v.sex=male" },
-      { field: "dataType", name: "Data type", values: ["Blood test"], href: "/samples?v.sex=male&selected=1" },
-      { field: "sex", name: "Sex", values: ["male"], href: "/samples?dt=bloodTest&selected=1" },
+      { field: null, name: "Selected patients", note: null, values: ["1,234"], href: "/samples?dt=bloodTest&v.sex=male" },
+      { field: "dataType", name: "Data type", note: null, values: ["Blood test"], href: "/samples?v.sex=male&selected=1" },
+      { field: "sex", name: "Sex", note: null, values: ["male"], href: "/samples?dt=bloodTest&selected=1" },
     ])
-    expect(chipsOf("samples", CONFIG, stateOf("selected=1"), 0)).toEqual([{ field: null, name: "Selected patients", values: ["0"], href: "/samples" }])
+    expect(chipsOf("samples", CONFIG, stateOf("selected=1"), 0)).toEqual([{ field: null, name: "Selected patients", note: null, values: ["0"], href: "/samples" }])
   })
 
   it("has no chip of the condition on the selected patients in the Patients view, which does not have the condition, and without the condition", () => {
@@ -77,39 +85,52 @@ describe("ConditionChips", () => {
 
   it("shows the name and the values of each condition, with a link that removes the condition", () => {
     const html = chips("v.sex=male&v.sex=female&min.age=20&p.page=5")
-    expect(textOf(html)).toBe("Sex: female, male × Age: from 20 × Clear all")
+    expect(chipTexts(html)).toEqual(["Sex: female, male", "Age: from 20"])
     expect(hrefOfLabel(html, "Remove the condition of Sex")).toBe("/patients?min.age=20")
     expect(hrefOfLabel(html, "Remove the condition of Age")).toBe("/patients?v.sex=female&v.sex=male")
-    expect(linksIn(html)).toHaveLength(3)
+    expect(linksIn(html)).toHaveLength(2)
   })
 
-  it("has a link that removes every condition, and that keeps the tables", () => {
-    const html = chips("v.sex=male&dt=bloodTest&mode=any&p.sort=f%3Aage&p.page=5&s.size=100")
-    expect(hrefOfLink(html, "Clear all")).toBe("/patients?mode=any&p.sort=f%3Aage&s.size=100")
+  it("is a link as a whole, with the name of the field, the values, and an icon, and the link tells a reader who does not see the page that a press removes the condition", () => {
+    const html = chips("v.sex=male&min.age=20")
+    expect(iconsIn(html)).toEqual(["x", "x"])
+    expect(linksIn(html).map((link) => link.text)).toEqual(["Sex male", "Age from 20"])
+    expect([...html.matchAll(/<a\b[^>]*aria-label="([^"]*)"/g)].map(([, label]) => label)).toEqual(["Remove the condition of Sex", "Remove the condition of Age"])
+    // Each chip is one link, so the place for a press is the whole chip.
+    expect([...html.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, content = ""]) => content.startsWith("<a ") && content.endsWith("</a>"))).toEqual([true, true])
   })
 
-  it("removes the condition on the selected patients with the link that removes every condition, and keeps the condition with the link of one condition", () => {
-    const html = chips("v.sex=male&min.age=20&selected=1")
-    expect(hrefOfLink(html, "Clear all")).toBe("/patients")
-    expect(hrefOfLabel(html, "Remove the condition of Sex")).toBe("/patients?min.age=20&selected=1")
+  it("has the mode of two data types or more before the values, and not in the name of the field", () => {
+    expect(chipTexts(chips("dt=bloodTest&dt=16sSequencing&mode=patient"))).toEqual(["Data type: All in one patient: 16S Sequencing, Blood test"])
+    expect(chipTexts(chips("dt=bloodTest&mode=patient"))).toEqual(["Data type: Blood test"])
+    expect(chips("dt=bloodTest&dt=16sSequencing&mode=patient")).toContain("title=\"Data type: All in one patient: 16S Sequencing, Blood test\"")
+  })
+
+  it("keeps the condition on the selected patients with the link of another condition", () => {
+    expect(hrefOfLabel(chips("v.sex=male&min.age=20&selected=1"), "Remove the condition of Sex")).toBe("/patients?min.age=20&selected=1")
   })
 
   it("shows the condition on the selected patients in the Samples view, with a link that removes only this condition", () => {
     const html = chips("v.sex=male&selected=1", "samples", 5)
-    expect(textOf(html)).toBe("Selected patients: 5 × Sex: male × Clear all")
+    expect(chipTexts(html)).toEqual(["Selected patients: 5", "Sex: male"])
     expect(hrefOfLabel(html, "Remove the condition of Selected patients")).toBe("/samples?v.sex=male")
     expect(hrefOfLabel(html, "Remove the condition of Sex")).toBe("/samples?selected=1")
-    expect(hrefOfLink(html, "Clear all")).toBe("/samples")
     // The condition alone has a chip, so that a person sees why the view has only a part of the samples.
-    expect(textOf(chips("selected=1", "samples", 0))).toBe("Selected patients: 0 × Clear all")
+    expect(chipTexts(chips("selected=1", "samples", 0))).toEqual(["Selected patients: 0"])
     expect(chips("selected=1", "patients", 5)).toBe("")
   })
 
   it("shows the first values of a condition with many values, the number of the other values, and every value in the title", () => {
     expect(CHIP_VALUES).toBe(3)
     const html = chips("v.patientId=P1&v.patientId=P2&v.patientId=P3&v.patientId=P4&v.patientId=P5")
-    expect(textOf(html)).toBe("Patient ID: P1, P2, P3 +2 × Clear all")
+    expect(chipTexts(html)).toEqual(["Patient ID: P1, P2, P3 +2"])
     expect(html).toContain("title=\"Patient ID: P1, P2, P3, P4, P5\"")
-    expect(textOf(chips("v.patientId=P1&v.patientId=P2&v.patientId=P3"))).toBe("Patient ID: P1, P2, P3 × Clear all")
+    expect(chipTexts(chips("v.patientId=P1&v.patientId=P2&v.patientId=P3"))).toEqual(["Patient ID: P1, P2, P3"])
+  })
+
+  it("shows a value with a character of HTML as text", () => {
+    const html = chips("v.sex=%3Cb%3E%26")
+    expect(chipTexts(html)).toEqual(["Sex: <b>&"])
+    expect(html).not.toContain("<b>")
   })
 })

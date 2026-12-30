@@ -12,7 +12,6 @@ import {
   hrefOf,
   matchingIdsHref,
   needsSelectedPatients,
-  nextSort,
   parseLimit,
   readState,
   tsvHref,
@@ -269,20 +268,6 @@ describe("withTable", () => {
     expect(state.patients).toEqual({ sort: null, page: 4, pageSize: 30 })
     expect(state.samples).toEqual(emptyState().samples)
     expect(withTable(state, "samples", { pageSize: 100 }).patients.page).toBe(4)
-  })
-})
-
-describe("nextSort", () => {
-  it("goes from the default order to ascending, to descending, and back to the default order", () => {
-    const age = field("age")
-    expect(nextSort(null, age)).toEqual({ by: age, descending: false })
-    expect(nextSort({ by: age, descending: false }, age)).toEqual({ by: age, descending: true })
-    expect(nextSort({ by: age, descending: true }, age)).toBeNull()
-  })
-
-  it("starts with ascending for another column than the current column", () => {
-    expect(nextSort({ by: field("age"), descending: true }, field("sex"))).toEqual({ by: field("sex"), descending: false })
-    expect(nextSort({ by: { kind: "availability", dataType: "age" }, descending: false }, field("age"))).toEqual({ by: field("age"), descending: false })
   })
 })
 

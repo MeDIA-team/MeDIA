@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { TreeMark } from "./tree-mark"
 
 describe("TreeMark", () => {
-  it("is the same triangle for an open item and for a closed item, and only the triangle of an open item is turned to point down", () => {
+  it("is the same arrow for an open item and for a closed item, and only the arrow of an open item is turned to point down", () => {
     const open = renderToStaticMarkup(<TreeMark open />)
     const closed = renderToStaticMarkup(<TreeMark open={false} />)
     const path = (html: string): string => /<path[^>]*>/.exec(html)?.[0] ?? ""

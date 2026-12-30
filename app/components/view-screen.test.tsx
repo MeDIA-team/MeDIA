@@ -32,6 +32,16 @@ function screen(data: ViewData): string {
 
 const PATIENTS: ViewResult = { ...RESULT, view: "patients", columns: [], rows: [{ patientId: "P2", matchingSamples: 2, samples: 2, cells: [] }] }
 
+/** The HTML of the Conditions pane, which is the first pane of a view. */
+function conditionsPaneOf(html: string): string {
+  return html.slice(html.indexOf("<aside"), html.indexOf("</aside>"))
+}
+
+/** The HTML of the part with the table: from the end of the Conditions pane to the Columns pane. */
+function tablePartOf(html: string): string {
+  return html.slice(html.indexOf("</aside>"), html.lastIndexOf("<aside"))
+}
+
 /** The forms of the HTML: the address, the method, the frame of the response, and the button. */
 function formsIn(html: string): { action: string, method: string, target: string, text: string, enabled: boolean }[] {
   const attribute = (attributes: string, name: string): string => (new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? "").replaceAll("&amp;", "&")
@@ -48,17 +58,21 @@ describe("ViewScreen", () => {
   it("shows the counts, the table, and the pages of a result", () => {
     const text = textOf(screen(ready(RESULT)))
     expect(text).toContain("2 / 7 samples 1 / 4 patients")
+    // The counts are in the Conditions pane, and not above the table.
+    expect(textOf(conditionsPaneOf(screen(ready(RESULT))))).toContain("2 / 7 samples 1 / 4 patients")
+    expect(textOf(tablePartOf(screen(ready(RESULT))))).not.toContain("/ 7 samples")
     expect(text).toContain("Sample ID S3 S4")
-    expect(text).toContain("1–2 of 2")
+    expect(text).toContain("1–2 / 2")
   })
 
-  it("shows the Conditions pane with the counts of the result, and the conditions above the table", () => {
+  it("shows the Conditions pane with the counts of the result, and the chips of the conditions in the pane and not above the table", () => {
     const html = screen(ready(RESULT))
     expect(checkboxesIn(groupOf(html, "Sex"))).toEqual([
       { text: "female", href: "/samples?v.sex=female&v.sex=male&s.size=10", checked: false, count: "5" },
       { text: "male", href: "/samples?s.size=10", checked: true, count: "2" },
     ])
-    expect(textOf(html)).toContain("Sex: male × Clear all")
+    expect(textOf(conditionsPaneOf(html))).toContain("Conditions 1 condition 2 / 7 samples 1 / 4 patients Export TSV (2 matching samples) Applied Clear all Sex male Selected patients")
+    expect(textOf(tablePartOf(html))).not.toContain("Sex: male")
     expect(hrefOfLink(html, "Clear all")).toBe("/samples?s.size=10")
     // The pane is before the table, so that a reader meets the conditions first.
     expect(html.indexOf("<aside")).toBeLessThan(html.indexOf("<table"))
@@ -95,24 +109,35 @@ describe("ViewScreen", () => {
     expect(hrefOfLink(html, "Samples")).toBe("/samples?v.sex=male&s.size=10")
   })
 
-  it("shows the selected rows between the conditions and the table, with no selected row before the browser reads its storage", () => {
+  it("shows the pages above the table and below the table, and the sort order and the number of rows of a page only above the table", () => {
+    // 25 rows are three pages of 10 rows.
+    const html = screen(ready({ ...RESULT, counts: { ...RESULT.counts, samples: 25 }, lastPage: 3 }))
+    const table = html.indexOf("<table")
+    expect([...html.matchAll(/aria-label="Pages (above|below) the table"/g)].map((found) => [found[1], found.index < table])).toEqual([["above", true], ["below", false]])
+    const [above, below] = [textOf(tablePartOf(html).slice(0, tablePartOf(html).indexOf("<table"))), textOf(html.slice(html.indexOf("</table>"), html.lastIndexOf("<aside")))]
+    expect(above).toContain("Sort by Default Default Sample ID Rows per page 10 10 30 100 1–10 / 25 1 2 3")
+    expect(below).toBe("1–10 / 25 1 2 3")
+  })
+
+  it("shows the selected rows above the table and above the pages, with no selected row before the browser reads its storage", () => {
     const html = screen(ready(RESULT))
     // The button that selects all rows has the number of matching rows of the view.
-    expect(textOf(html)).toContain("Sex: male × Clear all 0 samples selected Select all 2 Sample ID")
+    expect(textOf(tablePartOf(html))).toContain("0 samples selected Select all 2 Sort by")
     expect(html.indexOf("0 samples selected")).toBeLessThan(html.indexOf("<table"))
     expect(checkButtonsIn(/<table.*<\/table>/s.exec(html)?.[0] ?? "")).toEqual([
       { name: "Select the samples of this page", text: "", state: "off" },
       { name: "Select the sample S3", text: "", state: "off" },
       { name: "Select the sample S4", text: "", state: "off" },
     ])
-    expect(textOf(screen(ready(PATIENTS)))).toContain("0 patients selected Select all 1 Matching samples")
+    expect(textOf(screen(ready(PATIENTS)))).toContain("0 patients selected Select all 1 Sort by Default Default Matching samples Rows per page")
   })
 
-  it("offers the TSV export of all matching rows next to the counts, with the number of matching rows of the view, at the address of the conditions and the sort order of the view", () => {
+  it("offers the TSV export of all matching rows below the counts in the Conditions pane, with the number of matching rows of the view, at the address of the conditions and the sort order of the view", () => {
     const sorted: UrlState = withTable(withTable(STATE, "samples", { sort: { by: { kind: "field", field: "age" }, descending: true }, page: 2 }), "patients", { sort: { by: { kind: "matchingSamples" }, descending: false } })
     const samples = screen(ready(RESULT, sorted))
     expect(formsIn(samples)).toEqual([{ action: "/tsv/samples?v.sex=male&s.sort=f%3Aage&s.desc=1", method: "post", target: "tsv-export", text: "Export TSV (2 matching samples)", enabled: true }])
-    expect(samples.indexOf("2 matching samples")).toBeLessThan(samples.indexOf("0 samples selected"))
+    expect(formsIn(conditionsPaneOf(samples))).toHaveLength(1)
+    expect(formsIn(tablePartOf(samples))).toEqual([])
     const patients = screen(ready(PATIENTS, sorted))
     expect(formsIn(patients)).toEqual([{ action: "/tsv/patients?v.sex=male&p.sort=n", method: "post", target: "tsv-export", text: "Export TSV (1 matching patient)", enabled: true }])
     expect(samples).not.toContain("role=\"alert\"")
@@ -128,16 +153,17 @@ describe("ViewScreen", () => {
     expect(formsIn(screen({ status: "invalidUrl", view: "samples", problems: ["a problem"] }))).toEqual([])
   })
 
-  it("has no number of selected patients in the bar at the top before the browser reads its storage, because a number would be wrong for a moment", () => {
-    expect(textOf(screen(ready(RESULT)))).not.toContain("Selected patients:")
-    expect(textOf(screen({ status: "missing", view: "patients" }))).not.toContain("Selected patients")
+  it("has only the name of the app and the links to the two views in the bar at the top", () => {
+    const bar = (html: string): string => textOf(/<header\b.*?<\/header>/s.exec(html)?.[0] ?? "")
+    expect(bar(screen(ready(RESULT)))).toBe("MeDIA Patients Samples")
+    expect(bar(screen({ status: "missing", view: "patients" }))).toBe("MeDIA Patients Samples")
   })
 
-  it("shows the condition on the selected patients in the Samples view: in the Conditions pane, above the table, and in place of the text for no matching row", () => {
+  it("shows the condition on the selected patients in the Samples view: as a choice and as a chip of the Conditions pane, and in place of the text for no matching row", () => {
     const active: UrlState = { ...STATE, selectedPatients: true }
     const html = screen(ready({ ...RESULT, counts: { ...RESULT.counts, patients: 0, samples: 0 }, rows: [] }, active))
     expect(checkboxesIn(groupOf(html, "Selected patients"))).toEqual([{ text: "Only the samples of the selected patients", href: "/samples?v.sex=male&s.size=10", checked: true, count: "" }])
-    expect(textOf(html)).toContain("Selected patients: 0 × Sex: male × Clear all")
+    expect(textOf(conditionsPaneOf(html))).toContain("Conditions 2 conditions 0 / 7 samples 0 / 4 patients Export TSV (0 matching samples) Applied Clear all Selected patients 0 Sex male Selected patients 0 Only the samples of the selected patients")
     expect(textOf(html)).toContain("No patient is selected, so no sample matches the condition on the selected patients.")
     // A table without a row for another reason has the text for no matching row.
     expect(textOf(screen(ready({ ...RESULT, rows: [] })))).toContain("No sample matches the conditions.")

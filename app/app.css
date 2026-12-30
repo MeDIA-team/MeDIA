@@ -23,3 +23,39 @@
   --color-view-line: var(--view-line);
   --font-sans: system-ui, "Noto Sans CJK JP", "Noto Sans JP", sans-serif;
 }
+
+/*
+  The sizes of the text of the views, each with the height of its line. A component uses
+  one of these sizes and no size of its own, so that the text of a view changes in one
+  place. With the default font size of a browser, the sizes are 19px, 15px, 14px, 13px,
+  and 12px, and each line has a height of whole pixels.
+
+  - title: the name of the app, and the numbers of the counts above the table
+  - body: the choices and the names of the sections of a pane, and the text of a view without another size
+  - small: the table, the lines above and below the table, the buttons of these lines, the inputs, and the chips
+  - tiny: a number or a note next to a text, a message, a button of a pane, and an id in the table
+  - micro: a button in a cell of the table
+*/
+@theme {
+  --text-fs-title: 1.1875rem;
+  --text-fs-title--line-height: 1.5rem;
+  --text-fs-body: 0.9375rem;
+  --text-fs-body--line-height: 1.25rem;
+  --text-fs-small: 0.875rem;
+  --text-fs-small--line-height: 1.25rem;
+  --text-fs-tiny: 0.8125rem;
+  --text-fs-tiny--line-height: 1.125rem;
+  --text-fs-micro: 0.75rem;
+  --text-fs-micro--line-height: 1rem;
+}
+
+@layer base {
+  /*
+    The control that has the focus of the keyboard has a line in the color of the view,
+    so that a person who uses the keyboard sees where a key acts.
+  */
+  :focus-visible {
+    outline: 2px solid var(--view, currentColor);
+    outline-offset: 1px;
+  }
+}

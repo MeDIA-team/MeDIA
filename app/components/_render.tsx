@@ -78,7 +78,8 @@ export function radiosIn(html: string): RenderedChoice[] {
 
 /** The HTML of the group with the heading, for example the condition of one field. The test fails if the HTML does not have exactly one such group. */
 export function groupOf(html: string, heading: string): string {
-  const found = html.split(/(?=<div role="group")/).filter((part) => textOf(/^<div role="group"[^>]*><div[^>]*><h3[^>]*>(.*?)<\/h3>/s.exec(part)?.[1] ?? "\u0000") === heading)
+  // A group with a heading has the id of the heading, and a group in such a group has a name of its own.
+  const found = html.split(/(?=<div role="group" aria-labelledby=)/).filter((part) => textOf(/^<div role="group"[^>]*><div[^>]*><h3[^>]*>(.*?)<\/h3>/s.exec(part)?.[1] ?? "\u0000") === heading)
   if (found.length !== 1) throw new Error(`The HTML has ${found.length} groups with the heading ${JSON.stringify(heading)}.`)
   return found[0] ?? ""
 }
@@ -111,4 +112,38 @@ export function togglesIn(html: string): RenderedToggle[] {
     text: attributes.includes("aria-label=") ? attribute(attributes, "aria-label") : textOf(content),
     open: attribute(attributes, "aria-expanded") === "true",
   }))
+}
+
+export interface RenderedButton {
+  /** The text of the button, or the name of a button without a text for a reader who does not see the page. */
+  text: string
+  /** Whether a person can press the button. */
+  enabled: boolean
+  /** The names of the icons of the button, in the order of the HTML. */
+  icons: string[]
+}
+
+/** The names of the icons of the HTML, in the order of the HTML. */
+export function iconsIn(html: string): string[] {
+  return [...html.matchAll(/<svg\b[^>]*\bdata-icon="([^"]*)"/g)].map(([, name = ""]) => name)
+}
+
+/** The buttons of the HTML, in the order of the HTML. The word `disabled` is also a part of a class name, so the function reads the attribute. */
+export function buttonsIn(html: string): RenderedButton[] {
+  return [...html.matchAll(/<button\b([^>]*)>(.*?)<\/button>/gs)].map(([, attributes = "", content = ""]) => ({
+    text: textOf(content) === "" ? attribute(attributes, "aria-label") : textOf(content),
+    enabled: !attributes.includes(" disabled=\"\""),
+    icons: iconsIn(content),
+  }))
+}
+
+/** The text of the reason of the button that a person cannot press, or `null` for HTML without such a reason. */
+export function reasonIn(html: string): string | null {
+  const found = /<span\b[^>]*role="tooltip"[^>]*>(.*?)<\/span>/s.exec(html)
+  return found === null ? null : textOf(found[1] ?? "")
+}
+
+/** The HTML of the line of the name of a group with a heading: the heading, and the controls at the end of the line. */
+export function headingLineOf(group: string): string {
+  return /^<div role="group"[^>]*><div[^>]*>(.*?)<\/div>/s.exec(group)?.[1] ?? ""
 }

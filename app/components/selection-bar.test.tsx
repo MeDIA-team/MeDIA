@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 
 import type { View } from "~/search/conditions"
 
-import { hrefOfLink, linksIn, render, textOf } from "./_render"
-import { SelectionBar, problemText, selectAllText, selectedCountText, type SelectionProblem } from "./selection-bar"
+import { buttonsIn as renderedButtons, hrefOfLink, linksIn, reasonIn, render, textOf } from "./_render"
+import { SelectionBar, noMatchText, problemText, selectAllText, selectedCountText, type SelectionProblem } from "./selection-bar"
 
 interface Shown {
   view?: View
@@ -25,7 +25,13 @@ function bar({ view = "patients", count = 0, matching = 83, selectingAll = false
 
 /** The buttons of the HTML: the text, and whether a person can press the button. */
 function buttonsIn(html: string): { text: string, enabled: boolean }[] {
-  return [...html.matchAll(/<button\b([^>]*)>(.*?)<\/button>/gs)].map(([, attributes = "", content = ""]) => ({ text: textOf(content), enabled: !attributes.includes(" disabled=\"\"") }))
+  return renderedButtons(html).map(({ text, enabled }) => ({ text, enabled }))
+}
+
+/** The name of the element with the text for a reader who does not see the page, or `undefined` for an element without such a name. */
+function labelOf(html: string, tag: "a" | "button", text: string): string | undefined {
+  const found = [...html.matchAll(new RegExp(`<${tag}\\b([^>]*)>(.*?)</${tag}>`, "gs"))].find(([, , content = ""]) => textOf(content) === text)
+  return /\baria-label="([^"]*)"/.exec(found?.[1] ?? "")?.[1]
 }
 
 describe("selectedCountText", () => {
@@ -64,13 +70,13 @@ describe("SelectionBar", () => {
   })
 
   it("has the button that removes every selected row, and the button that exports the selected rows, only for a selected row", () => {
-    expect(buttonsIn(bar({ count: 1 }))).toEqual([{ text: "Select all 83", enabled: true }, { text: "Clear the selection", enabled: true }, { text: EXPORT, enabled: true }])
-    expect(textOf(bar({ view: "samples", count: 1 }))).toBe(`1 sample selected Select all 83 Clear the selection ${EXPORT}`)
+    expect(buttonsIn(bar({ count: 1 }))).toEqual([{ text: "Select all 83", enabled: true }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
+    expect(textOf(bar({ view: "samples", count: 1 }))).toBe(`1 sample selected Select all 83 Clear ${EXPORT}`)
     expect(bar({ count: 0, canUndo: true, samplesHref: "/samples?selected=1" })).not.toContain(EXPORT)
   })
 
   it("has the button that exports the selected rows before the link to the samples of the selected patients", () => {
-    expect(textOf(bar({ count: 2, samplesHref: "/samples?selected=1" }))).toBe(`2 patients selected Select all 83 Clear the selection ${EXPORT} Samples of the selected patients →`)
+    expect(textOf(bar({ count: 2, samplesHref: "/samples?selected=1" }))).toBe(`2 patients selected Select all 83 Clear ${EXPORT} Show samples`)
   })
 
   it("has the light color of the view only for a selected row", () => {
@@ -81,20 +87,20 @@ describe("SelectionBar", () => {
 
   it("offers to undo only after a change of many rows, also after the change removed every selected row", () => {
     expect(buttonsIn(bar({ count: 0, canUndo: true })).map((button) => button.text)).toEqual(["Select all 83", "Undo"])
-    expect(buttonsIn(bar({ count: 5, canUndo: true })).map((button) => button.text)).toEqual(["Select all 83", "Clear the selection", "Undo", EXPORT])
+    expect(buttonsIn(bar({ count: 5, canUndo: true })).map((button) => button.text)).toEqual(["Select all 83", "Clear", "Undo", EXPORT])
     expect(buttonsIn(bar({ count: 5 })).map((button) => button.text)).not.toContain("Undo")
   })
 
   it("links to the samples of the selected patients only with a selected patient, and only with an address", () => {
     const html = bar({ count: 2, samplesHref: "/samples?v.sex=male&selected=1" })
-    expect(hrefOfLink(html, "Samples of the selected patients →")).toBe("/samples?v.sex=male&selected=1")
+    expect(hrefOfLink(html, "Show samples")).toBe("/samples?v.sex=male&selected=1")
     expect(linksIn(bar({ count: 0, samplesHref: "/samples?selected=1" }))).toEqual([])
     expect(linksIn(bar({ view: "samples", count: 2, samplesHref: null }))).toEqual([])
   })
 
   it("does not offer to select all rows again while the view waits for the matching rows", () => {
     const html = bar({ count: 1, selectingAll: true })
-    expect(buttonsIn(html)).toEqual([{ text: "Select all 83", enabled: false }, { text: "Clear the selection", enabled: true }, { text: EXPORT, enabled: true }])
+    expect(buttonsIn(html)).toEqual([{ text: "Select all 83", enabled: false }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
     expect(html).toContain("aria-busy=\"true\"")
     expect(bar({ count: 1 })).not.toContain("aria-busy")
   })
@@ -106,11 +112,42 @@ describe("SelectionBar", () => {
 
   it("does not offer to select all rows without a matching row, and still offers to remove the selected rows", () => {
     const html = bar({ count: 2, matching: 0 })
-    expect(buttonsIn(html)).toEqual([{ text: "Select all 0", enabled: false }, { text: "Clear the selection", enabled: true }, { text: EXPORT, enabled: true }])
+    expect(buttonsIn(html)).toEqual([{ text: "Select all 0", enabled: false }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
     // The view does not wait for the matching rows.
     expect(html).not.toContain("aria-busy")
     // One matching row is a row to add.
     expect(buttonsIn(bar({ count: 2, matching: 1 }))[0]).toEqual({ text: "Select all 1", enabled: true })
+  })
+
+  it("tells why a person cannot select all rows only without a matching row, with the kind of row of the view", () => {
+    expect(reasonIn(bar({ matching: 0 }))).toBe("No patient matches the conditions, so the button has no row to select.")
+    expect(reasonIn(bar({ view: "samples", matching: 0 }))).toBe(noMatchText("samples"))
+    expect(noMatchText("samples")).toBe("No sample matches the conditions, so the button has no row to select.")
+    // The wait for the matching rows ends without a step of the person, so the button has no reason.
+    expect(reasonIn(bar({ matching: 5, selectingAll: true }))).toBeNull()
+    expect(reasonIn(bar({ matching: 5 }))).toBeNull()
+  })
+
+  it("has short texts in the buttons, and each short text has its whole name for a reader who does not see the page", () => {
+    const html = bar({ count: 2, samplesHref: "/samples?selected=1" })
+    expect(labelOf(html, "button", "Clear")).toBe("Clear the selection")
+    expect(labelOf(html, "a", "Show samples")).toBe("Show samples of the selected patients")
+    // The text of this button already tells everything.
+    expect(labelOf(html, "button", "Select all 83")).toBeUndefined()
+  })
+
+  it("has the look of a button for each control, and fills only the link to the other view", () => {
+    const html = bar({ count: 2, canUndo: true, samplesHref: "/samples?selected=1" })
+    const classes = [...html.matchAll(/<(?:button|a)\b[^>]*class="([^"]*)"/g)].map(([, value = ""]) => value)
+    // The button of the export is a button of the test.
+    expect(classes).toHaveLength(4)
+    expect(classes.map((value) => value.includes("border-view"))).toEqual([true, true, true, true])
+    expect(classes.map((value) => value.includes("bg-view "))).toEqual([false, false, false, true])
+  })
+
+  it("shows a turning mark in the button that selects all rows only while the view waits for the matching rows", () => {
+    expect(renderedButtons(bar({ selectingAll: true }))[0]?.icons).toEqual(["loader"])
+    expect(renderedButtons(bar())[0]?.icons).toEqual(["list-checks"])
   })
 
   it.each(["refused", "failed"] as const)("tells the problem %s of the last change", (problem) => {

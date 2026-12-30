@@ -3,6 +3,7 @@ import { useRef, type ReactNode } from "react"
 import type { View } from "~/search/conditions"
 import { TSV_FIELD, TSV_FRAME, reportTsvProblem, type TsvBody, type TsvRows } from "~/search/tsv-request"
 
+import { Button } from "./button"
 import { formatCount } from "./counts"
 
 const UNITS = { patients: ["patient", "patients"], samples: ["sample", "samples"] } as const satisfies Record<View, readonly [string, string]>
@@ -31,14 +32,16 @@ export const NO_COLUMN_TEXT = "The table has no column for a TSV file. Choose a 
  *
  * @param href The address of the export of the view.
  * @param body Returns the body of the request. The button calls the function at a press, so the body has the state of the browser at that time, and the page does not keep the ids of the selected rows as a text.
- * @param noColumn Whether the table has no column that a TSV file can have. A person cannot press the button then, because each line of the file would be empty.
+ * @param noColumn Whether the table has no column that a TSV file can have. A person cannot press the button then, because each line of the file would be empty, and the button tells why.
  * @param onPress Runs at a press, before the browser sends the request.
+ * @param label A longer name of the button for a reader who does not see the page, for a button with a short text next to the number of its rows.
  */
-export function ExportTsv({ href, body, noColumn, onPress, children }: {
+export function ExportTsv({ href, body, noColumn, onPress, label, children }: {
   href: string
   body: () => TsvBody
   noColumn: boolean
   onPress: () => void
+  label?: string
   children: ReactNode
 }) {
   const field = useRef<HTMLInputElement>(null)
@@ -54,16 +57,9 @@ export function ExportTsv({ href, body, noColumn, onPress, children }: {
     }, 0)
   }
   return (
-    <form method="post" action={href} target={TSV_FRAME} onSubmit={fill}>
+    <form method="post" action={href} target={TSV_FRAME} onSubmit={fill} className="flex flex-none">
       <input ref={field} type="hidden" name={TSV_FIELD} />
-      <button
-        type="submit"
-        disabled={noColumn}
-        title={noColumn ? NO_COLUMN_TEXT : undefined}
-        className="cursor-pointer rounded-md border border-view bg-white px-3 py-1 text-xs whitespace-nowrap text-view hover:bg-view-tint disabled:cursor-default disabled:border-gray-300 disabled:text-gray-400 disabled:hover:bg-white"
-      >
-        {children}
-      </button>
+      <Button type="submit" icon="download" label={label} disabled={noColumn ? NO_COLUMN_TEXT : false} reasonAt={label === undefined ? "left" : "right"}>{children}</Button>
     </form>
   )
 }

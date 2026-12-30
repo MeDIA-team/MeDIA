@@ -16,9 +16,9 @@ export async function openScreen(page: Page, path: string): Promise<void> {
   await page.locator("main:not([aria-busy=true])").waitFor({ state: "attached" })
 }
 
-/** The headers of the columns of the table, without the mark of the sort order. The first cell of the header has the checkbox of the rows, and is not a column. */
+/** The headers of the columns of the table. The first cell of the header has the checkbox of the rows, and is not a column. */
 export async function headerTexts(page: Page): Promise<string[]> {
-  return (await page.locator("thead th").allInnerTexts()).slice(1).map((text) => text.replace(/[▲▼]/g, "").trim())
+  return (await page.locator("thead th").allInnerTexts()).slice(1).map((text) => text.trim())
 }
 
 /** The cells of each row of the table, in the column with the header. */
@@ -34,14 +34,71 @@ export async function columnTexts(page: Page, header: string): Promise<string[]>
   return page.locator(await columnCells(page, header)).allInnerTexts()
 }
 
-/** The link of the header of a column, which changes the sort order. Another part of a view can have a link with the name of a column. */
-export function headerLink(page: Page, name: string): Locator {
-  return page.locator("thead").getByRole("link", { name, exact: true })
+/** The text of the header of a column, with the arrow of the sort order for the column of the order. */
+export function headerLabel(page: Page, name: string): Locator {
+  return page.locator("thead").getByRole("columnheader", { name, exact: true }).locator("span").first()
 }
 
 /** The part of a view in which the table scrolls. The header of the table stays at the top of the part. */
 export function tableScroller(page: Page): Locator {
   return page.locator("main section table").locator("xpath=..")
+}
+
+/** The shadow at an edge of the table, which the table shows only while rows or columns are out of sight at the edge. */
+export function tableShade(page: Page, edge: "top" | "bottom" | "right"): Locator {
+  return tableScroller(page).locator(`xpath=following-sibling::*[@data-shade="${edge}"]`)
+}
+
+/** The part of a pane in which the sections of the pane scroll, below the title of the pane. */
+export function paneScroller(page: Page, name: "Conditions" | "Columns"): Locator {
+  return page.getByRole("complementary", { name }).locator("[data-pane-scroller]")
+}
+
+/** The shadow at an edge of a pane, which the pane shows only while a section is out of sight at the edge. */
+export function paneShade(page: Page, name: "Conditions" | "Columns", edge: "top" | "bottom"): Locator {
+  return page.getByRole("complementary", { name }).locator(`[data-shade="${edge}"]`)
+}
+
+/** The links to the pages of the table: the list above the table, or the list below the table. */
+export function pagesNav(page: Page, place: "above" | "below" = "above"): Locator {
+  return page.getByRole("navigation", { name: `Pages ${place} the table`, exact: true })
+}
+
+/** The link of a list of pages to the page with the number, to the page before the current page, or to the page after the current page. The first page has no link to a page before, and the last page has no link to a page after. */
+export function pageLink(page: Page, target: number | "previous" | "next", place: "above" | "below" = "above"): Locator {
+  const name = target === "previous" ? "Previous page" : target === "next" ? "Next page" : target.toLocaleString("en-US")
+  return pagesNav(page, place).getByRole("link", { name, exact: true })
+}
+
+/** The number of the current page in a list of pages. */
+export function currentPage(page: Page, place: "above" | "below" = "above"): Locator {
+  return pagesNav(page, place).locator("[aria-current=page]")
+}
+
+/** The text with the rows of the page among all rows, for example `1–30 / 1,000`, above the table or below the table. A table of one page has the text without a list of pages. */
+export function shownRows(page: Page, place: "above" | "below" = "above"): Locator {
+  return page.locator(`[data-pager=${place}] p`)
+}
+
+/** The control above the table that names a choice of the table and opens the list of the other choices: the sort order, or the number of rows of a page. */
+export function chooser(page: Page, label: "Sort by" | "Rows per page"): Locator {
+  return page.locator(`main section summary[aria-label^="${label}: "]`)
+}
+
+/** The list of the choices of a control above the table. A person sees the list only after a press on the control. */
+export function chooserList(page: Page, label: "Sort by" | "Rows per page"): Locator {
+  return chooser(page, label).locator("xpath=following-sibling::div")
+}
+
+/** Opens the list of a control above the table, and presses the choice with the name. */
+export async function choose(page: Page, label: "Sort by" | "Rows per page", name: string): Promise<void> {
+  await chooser(page, label).click()
+  await chooserList(page, label).getByRole("link", { name, exact: true }).click()
+}
+
+/** The control next to the sort order that turns the direction of the sort order around. */
+export function sortDirection(page: Page): Locator {
+  return chooser(page, "Sort by").locator("xpath=../following-sibling::*[1]")
 }
 
 /** How far a part scrolled down, in pixels. */
@@ -100,9 +157,32 @@ export async function choicesOf(part: Locator): Promise<Choice[]> {
   })))
 }
 
-/** The texts of the conditions above the table, without the mark that removes a condition. */
+/** The Conditions pane of a view. */
+export function conditionsPane(page: Page): Locator {
+  return page.getByRole("complementary", { name: "Conditions" })
+}
+
+/** The texts of the chips of the conditions, at the top of the Conditions pane: the name of the field, and the values. */
 export async function chipTexts(page: Page): Promise<string[]> {
-  return (await page.getByRole("list", { name: "Conditions of the result" }).getByRole("listitem").allInnerTexts()).map((text) => text.replace(/\s*×\s*$/, "").trim())
+  return conditionsPane(page).getByRole("list", { name: "Conditions of the result" }).getByRole("listitem").evaluateAll((chips) => chips.map((chip) => {
+    const part = (name: string): string => chip.querySelector(`[data-chip=${name}]`)?.textContent.trim() ?? ""
+    return `${part("field")}: ${part("value")}`
+  }))
+}
+
+/** The chip of the condition of the field with the name, which removes the condition. */
+export function chip(page: Page, name: string): Locator {
+  return conditionsPane(page).getByRole("link", { name: `Remove the condition of ${name}`, exact: true })
+}
+
+/** The number of conditions next to the title of the Conditions pane. The pane has no number without a condition. */
+export function conditionCount(page: Page): Locator {
+  return conditionsPane(page).getByRole("heading", { name: "Conditions" }).locator("xpath=following-sibling::span")
+}
+
+/** The link of the Conditions pane that removes every condition. The pane has the link only with a condition. */
+export function clearAll(page: Page): Locator {
+  return conditionsPane(page).getByRole("link", { name: "Clear all", exact: true })
 }
 
 /** The Columns pane of a view. */
@@ -118,6 +198,11 @@ export function columnBox(page: Page, name: string): Locator {
 /** A section of the Columns pane: `Fields`, the tree of the data availability, or the tree of the meta fields. */
 export function columnsSection(page: Page, section: string): Locator {
   return columnsPane(page).getByRole("group", { name: section, exact: true })
+}
+
+/** The button in the line of the name of a tree that opens or closes every item of the tree: the tree of the condition on data types, or a tree of the Columns pane. */
+export function treeButton(page: Page, tree: string, action: "Open" | "Close"): Locator {
+  return page.locator("main").getByRole("button", { name: `${action} all items of ${tree}`, exact: true })
 }
 
 /** The button with the mark that opens and closes an item of a tree of the Columns pane. The two trees have an item for the same group. */
@@ -177,9 +262,9 @@ export async function storeSelection(page: Page, view: "patients" | "samples", i
   }, [`media.selected.${view}`, JSON.stringify(ids)])
 }
 
-/** The number of selected patients in the bar at the top of a view. */
-export function selectedPatientsText(page: Page): Locator {
-  return page.locator("header").getByText(/^Selected patients: /)
+/** The number of selected patients in the Samples view, next to the name of the condition on the selected patients in the Conditions pane. */
+export function selectedPatientsCount(page: Page): Locator {
+  return condition(page, "Selected patients").locator("h3 + span")
 }
 
 /** Stores the texts as the columns of a view, as the app does. The page must be a page of the app, and a view shows the columns after it opens again. */
@@ -189,7 +274,12 @@ export async function storeColumns(page: Page, view: "patients" | "samples", tok
   }, [`media.columns.${view}`, JSON.stringify(tokens)])
 }
 
-/** The button that exports rows of a view as TSV: all matching rows, next to the counts, or the selected rows, in the line of the selected rows. */
+/**
+ * The button that exports rows of a view as TSV: all matching rows, below the counts in
+ * the Conditions pane, or the selected rows, in the line of the selected rows. The button
+ * of the selected rows has a short text, and its name has the number of the rows.
+ */
 export function exportButton(page: Page, rows: "matching" | "selected"): Locator {
-  return page.locator("main section").getByRole("button", { name: new RegExp(`^Export TSV \\(.* ${rows} `) })
+  const part = rows === "matching" ? conditionsPane(page) : page.locator("main section")
+  return part.getByRole("button", { name: new RegExp(`^Export TSV \\(.* ${rows} `) })
 }

@@ -39,6 +39,16 @@ const DISEASES = [
   "seborrheic_dermatitis",
 ]
 
+/**
+ * The first year and the last year of the sampling dates. A test of a period that ends
+ * today sets the clock of the browser to a day soon after the last year, so that each
+ * period has samples.
+ */
+export const SAMPLING_YEARS = [2017, 2026] as const
+
+/** The age of a patient in the first year of the sampling dates: the youngest age and the oldest age. */
+const FIRST_AGES = [11, 90] as const
+
 /** The data types, from the most common data type to the rarest data type. */
 const DATA_TYPES = ["clinicalLabData", "microbiome", "skinImage", "RNAseq", "medicationData", "cytokine", "cutometer", "genome", "histology", "nerveImaging"]
 
@@ -130,7 +140,7 @@ export function* exampleEntries(patients: number, seed: number): Generator<Examp
   for (let patient = 0; patient < patients; patient += 1) {
     const patientId = Array.from({ length: 64 }, () => "0123456789abcdef"[int(0, 15)]).join("")
     const sex = random() < 0.1 ? null : pick(["Male", "Female"])
-    const birthYear = int(1920, 1999)
+    const birthYear = int(SAMPLING_YEARS[0] - FIRST_AGES[1], SAMPLING_YEARS[0] - FIRST_AGES[0])
     const kind = random()
     const disease = kind < 0.4 ? "AD" : kind < 0.5 ? null : kind < 0.7 ? "Normal" : pick(DISEASES)
     const diseaseCategory = disease === null ? null : disease === "AD" || disease === "Normal" ? disease : "Other"
@@ -144,7 +154,7 @@ export function* exampleEntries(patients: number, seed: number): Generator<Examp
       const sampleIds = new Set<string>()
       const sampleCount = int(1, 5)
       for (let sample = 0; sample < sampleCount; sample += 1) {
-        const [year, month, day] = [int(2010, 2019), int(1, 12), int(1, 28)]
+        const [year, month, day] = [int(SAMPLING_YEARS[0], SAMPLING_YEARS[1]), int(1, 12), int(1, 28)]
         const dateKnown = random() >= 0.05
         const samplingDate = dateKnown ? `${year}-${pad(month, 2)}-${pad(day, 2)}` : null
         const base = `${researchId}-${dateKnown ? `${year}${pad(month, 2)}${pad(day, 2)}` : "unknown"}`

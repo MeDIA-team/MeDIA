@@ -39,9 +39,11 @@ function Count({ matching, all, unit }: { matching: number, all: number, unit: s
   return (
     <div className="flex items-center gap-2">
       <Pie matching={matching} all={all} />
-      <p>
-        <b className="text-[17px] font-semibold tabular-nums">{formatCount(matching)}</b>
-        <span className="text-gray-500 tabular-nums">{` / ${formatCount(all)} ${unit}`}</span>
+      {/* The number of matching rows is a line of its own, so that two counts fit next to each other in a pane. */}
+      <p className="flex flex-col">
+        <b className="text-fs-title font-semibold tabular-nums">{formatCount(matching)}</b>
+        {" "}
+        <span className="text-fs-tiny whitespace-nowrap text-gray-500 tabular-nums">{`/ ${formatCount(all)} ${unit}`}</span>
       </p>
     </div>
   )
@@ -55,7 +57,7 @@ export function CountsSummary({ view, counts }: { view: View, counts: Counts }) 
   const patients = <Count key="patients" matching={counts.patients} all={counts.allPatients} unit="patients" />
   const samples = <Count key="samples" matching={counts.samples} all={counts.allSamples} unit="samples" />
   return (
-    <div className={`flex flex-wrap items-center gap-x-5 gap-y-2 ${STALE}`}>
+    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${STALE}`}>
       {view === "patients" ? [patients, samples] : [samples, patients]}
     </div>
   )

@@ -5,7 +5,7 @@ import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedSa
 import type { Conditions, DataTypeMode, View } from "../../app/search/conditions"
 
 import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectExampleData } from "./_data"
-import { chipTexts, choicesOf, columnTexts, condition, openScreen, scrolledDown, viewLink, wheelOver, type Choice } from "./_screen"
+import { chip, chipTexts, choicesOf, clearAll, columnTexts, condition, conditionCount, conditionsPane, openScreen, paneScroller, paneShade, scrolledDown, shownRows, treeButton, viewLink, wheelOver, type Choice } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
 
@@ -107,11 +107,15 @@ test("the Space key changes a choice that has the focus", async ({ page }) => {
 test("the Conditions pane scrolls in its place, and stays there after a change of a condition, so that a person sees the choice that changed", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 })
   await openScreen(page, "/samples")
-  const pane = page.getByRole("complementary", { name: "Conditions" })
+  const pane = paneScroller(page, "Conditions")
   const other = condition(page, "Disease category").getByRole("checkbox", { name: "Other", exact: true })
   await expect(other).not.toBeInViewport()
+  // The pane has a shadow only at an edge with a section out of sight.
+  await expect(paneShade(page, "Conditions", "bottom")).toBeVisible()
+  await expect(paneShade(page, "Conditions", "top")).toHaveCount(0)
   // A person scrolls the pane with the wheel of the mouse.
   await wheelOver(page, pane, "down")
+  await expect(paneShade(page, "Conditions", "top")).toBeVisible()
   await other.scrollIntoViewIfNeeded()
   const before = await scrolledDown(pane)
   expect(before).toBeGreaterThan(0)
@@ -120,14 +124,26 @@ test("the Conditions pane scrolls in its place, and stays there after a change o
   await expectCounts(page, conditions())
   await expect(page.getByText(`${count(ALL_SAMPLES)} / ${count(ALL_SAMPLES)} samples`)).toBeInViewport()
   // The title of the pane stays at the top of the pane.
-  await expect(pane.getByRole("heading", { name: "Conditions" })).toBeInViewport()
+  await expect(conditionsPane(page).getByRole("heading", { name: "Conditions" })).toBeInViewport()
 
+  const place = (await other.boundingBox())?.y ?? Number.NaN
   await other.click()
   await expect(page).toHaveURL(/\/samples\?v\.diseaseCategory=Other$/)
   await expect(other).toBeChecked()
   await expectCounts(page, conditions({ values: [{ field: "diseaseCategory", values: ["Other"], noValue: false }] }))
-  expect(await scrolledDown(pane)).toBe(before)
+  // The chip of the condition is a new line at the top of the pane, above the choice. The choice stays at its place in the window.
+  expect(await chipTexts(page)).toEqual(["Disease category: Other"])
+  expect(Math.abs(((await other.boundingBox())?.y ?? Number.NaN) - place)).toBeLessThanOrEqual(1)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  // The title of the pane has the number of conditions, also while the chips are out of sight.
+  await expect(conditionCount(page)).toHaveText("1 condition")
+  await expect(conditionCount(page)).toBeInViewport()
+
+  await pane.evaluate((part) => {
+    part.scrollTop = part.scrollHeight
+  })
+  await expect(paneShade(page, "Conditions", "bottom")).toHaveCount(0)
+  await expect(paneShade(page, "Conditions", "top")).toBeVisible()
 })
 
 test("a field lists its first values, a button shows the other values, and a selected value is always in sight", async ({ page }) => {
@@ -148,7 +164,7 @@ test("a field lists its first values, a button shows the other values, and a sel
   await expect(disease.getByRole("checkbox", { name: last, exact: true })).toBeChecked()
   // The list stays open after the search.
   expect((await choicesOf(disease)).map((choice) => choice.text)).toEqual([...all.map((choice) => choice.text), "(no value)"])
-  await disease.getByRole("button", { name: "Fewer values" }).click()
+  await disease.getByRole("button", { name: "Show less" }).click()
   expect((await choicesOf(disease)).map((choice) => choice.text)).toEqual([...all.slice(0, FIRST).map((choice) => choice.text), last, "(no value)"])
 
   // After a person opens the URL again, the list is closed, and the selected value is in the list.
@@ -192,24 +208,120 @@ test("the limits of a range search after the Enter key and after the focus leave
   // The focus leaves the two inputs without a change, and the view does not search again.
   await to.focus()
   await page.getByRole("heading", { name: "Conditions" }).click()
-  await page.getByLabel("Sampling date: from").fill("2015-01-01")
+  await page.getByLabel("Sampling date: from").fill("2022-01-01")
   await page.getByLabel("Sampling date: from").press("Enter")
-  await expect(page).toHaveURL(/\/samples\?max\.age=60&min\.samplingDate=2015-01-01$/)
-  expect(searches).toEqual(["?min.age=20", "?min.age=20&max.age=60", "?max.age=60", "?max.age=60&min.samplingDate=2015-01-01"])
+  await expect(page).toHaveURL(/\/samples\?max\.age=60&min\.samplingDate=2022-01-01$/)
+  expect(searches).toEqual(["?min.age=20", "?min.age=20&max.age=60", "?max.age=60", "?max.age=60&min.samplingDate=2022-01-01"])
 })
 
 test("the limits of a range of dates search with the dates", async ({ page }) => {
-  const searched = conditions({ ranges: [{ field: "samplingDate", min: "2015-01-01", max: "2016-12-31" }] })
+  const searched = conditions({ ranges: [{ field: "samplingDate", min: "2022-01-01", max: "2023-12-31" }] })
   expect(expectedCounts(SAMPLES, "samples", searched).samples).toBeGreaterThan(0)
   await openScreen(page, "/patients")
-  await page.getByLabel("Sampling date: from").fill("2015-01-01")
+  await page.getByLabel("Sampling date: from").fill("2022-01-01")
   await page.getByLabel("Sampling date: from").press("Enter")
-  await expect(page).toHaveURL(/\/patients\?min\.samplingDate=2015-01-01$/)
-  await page.getByLabel("Sampling date: to").fill("2016-12-31")
+  await expect(page).toHaveURL(/\/patients\?min\.samplingDate=2022-01-01$/)
+  await page.getByLabel("Sampling date: to").fill("2023-12-31")
   await page.getByLabel("Sampling date: to").press("Enter")
-  await expect(page).toHaveURL(/\/patients\?min\.samplingDate=2015-01-01&max\.samplingDate=2016-12-31$/)
+  await expect(page).toHaveURL(/\/patients\?min\.samplingDate=2022-01-01&max\.samplingDate=2023-12-31$/)
   await expectCounts(page, searched)
-  expect(await chipTexts(page)).toEqual(["Sampling date: 2015-01-01 – 2016-12-31"])
+  expect(await chipTexts(page)).toEqual(["Sampling date: 2022-01-01 – 2023-12-31"])
+})
+
+test("a date searches a short time after the two inputs have whole days, without the Enter key, and not for the years of the digits that a person enters before", async ({ page }) => {
+  const from2022: Conditions = conditions({ ranges: [{ field: "samplingDate", min: "2022-01-01", max: null }] })
+  await openScreen(page, "/samples")
+  const searches: string[] = []
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/result/samples") searches.push(decodeURIComponent(new URL(request.url()).search))
+  })
+  const from = page.getByLabel("Sampling date: from")
+  // The month, the day, and the year, in the order of the date input of the locale of the tests. The input has the years 0002, 0020, and 0202 before the year 2022, each for longer than the wait before a search.
+  await from.focus()
+  await from.pressSequentially("01012022", { delay: 700 })
+  await expect(page).toHaveURL(/\/samples\?min\.samplingDate=2022-01-01$/)
+  await expectCounts(page, from2022)
+  expect(searches).toEqual(["?min.samplingDate=2022-01-01"])
+  // The focus is still in the input, and leaves the input without another search.
+  await expect(from).toBeFocused()
+  await page.getByRole("heading", { name: "Conditions" }).click()
+  await expectCounts(page, from2022)
+  expect(searches).toEqual(["?min.samplingDate=2022-01-01"])
+
+  // An empty input removes the limit, also without the Enter key.
+  await from.fill("")
+  await expect(page).toHaveURL(/\/samples$/)
+  await expectCounts(page, conditions())
+})
+
+test.describe("with the clock of the browser on a day soon after the last sampling date, in a time zone with another date than UTC", () => {
+  test.use({ timezoneId: "Asia/Tokyo" })
+
+  test("a period of a date field searches from its first day until today, and is the selected choice while the range is the range of the period", async ({ page }) => {
+    const from = (min: string | null, max: string | null = null): Conditions => conditions({ ranges: min === null && max === null ? [] : [{ field: "samplingDate", min, max }] })
+    // 01:30 on January 10 in the time zone of the browser, and January 9 in UTC.
+    await page.clock.setFixedTime(new Date("2027-01-09T16:30:00Z"))
+    await openScreen(page, "/samples")
+    const periods = condition(page, "Sampling date").getByRole("group", { name: "Sampling date: period until today" })
+    const selected = periods.locator("[aria-current=true]")
+    await expect(periods.getByRole("link")).toHaveText(["All", "1 month", "6 months", "1 year", "5 years"])
+    await expect(selected).toHaveText(["All"])
+
+    const month = expectedCounts(SAMPLES, "samples", from("2026-12-10")).samples
+    expect(month).toBeGreaterThan(0)
+    await periods.getByRole("link", { name: "1 month" }).click()
+    await expect(page).toHaveURL(/\/samples\?min\.samplingDate=2026-12-10$/)
+    await expectCounts(page, from("2026-12-10"))
+    await expect(selected).toHaveText(["1 month"])
+    await expect(page.getByLabel("Sampling date: from")).toHaveValue("2026-12-10")
+    await expect(page.getByLabel("Sampling date: to")).toHaveValue("")
+    expect(await chipTexts(page)).toEqual(["Sampling date: from 2026-12-10"])
+
+    // A longer period has more samples, and replaces the range.
+    await periods.getByRole("link", { name: "5 years" }).click()
+    await expect(page).toHaveURL(/\/samples\?min\.samplingDate=2022-01-10$/)
+    await expectCounts(page, from("2022-01-10"))
+    expect(expectedCounts(SAMPLES, "samples", from("2022-01-10")).samples).toBeGreaterThan(month)
+    await expect(selected).toHaveText(["5 years"])
+    for (const [name, first] of [["6 months", "2026-07-10"], ["1 year", "2026-01-10"]] as const) {
+      await periods.getByRole("link", { name }).click()
+      await expect(page).toHaveURL(new RegExp(`/samples\\?min\\.samplingDate=${first}$`))
+      await expect(selected).toHaveText([name])
+    }
+
+    // A range with an upper limit is the range of no period.
+    await page.getByLabel("Sampling date: to").fill("2026-06-30")
+    await page.getByLabel("Sampling date: to").press("Enter")
+    await expect(page).toHaveURL(/\/samples\?min\.samplingDate=2026-01-10&max\.samplingDate=2026-06-30$/)
+    await expectCounts(page, from("2026-01-10", "2026-06-30"))
+    await expect(selected).toHaveCount(0)
+
+    // "All" removes the range, and keeps the other conditions.
+    await condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true }).click()
+    await expect(page).toHaveURL(/v\.sex=Male/)
+    await periods.getByRole("link", { name: "All" }).click()
+    await expect(page).toHaveURL(/\/samples\?v\.sex=Male$/)
+    await expectCounts(page, MALE)
+    await expect(selected).toHaveText(["All"])
+    await expect(page.getByLabel("Sampling date: from")).toHaveValue("")
+    await expect(page.getByLabel("Sampling date: to")).toHaveValue("")
+  })
+
+  test("the URL of a period has the date and not the period, so the URL shows the same samples on a later day, and the period is then not the selected choice", async ({ page }) => {
+    const searched = conditions({ ranges: [{ field: "samplingDate", min: "2026-12-10", max: null }] })
+    await page.clock.setFixedTime(new Date("2027-01-09T16:30:00Z"))
+    await openScreen(page, "/samples")
+    const periods = condition(page, "Sampling date").getByRole("group", { name: "Sampling date: period until today" })
+    await periods.getByRole("link", { name: "1 month" }).click()
+    await expectCounts(page, searched)
+    const url = page.url()
+
+    await page.clock.setFixedTime(new Date("2027-03-01T03:00:00Z"))
+    await openScreen(page, url)
+    await expectCounts(page, searched)
+    await expect(periods.locator("[aria-current=true]")).toHaveCount(0)
+    await expect(page.getByLabel("Sampling date: from")).toHaveValue("2026-12-10")
+  })
 })
 
 test("a limit that is not an integer shows a message and does not search", async ({ page }) => {
@@ -254,14 +366,14 @@ test("the tree of the data types opens a group, and the three modes combine the 
   await expect(page).toHaveURL(/\/patients\?dt=microbiome&dt=RNAseq$/)
   await expect(page.getByRole("radio", { name: "All in one sample" })).toBeChecked()
   await expectCounts(page, selected("sample"))
-  expect(await chipTexts(page)).toEqual(["Data type, all in one sample: Microbiome, RNA-seq"])
+  expect(await chipTexts(page)).toEqual(["Data type: All in one sample: Microbiome, RNA-seq"])
   expect((await choicesOf(dataType)).slice(0, 3)).toEqual(dataTypeChoices("patients", selected("sample"), categoryA, labelsA))
 
   await page.getByRole("radio", { name: "All in one patient" }).click()
   await expect(page).toHaveURL(/\/patients\?dt=microbiome&dt=RNAseq&mode=patient$/)
   await expect(page.getByRole("radio", { name: "All in one patient" })).toBeChecked()
   await expectCounts(page, selected("patient"))
-  expect(await chipTexts(page)).toEqual(["Data type, all in one patient: Microbiome, RNA-seq"])
+  expect(await chipTexts(page)).toEqual(["Data type: All in one patient: Microbiome, RNA-seq"])
   expect((await choicesOf(dataType)).slice(0, 3)).toEqual(dataTypeChoices("patients", selected("patient"), categoryA, labelsA))
 
   await page.getByRole("radio", { name: "Any" }).click()
@@ -276,6 +388,41 @@ test("the tree of the data types opens a group, and the three modes combine the 
   expect((await choicesOf(condition(page, "Data type"))).slice(0, 3)).toEqual(dataTypeChoices("samples", selected("any"), categoryA, labelsA))
 })
 
+test("the buttons in the line of the name of the condition on data types open and close every group of the tree, also a group in a group", async ({ page }) => {
+  // The labels of the data types, in the order of the tree of the config file.
+  const labels = (nodes: typeof CONFIG.selector.dataType): string[] => nodes.flatMap((node) => (node.child === undefined ? [node.label] : labels(node.child)))
+  const all = labels(CONFIG.selector.dataType)
+  expect(all.length).toBeGreaterThan(5)
+  await openScreen(page, "/samples")
+  const dataType = condition(page, "Data type")
+  const texts = async (): Promise<string[]> => (await choicesOf(dataType)).map((choice) => choice.text)
+  // Every group is closed at first.
+  expect(await texts()).toEqual([])
+
+  await treeButton(page, "Data type", "Open").click()
+  await expect.poll(texts).toEqual(all)
+
+  // After a person closes one group, the button opens the group again.
+  await dataType.locator("summary").filter({ hasText: "Category A" }).click()
+  await expect.poll(texts).toEqual(all.slice(3))
+  await treeButton(page, "Data type", "Open").click()
+  await expect.poll(texts).toEqual(all)
+
+  // The button also closes a group with a selected data type. The chip still shows the condition.
+  await dataType.getByRole("checkbox", { name: "Cytokine", exact: true }).click()
+  await expect(page).toHaveURL(/\/samples\?dt=cytokine$/)
+  await treeButton(page, "Data type", "Close").click()
+  await expect.poll(texts).toEqual([])
+  expect(await chipTexts(page)).toEqual(["Data type: Cytokine"])
+  await expect(page).toHaveURL(/\/samples\?dt=cytokine$/)
+
+  await treeButton(page, "Data type", "Open").click()
+  await expect.poll(texts).toEqual(all)
+  await expect(dataType.getByRole("checkbox", { name: "Cytokine", exact: true })).toBeChecked()
+  // The buttons are only in the line of the name of a tree.
+  await expect(page.locator("main").getByRole("button", { name: /^Open all items of / })).toHaveCount(3)
+})
+
 test("a group with a selected data type is open when the view opens, and stays open after the data type leaves the condition", async ({ page }) => {
   // The data type is in a group in a group.
   await openScreen(page, "/samples?dt=cytokine")
@@ -288,24 +435,37 @@ test("a group with a selected data type is open when the view opens, and stays o
   expect((await choicesOf(dataType)).map((choice) => choice.text)).toEqual(["Genome", "Histology", "血液検査データ", "Cytokine", "Nerve imaging"])
 })
 
-test("a condition above the table removes its condition, and \"Clear all\" removes every condition and keeps the table", async ({ page }) => {
+test("the chips of the conditions are in the Conditions pane and not above the table, a chip removes its condition, and \"Clear all\" removes every condition and keeps the table", async ({ page }) => {
   const maleFrom20: Conditions = { ...MALE, ranges: [{ field: "age", min: 20, max: null }] }
+  await openScreen(page, "/samples")
+  // Without a condition, the pane has no chip, no "Clear all", and no number next to its title.
+  await expect(page.getByRole("list", { name: "Conditions of the result" })).toHaveCount(0)
+  await expect(clearAll(page)).toHaveCount(0)
+  await expect(conditionCount(page)).toHaveCount(0)
+
   await openScreen(page, "/samples?dt=genome&v.sex=Male&min.age=20&s.sort=f%3Aage&s.size=10")
   expect(await chipTexts(page)).toEqual(["Data type: Genome", "Sex: Male", "Age: from 20"])
+  await expect(page.getByRole("list", { name: "Conditions of the result" })).toHaveCount(1)
+  await expect(conditionCount(page)).toHaveText("3 conditions")
+  // The chips are above the first choice of the pane, and "Clear all" is in the line above the chips.
+  const y = async (part: ReturnType<typeof clearAll>): Promise<number> => (await part.boundingBox())?.y ?? Number.NaN
+  expect(await y(conditionsPane(page).getByRole("list", { name: "Conditions of the result" }))).toBeLessThan(await y(condition(page, "Selected patients")))
+  expect(await y(clearAll(page))).toBeLessThan(await y(conditionsPane(page).getByRole("list", { name: "Conditions of the result" })))
 
-  await page.getByRole("link", { name: "Remove the condition of Data type" }).click()
+  // The whole chip is the link that removes its condition.
+  await chip(page, "Data type").click()
   await expect(page).toHaveURL(/\/samples\?v\.sex=Male&min\.age=20&s\.sort=f%3Aage&s\.size=10$/)
   await expectCounts(page, maleFrom20)
   expect(await chipTexts(page)).toEqual(["Sex: Male", "Age: from 20"])
 
-  await page.getByRole("link", { name: "Clear all" }).click()
+  await clearAll(page).click()
   await expect(page).toHaveURL(/\/samples\?s\.sort=f%3Aage&s\.size=10$/)
   await expectCounts(page, conditions())
   await expect(page.getByRole("list", { name: "Conditions of the result" })).toHaveCount(0)
   // The pane follows the URL.
   await expect(page.getByLabel("Age: from")).toHaveValue("")
   await expect(condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true })).not.toBeChecked()
-  await expect(page.getByText(`1–10 of ${count(ALL_SAMPLES)}`)).toBeVisible()
+  await expect(shownRows(page)).toHaveText(`1–10 / ${count(ALL_SAMPLES)}`)
   await expect(page.locator("th[aria-sort=ascending]")).toHaveText(/Age/)
 })
 
@@ -459,8 +619,8 @@ test("a second change before the result of the first change arrives keeps the fi
   await openScreen(page, "/samples")
   await page.getByLabel("Age: from").fill("20")
   await page.getByLabel("Age: from").press("Enter")
-  // The conditions above the table show the change before the result arrives.
-  await expect(page.getByRole("list", { name: "Conditions of the result" })).toContainText("Age: from 20")
+  // The chips of the conditions show the change before the result arrives.
+  await expect.poll(() => chipTexts(page)).toEqual(["Age: from 20"])
   expect(queryOf(page)).toBe("")
 
   await condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true }).click()

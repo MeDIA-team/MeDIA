@@ -1,24 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { Link, useLocation, useNavigate, useNavigation, useRevalidator } from "react-router"
+import { useLocation, useNavigate, useNavigation, useRevalidator } from "react-router"
 
 import { browserTexts } from "~/browser-storage"
-import { useHydrated } from "~/hydrated"
 import { chosenColumns, sameColumns, tokensOf } from "~/search/columns"
 import type { Column, View } from "~/search/conditions"
+import { localDate } from "~/search/periods"
 import { hrefAfterColumns, hrefOf, matchingIdsHref, readState, tsvHref, withSelectedPatients, type UrlState } from "~/search/state"
 import { COLUMNS_KEY, parseColumns, writeColumns } from "~/search/stored-columns"
 import { onTsvProblem, storedTsvBody, type TsvRows } from "~/search/tsv-request"
 import { requestMatchingIds } from "~/search/view-request"
 import type { ViewData, ViewResult } from "~/search/view.server"
 
+import { ButtonLink } from "./button"
 import { ColumnsPane } from "./columns-pane"
-import { ConditionChips } from "./condition-chips"
 import { ConditionsPane } from "./conditions-pane"
-import { CountsSummary } from "./counts"
 import { DataTable } from "./data-table"
 import { EXPORT_PROBLEM_TEXT, ExportTsv, exportText } from "./export-tsv"
-import { Pager } from "./pager"
 import { SelectionBar } from "./selection-bar"
+import { TableFoot, TableTools } from "./table-tools"
 import { TopBar } from "./top-bar"
 import { useSelection, useStoredSelection } from "./use-selection"
 import { useStoredText } from "./use-stored-text"
@@ -67,11 +66,14 @@ export function linkState(data: Ready, next: { pathname: string, search: string 
  * selected patients.
  *
  * Each of the two TSV exports has its button next to the number of its rows: all
- * matching rows next to the counts, and the selected rows in the line of the selected rows.
+ * matching rows next to the counts in the Conditions pane, and the selected rows in the
+ * line of the selected rows. The part with the table then has two lines above the table:
+ * the selected rows, and the order and the pages of the table.
  *
  * The result has the height of its place in the window. The two panes and the table
  * scroll one by one, so that the conditions, the counts, the selected rows, and the pages
- * of the table stay in sight while a person reads the rows.
+ * of the table stay in sight while a person reads the rows. The pages are above the table
+ * and below the table.
  *
  * @param patientsText The text of the storage with the selected patients whose ids the request of the result had, or `null` for a request without ids.
  */
@@ -128,29 +130,29 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
   useEffect(() => onTsvProblem(() => {
     setExportFailed(true)
   }), [])
-  const exportOf = (rows: TsvRows): ReactNode => (
-    <ExportTsv
-      href={tsvHref(view, state)}
-      body={() => storedTsvBody(view, rows, state.selectedPatients, new Date())}
-      noColumn={chosen.length === 0}
-      onPress={() => {
-        setExportFailed(false)
-      }}
-    >
-      {exportText(view, rows, rows === "matching" ? matching : selection.ids.size)}
-    </ExportTsv>
-  )
+  const exportOf = (rows: TsvRows): ReactNode => {
+    const text = exportText(view, rows, rows === "matching" ? matching : selection.ids.size)
+    return (
+      <ExportTsv
+        href={tsvHref(view, state)}
+        body={() => storedTsvBody(view, rows, state.selectedPatients, new Date())}
+        noColumn={chosen.length === 0}
+        onPress={() => {
+          setExportFailed(false)
+        }}
+        // The button of the selected rows is next to the number of selected rows, so its text is short.
+        label={rows === "selected" ? text : undefined}
+      >
+        {rows === "selected" ? "Export TSV" : text}
+      </ExportTsv>
+    )
+  }
 
   return (
-    <div className="grid h-full grid-cols-[290px_minmax(0,1fr)_230px] grid-rows-[minmax(0,1fr)] items-start gap-3">
-      <ConditionsPane view={view} config={config} state={state} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} />
+    <div className="grid h-full grid-cols-[20rem_minmax(0,1fr)_16rem] grid-rows-[minmax(0,1fr)] items-start gap-3">
+      <ConditionsPane view={view} config={config} state={state} counts={result.counts} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} today={localDate(new Date())} exportMatching={exportOf("matching")} />
       <section className="flex max-h-full flex-col rounded-lg border border-gray-200 bg-white">
-        <div className="flex flex-none flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-gray-100 px-3 py-2">
-          <CountsSummary view={view} counts={result.counts} />
-          {exportOf("matching")}
-        </div>
-        {exportFailed && <p role="alert" className="flex-none border-b border-gray-100 px-3 py-2 text-xs text-red-700">{EXPORT_PROBLEM_TEXT}</p>}
-        <ConditionChips view={view} config={config} state={state} selectedPatients={patients.ids.size} />
+        {exportFailed && <p role="alert" className="flex-none border-b border-gray-100 px-3 py-2 text-fs-tiny text-red-700">{EXPORT_PROBLEM_TEXT}</p>}
         <SelectionBar
           view={view}
           count={selection.ids.size}
@@ -164,8 +166,9 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
           onClear={selection.clear}
           onUndo={selection.undo}
         />
+        <TableTools view={view} config={config} state={state} columns={result.columns} page={result.page} lastPage={result.lastPage} total={matching} />
         <DataTable config={config} state={state} result={result} rowsOf={hrefOf(view, data.state)} selection={selection} noSelectedPatient={view === "samples" && state.selectedPatients && patients.ids.size === 0} />
-        <Pager view={view} state={state} page={result.page} lastPage={result.lastPage} total={matching} />
+        <TableFoot view={view} state={state} page={result.page} lastPage={result.lastPage} total={matching} />
       </section>
       <ColumnsPane view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={choose} />
     </div>
@@ -201,7 +204,7 @@ function Content({ data, state, patientsText }: { data: ViewData, state: UrlStat
           <ul className="list-disc pl-5">
             {data.problems.map((problem, index) => <li key={index}>{problem}</li>)}
           </ul>
-          <p><Link to={`/${data.view}`} className="text-view underline">Open the view without conditions</Link></p>
+          <p><ButtonLink to={`/${data.view}`}>Open the view without conditions</ButtonLink></p>
         </Notice>
       )
     case "ready":
@@ -216,12 +219,9 @@ function Content({ data, state, patientsText }: { data: ViewData, state: UrlStat
  * is higher than its place scrolls below the bar.
  */
 function Frame({ view, hrefs, busy, children }: { view: View, hrefs: Record<View, string>, busy: boolean, children: ReactNode }) {
-  // The HTML of the server has no number, because only the browser has the selected patients.
-  const hydrated = useHydrated()
-  const patients = useStoredSelection("patients")
   return (
-    <div data-view={view} className="flex h-dvh flex-col bg-gray-100 text-[13px] leading-snug text-gray-800">
-      <TopBar view={view} hrefs={hrefs} selectedPatients={hydrated ? patients.ids.size : null} />
+    <div data-view={view} className="flex h-dvh flex-col bg-gray-100 text-fs-body text-gray-800">
+      <TopBar view={view} hrefs={hrefs} />
       <main className="group/view min-h-0 flex-1 overflow-y-auto p-3" aria-busy={busy}>
         {children}
       </main>

@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest"
 
 import { exampleConfig } from "~/data-files/_config"
 import type { Config } from "~/data-files/config"
-import { defaultColumns, type MetaFields } from "~/search/columns"
+import { allColumns, defaultColumns, type MetaFields } from "~/search/columns"
 import type { Column, View } from "~/search/conditions"
 
-import { checkButtonsIn, groupOf, textOf, togglesIn } from "./_render"
+import { buttonsIn, checkButtonsIn, groupOf, headingLineOf, textOf, togglesIn } from "./_render"
 import { ColumnsPane } from "./columns-pane"
 import { TreeMark } from "./tree-mark"
 
@@ -237,8 +237,46 @@ describe("ColumnsPane", () => {
     })
   })
 
+  describe("the buttons that open and close every item of a tree", () => {
+    const names = (html: string, section: string): string[] => buttonsIn(headingLineOf(groupOf(html, section))).map((button) => button.text)
+
+    it("are in the line of the name of each tree, after the name, with the name of the tree in their names", () => {
+      const html = pane([])
+      expect(names(html, "Data availability")).toEqual(["Open all items of Data availability", "Close all items of Data availability"])
+      expect(names(html, "Meta fields")).toEqual(["Open all items of Meta fields", "Close all items of Meta fields"])
+      expect(buttonsIn(headingLineOf(groupOf(html, "Meta fields"))).map((button) => button.icons)).toEqual([["list-chevrons-up-down"], ["list-chevrons-down-up"]])
+      const line = headingLineOf(groupOf(html, "Meta fields"))
+      expect(line.indexOf("</h3>")).toBeLessThan(line.indexOf("<button"))
+    })
+
+    it("are not in the section of the fields, which is a list and not a tree", () => {
+      expect(names(pane([]), "Fields")).toEqual([])
+    })
+
+    it("are not in the tree of the data availability of a config file without a group, and are in the tree of the meta fields, whose data types a person opens", () => {
+      const config: Config = { ...CONFIG, selector: { ...CONFIG.selector, dataType: [{ id: "16sSequencing", label: "16S" }, { id: "bloodTest", label: "Blood test" }] } }
+      const html = pane([], { config })
+      expect(names(html, "Data availability")).toEqual([])
+      expect(names(html, "Meta fields")).toEqual(["Open all items of Meta fields", "Close all items of Meta fields"])
+    })
+
+    it("have the name of the data availability columns of the config file", () => {
+      const config: Config = { ...CONFIG, selector: { ...CONFIG.selector, dataAvailabilityLabel: "Available" } }
+      expect(names(pane([], { config }), "Available")).toEqual(["Open all items of Available", "Close all items of Available"])
+    })
+  })
+
+  it("has the number of columns of the table among all columns of the data in the line of its title", () => {
+    const title = (html: string): string => textOf(/<aside[^>]*><div[^>]*>(.*?)<\/div><div class="relative/s.exec(html)?.[1] ?? "")
+    const all = allColumns(CONFIG, META_FIELDS).length
+    expect(all).toBeGreaterThan(defaultColumns(CONFIG, "samples").length)
+    expect(title(pane(defaultColumns(CONFIG, "samples")))).toBe(`Columns ${String(defaultColumns(CONFIG, "samples").length)} of ${String(all)}`)
+    expect(title(pane([]))).toBe(`Columns 0 of ${String(all)}`)
+    expect(title(pane(allColumns(CONFIG, META_FIELDS)))).toBe(`Columns ${String(all)} of ${String(all)}`)
+  })
+
   it("offers to reset the columns only for columns that are not the default columns of the view", () => {
-    const reset = (html: string): boolean => /<button[^>]*>Reset the columns<\/button>/.test(html)
+    const reset = (html: string): boolean => buttonsIn(html).some((button) => button.text === "Reset the columns")
     expect(reset(pane(defaultColumns(CONFIG, "samples")))).toBe(false)
     expect(reset(pane(defaultColumns(CONFIG, "patients"), { view: "patients" }))).toBe(false)
     expect(reset(pane(defaultColumns(CONFIG, "patients")))).toBe(true)

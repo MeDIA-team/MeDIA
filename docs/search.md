@@ -27,6 +27,7 @@ A sample matches the conditions if the sample matches the condition of every fie
 - A sample can have more than one value of a field ([data-files.md](data-files.md)). The sample matches if one of the values matches.
 - For a `string` field, you can also select "no value". "No value" matches the samples that have no value of the field.
 - A sample that has no value of a field does not match a range of the field.
+- For a `date` field, a view also offers periods that end today, for example the last month. A period sets the lower limit to the first day of the period, and leaves the upper limit empty. The URL has the date and not the period. Therefore, the same URL shows the same rows on a later day.
 - The condition of the field `dataType` also has a mode ([Condition on data types](#condition-on-data-types)).
 
 ## Condition on data types
@@ -62,7 +63,7 @@ The Samples view has one more condition: only the samples of the selected patien
 
 ## Counts
 
-Above the table, each view shows the number of matching patients and the number of matching samples, together with the number of all patients and the number of all samples in the database file.
+Each view shows the number of matching patients and the number of matching samples, together with the number of all patients and the number of all samples in the database file.
 
 Next to each value of a condition, each view shows a count. The Patients view counts patients, and the Samples view counts samples.
 

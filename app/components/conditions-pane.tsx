@@ -3,17 +3,23 @@ import { Link, useNavigate } from "react-router"
 
 import type { Config, DataTypeNode, Field } from "~/data-files/config"
 import type { View } from "~/search/conditions"
-import { byCodePoints, hrefOf, parseLimit, valuesHref, withDataType, withMode, withRange, withSelectedPatients, withValue, type UrlState } from "~/search/state"
+import type { Counts } from "~/search/counts.server"
+import { DATE_PERIODS, isWholeDay, monthsBefore } from "~/search/periods"
+import { byCodePoints, hrefOf, parseLimit, valuesHref, withDataType, withMode, withRange, withSelectedPatients, withValue, withoutConditions, type UrlState } from "~/search/state"
 import { SELECTED_KEY, parseSelected } from "~/search/stored-selection"
 import { requestValues } from "~/search/view-request"
 import type { FieldCounts, ValueCounts, ValuesData } from "~/search/view.server"
 
+import { ButtonLink, MORE, segmentClass } from "./button"
 import { CheckLink } from "./check-link"
-import { formatCount } from "./counts"
+import { ConditionChips, chipsOf } from "./condition-chips"
+import { CountsSummary, formatCount } from "./counts"
+import { Icon } from "./icon"
 import { MODE_NAMES, NO_VALUE, fieldLabel, labelOf, valueText } from "./labels"
 import { Pane, PaneSection } from "./pane"
 import { STALE } from "./stale"
 import { TreeMark } from "./tree-mark"
+import { TreeItems, useTreeButtons, useTreeOpen } from "./tree-open"
 import { useStoredText } from "./use-stored-text"
 
 /** The number of values that a field lists before a person opens the other values. */
@@ -21,6 +27,13 @@ export const FIRST_VALUES = 6
 
 /** The time without a change of the text after which the pane asks for the values that contain the text, in milliseconds. */
 const SEARCH_DELAY = 200
+
+/** The time without a change of a date after which the pane searches with the date, in milliseconds. */
+const DATE_DELAY = 500
+
+/** The classes of an input of the pane. */
+// The line of the focus is on the line of the input. A line of the focus outside the input is a second line next to the first line.
+const INPUT = "rounded-[5px] border bg-white py-[3px] text-fs-small transition-colors duration-150 placeholder:text-gray-400 hover:border-gray-400 focus-visible:-outline-offset-1"
 
 interface Shown {
   view: View
@@ -38,7 +51,7 @@ function Choice({ to, checked, text, count }: { to: string, checked: boolean, te
   return (
     <li className="flex items-center gap-2">
       <CheckLink to={to} checked={checked} title={text} muted={count === 0}>{text}</CheckLink>
-      {count !== null && <span className={`flex-none text-xs tabular-nums ${count === 0 ? "text-gray-300" : "text-gray-500"} ${STALE}`}>{formatCount(count)}</span>}
+      {count !== null && <span className={`flex-none text-fs-tiny tabular-nums ${count === 0 ? "text-gray-300" : "text-gray-500"} ${STALE}`}>{formatCount(count)}</span>}
     </li>
   )
 }
@@ -56,7 +69,7 @@ function hasSelected(node: DataTypeNode, selected: ReadonlySet<string>): boolean
  * person often selects another data type of the same group next.
  */
 function DataTypeGroup({ label, selectedInside, children }: { label: string, selectedInside: boolean, children: ReactNode }) {
-  const [open, setOpen] = useState(selectedInside)
+  const [open, setOpen] = useTreeOpen(selectedInside)
   const [before, setBefore] = useState(selectedInside)
   if (before !== selectedInside) {
     setBefore(selectedInside)
@@ -70,11 +83,11 @@ function DataTypeGroup({ label, selectedInside, children }: { label: string, sel
           setOpen(event.currentTarget.open)
         }}
       >
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 py-px [&::-webkit-details-marker]:hidden">
-          <span className="flex w-3 flex-none items-center justify-center"><TreeMark open={open} /></span>
+        <summary className="-mx-1 flex cursor-pointer list-none items-center gap-1.5 rounded-sm px-1 py-px transition-colors duration-150 hover:bg-view-tint active:bg-view-line [&::-webkit-details-marker]:hidden">
+          <span className="flex w-4 flex-none items-center justify-center"><TreeMark open={open} /></span>
           <span className="min-w-0 truncate">{label}</span>
         </summary>
-        <ul className="pl-[18px]">{children}</ul>
+        <ul className="pl-5.5">{children}</ul>
       </details>
     </li>
   )
@@ -99,11 +112,18 @@ function DataTypeItems({ view, config, state, nodes, counts }: Shown & { nodes: 
       )))
 }
 
-/** The condition on data types: the three modes, and the tree of the data types of the config file. */
+/**
+ * The condition on data types: the three modes, and the tree of the data types of the
+ * config file. A tree with a group has the buttons that open and close every group, in
+ * the line of the name of the condition.
+ */
 function DataTypes({ view, config, state, counts }: Shown & { counts: ValueCounts["dataTypes"] }) {
+  const label = fieldLabel(config, "dataType")
+  const tree = useTreeButtons(label)
+  const hasGroup = config.selector.dataType.some((node) => node.child !== undefined)
   return (
-    <PaneSection label={fieldLabel(config, "dataType")}>
-      <div role="radiogroup" aria-label="How the condition combines the selected data types" className="mt-0.5 mb-1.5 inline-flex overflow-hidden rounded-md border border-gray-300 text-[11.5px]">
+    <PaneSection label={label} action={hasGroup ? tree.buttons : undefined}>
+      <div role="radiogroup" aria-label="How the condition combines the selected data types" className="mt-0.5 mb-1.5 flex">
         {MODE_NAMES.map(({ mode, name, meaning }) => (
           <Link
             key={mode}
@@ -111,14 +131,16 @@ function DataTypes({ view, config, state, counts }: Shown & { counts: ValueCount
             role="radio"
             aria-checked={mode === state.dataTypes.mode}
             title={meaning}
-            className={`border-r border-gray-300 px-2 py-0.5 whitespace-nowrap last:border-r-0 ${mode === state.dataTypes.mode ? "bg-view text-white" : "bg-white text-gray-600 hover:bg-view-tint"}`}
+            className={segmentClass(mode === state.dataTypes.mode)}
           >
             {name}
           </Link>
         ))}
       </div>
       <ul>
-        <DataTypeItems view={view} config={config} state={state} nodes={config.selector.dataType} counts={new Map(counts.map((item) => [item.id, item.count]))} />
+        <TreeItems command={tree.command}>
+          <DataTypeItems view={view} config={config} state={state} nodes={config.selector.dataType} counts={new Map(counts.map((item) => [item.id, item.count]))} />
+        </TreeItems>
       </ul>
     </PaneSection>
   )
@@ -170,9 +192,11 @@ function ListedValues(props: Values & { values: readonly Item[] }) {
           onClick={() => {
             setOpen(!open)
           }}
-          className="mt-0.5 cursor-pointer text-xs text-view hover:underline"
+          className={`mt-0.5 ${MORE}`}
         >
-          {open ? "Fewer values" : `${more} more`}
+          {open ? "Show less" : `${more} more`}
+          {/* The arrow of an open list points back to the place where the list was cut. */}
+          <Icon name="chevron-right" className={`transition-transform duration-150 ${open ? "-rotate-90" : ""}`} />
         </button>
       )}
     </>
@@ -224,16 +248,19 @@ function SearchedValues(props: Values) {
   const others = [...chosen].filter((value) => !found.has(value))
   return (
     <>
-      <input
-        type="search"
-        value={typed}
-        onChange={(event) => {
-          setTyped(event.target.value)
-        }}
-        aria-label={`Find a value of ${label}`}
-        placeholder="Find a value…"
-        className="mb-1 w-full rounded-[5px] border border-gray-300 bg-white px-2 py-[3px] text-xs placeholder:text-gray-400"
-      />
+      <div className="relative mb-1">
+        <Icon name="search" className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-fs-small text-gray-400" />
+        <input
+          type="search"
+          value={typed}
+          onChange={(event) => {
+            setTyped(event.target.value)
+          }}
+          aria-label={`Find a value of ${label}`}
+          placeholder="Find a value…"
+          className={`w-full border-gray-300 pr-2 pl-7 ${INPUT}`}
+        />
+      </div>
       {(others.length > 0 || noValue !== null) && (
         <ul>
           {others.map((value) => choiceOf(props, { value, count: known.get(value) ?? null }))}
@@ -241,14 +268,14 @@ function SearchedValues(props: Values) {
         </ul>
       )}
       {text !== "" && answer === null && (
-        <p className="mt-0.5 text-xs text-gray-400" role="status">{failed ? "The values are not available. Open the page again." : "Searching…"}</p>
+        <p className="mt-0.5 text-fs-tiny text-gray-400" role="status">{failed ? "The values are not available. Open the page again." : "Searching…"}</p>
       )}
       {answer !== null && (
         <>
           <ul aria-label={`Values of ${label} that contain the text`} className={others.length > 0 || noValue !== null ? "mt-1 border-t border-gray-100 pt-1" : ""}>
             {answer.values.map((item) => choiceOf(props, item))}
           </ul>
-          <p className="mt-0.5 text-xs text-gray-400" role="status">
+          <p className="mt-0.5 text-fs-tiny text-gray-400" role="status">
             {answer.total === 0
               ? "No value contains the text."
               : answer.total > answer.values.length
@@ -277,22 +304,56 @@ function ValueField({ view, config, state, field, counts }: Shown & { field: Fie
   )
 }
 
+/** The text of a limit of a state in an input. */
+function limitText(limit: number | string | null | undefined): string {
+  return limit === null || limit === undefined ? "" : String(limit)
+}
+
+/**
+ * The periods of a `date` field: one link for no range, and one link for each period
+ * that ends today. The link of a period sets the lower limit to the first day of the
+ * period, and removes the upper limit. A link has the look of the selected choice while
+ * the range of the state is the range of the link.
+ *
+ * @param today The date of today in the time zone of the browser.
+ */
+function Periods({ view, config, state, field, today }: Shown & { field: Field, today: string }) {
+  const label = labelOf(field, field.id)
+  const range = state.ranges.find((one) => one.field === field.id)
+  const link = (name: string, from: string | null, selected: boolean): ReactNode => (
+    <Link key={name} to={hrefOf(view, withRange(config, state, field.id, from, null))} aria-current={selected ? "true" : undefined} className={segmentClass(selected)}>{name}</Link>
+  )
+  return (
+    <div role="group" aria-label={`${label}: period until today`} className="mb-1.5 flex">
+      {link("All", null, range === undefined)}
+      {DATE_PERIODS.map((period) => {
+        const from = monthsBefore(today, period.months)
+        return link(period.name, from, range?.min === from && range.max === null)
+      })}
+    </div>
+  )
+}
+
 /**
  * The condition of an `integer` field or a `date` field: the two limits of a range.
  *
  * The pane searches after the Enter key and after the focus leaves an input, and not
  * after each key. The digits of a limit are other limits: for the lower limit 20, a
  * search after each key would first search for the lower limit 2.
+ *
+ * A `date` field also searches a short time after the two inputs have whole days, because
+ * a person who chooses a day in the calendar of the browser presses no key. A `date`
+ * field also has the periods that end today.
  */
-function RangeField({ view, config, state, field }: Shown & { field: Field }) {
+function RangeField({ view, config, state, field, today }: Shown & { field: Field, today: string }) {
   const label = labelOf(field, field.id)
   const range = state.ranges.find((one) => one.field === field.id)
-  const min = range === undefined || range.min === null ? "" : String(range.min)
-  const max = range === undefined || range.max === null ? "" : String(range.max)
+  const min = limitText(range?.min)
+  const max = limitText(range?.max)
   const [texts, setTexts] = useState({ min, max })
   const [before, setBefore] = useState({ min, max })
   const [invalid, setInvalid] = useState({ min: false, max: false })
-  // The range of the state changed, for example after a person removed the condition above the table.
+  // The range of the state changed, for example after a person removed the condition at the top of the pane.
   if (before.min !== min || before.max !== max) {
     setBefore({ min, max })
     setTexts({ min, max })
@@ -300,14 +361,29 @@ function RangeField({ view, config, state, field }: Shown & { field: Field }) {
   }
   const navigate = useNavigate()
 
+  const limits = { min: parseLimit(field.type, texts.min.trim()), max: parseLimit(field.type, texts.max.trim()) }
+  // The address of the view with the limits of the inputs, or `null` for a limit that is not a limit, and for the limits of the state.
+  const entered = limits.min === undefined || limits.max === undefined || (limitText(limits.min) === min && limitText(limits.max) === max)
+    ? null
+    : hrefOf(view, withRange(config, state, field.id, limits.min, limits.max))
+
   const search = (): void => {
-    const limits = { min: parseLimit(field.type, texts.min.trim()), max: parseLimit(field.type, texts.max.trim()) }
     setInvalid({ min: limits.min === undefined, max: limits.max === undefined })
-    if (limits.min === undefined || limits.max === undefined) return
     // The focus also leaves an input that a person did not change.
-    if ((limits.min === null ? "" : String(limits.min)) === min && (limits.max === null ? "" : String(limits.max)) === max) return
-    void navigate(hrefOf(view, withRange(config, state, field.id, limits.min, limits.max)))
+    if (entered !== null) void navigate(entered)
   }
+
+  // The address after a change of a date. The address is `null` while a person enters the digits of a year.
+  const waiting = field.type === "date" && isWholeDay(texts.min) && isWholeDay(texts.max) ? entered : null
+  useEffect(() => {
+    if (waiting === null) return
+    const timer = setTimeout(() => {
+      void navigate(waiting)
+    }, DATE_DELAY)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [waiting, navigate])
 
   const input = (side: "min" | "max", name: string): ReactNode => (
     <input
@@ -327,18 +403,19 @@ function RangeField({ view, config, state, field }: Shown & { field: Field }) {
       onKeyDown={(event) => {
         if (event.key === "Enter") search()
       }}
-      className={`w-0 min-w-0 flex-1 rounded-[5px] border bg-white px-2 py-[3px] text-xs tabular-nums placeholder:text-gray-400 ${invalid[side] ? "border-red-600" : "border-gray-300"}`}
+      className={`w-0 min-w-0 flex-1 px-2 tabular-nums ${INPUT} ${invalid[side] ? "border-red-600" : "border-gray-300"}`}
     />
   )
   return (
     <PaneSection label={label}>
+      {field.type === "date" && <Periods view={view} config={config} state={state} field={field} today={today} />}
       <div className="flex items-center gap-1.5">
         {input("min", "from")}
         <span aria-hidden="true" className="text-gray-400">–</span>
         {input("max", "to")}
       </div>
       {(invalid.min || invalid.max) && (
-        <p role="alert" className="mt-1 text-xs text-red-700">
+        <p role="alert" className="mt-1 text-fs-tiny text-red-700">
           {field.type === "integer" ? "Enter an integer, or leave the limit empty." : "Enter a date from 0001-01-01 to 9999-12-31, or leave the limit empty."}
         </p>
       )}
@@ -364,24 +441,55 @@ function SelectedPatients({ view, state, count }: Pick<Shown, "view" | "state"> 
 }
 
 /**
- * The Conditions pane of a view: the condition on the selected patients in the Samples
- * view, the condition on data types, and then the condition of each field in the order
- * of the config file.
+ * The Conditions pane of a view: the chips of the conditions of the state, the condition
+ * on the selected patients in the Samples view, the condition on data types, and then the
+ * condition of each field in the order of the config file.
  *
  * A change of a condition is a move to another URL, so the pane has no conditions of its
  * own. Next to each value, the pane shows the count of the value.
  *
+ * Below the title, the pane has the counts of the result and the button that exports
+ * every matching row. The counts are the answer to the conditions, so they are next to
+ * the conditions, and they stay in sight while the conditions scroll.
+ *
+ * The chips are in a part with the name "Applied", and "Clear all" is in the line of
+ * this name. The title of the pane has the number of conditions.
+ *
+ * @param counts The counts of the result.
+ * @param exportMatching The button that exports every matching row.
  * @param selectedPatients The number of selected patients.
+ * @param today The date of today in the time zone of the browser, in the form `YYYY-MM-DD`. The periods of a `date` field end today.
  */
-export function ConditionsPane({ view, config, state, valueCounts, selectedPatients }: Shown & { valueCounts: ValueCounts, selectedPatients: number }) {
+export function ConditionsPane({ view, config, state, counts, valueCounts, selectedPatients, today, exportMatching }: Shown & { counts: Counts, valueCounts: ValueCounts, selectedPatients: number, today: string, exportMatching: ReactNode }) {
   const countsOf = new Map(valueCounts.fields.map((counts) => [counts.field, counts]))
+  const chips = chipsOf(view, config, state, selectedPatients)
   return (
-    <Pane title="Conditions">
+    <Pane
+      title="Conditions"
+      icon="funnel"
+      count={chips.length}
+      countName={chips.length === 1 ? "condition" : "conditions"}
+      top={(
+        <div role="group" aria-label="Result" className="flex flex-none flex-col items-start gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2.5">
+          <CountsSummary view={view} counts={counts} />
+          {exportMatching}
+        </div>
+      )}
+    >
+      {chips.length > 0 && (
+        <div className="border-b border-gray-100 px-3 pt-2 pb-2.5">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-fs-tiny font-semibold text-gray-500">Applied</span>
+            <ButtonLink to={hrefOf(view, withoutConditions(state))} size="xs" icon="x">Clear all</ButtonLink>
+          </div>
+          <ConditionChips chips={chips} />
+        </div>
+      )}
       {view === "samples" && <SelectedPatients view={view} state={state} count={selectedPatients} />}
       <DataTypes view={view} config={config} state={state} counts={valueCounts.dataTypes} />
       {config.filter.fields.map((field) => {
         if (field.id === "dataType") return null
-        if (field.type !== "string") return <RangeField key={field.id} view={view} config={config} state={state} field={field} />
+        if (field.type !== "string") return <RangeField key={field.id} view={view} config={config} state={state} field={field} today={today} />
         const counts = countsOf.get(field.id)
         return counts === undefined ? null : <ValueField key={field.id} view={view} config={config} state={state} field={field} counts={counts} />
       })}

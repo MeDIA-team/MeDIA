@@ -7,7 +7,7 @@ import type { View } from "~/search/conditions"
 import { readState, type UrlState } from "~/search/state"
 import type { FieldCounts, ValueCounts } from "~/search/view.server"
 
-import { checkboxesIn, groupOf, radiosIn, render, textOf } from "./_render"
+import { buttonsIn, checkboxesIn, groupOf, headingLineOf, hrefOfLabel, hrefOfLink, linksIn, radiosIn, render, textOf } from "./_render"
 import { ConditionsPane, FIRST_VALUES } from "./conditions-pane"
 import { TreeMark } from "./tree-mark"
 
@@ -34,8 +34,39 @@ function withField(counts: FieldCounts): ValueCounts {
   return { ...VALUE_COUNTS, fields: VALUE_COUNTS.fields.map((field) => (field.field === counts.field ? counts : field)) }
 }
 
-function pane(query = "", valueCounts: ValueCounts = VALUE_COUNTS, view: View = "samples", config: Config = CONFIG, selectedPatients = 0): string {
-  return render(<ConditionsPane view={view} config={config} state={stateOf(query, config)} valueCounts={valueCounts} selectedPatients={selectedPatients} />, `/${view}`)
+/** The date of today in the tests. */
+const TODAY = "2026-12-30"
+
+/** The counts of the result in the tests. */
+const COUNTS = { patients: 12, samples: 34, allPatients: 56, allSamples: 78 }
+
+/** The text of the button that exports every matching row, in the tests. */
+const EXPORT = "Export the matching rows"
+
+function pane(query = "", valueCounts: ValueCounts = VALUE_COUNTS, view: View = "samples", config: Config = CONFIG, selectedPatients = 0, today = TODAY): string {
+  return render(<ConditionsPane view={view} config={config} state={stateOf(query, config)} counts={COUNTS} valueCounts={valueCounts} selectedPatients={selectedPatients} today={today} exportMatching={<button type="submit">{EXPORT}</button>} />, `/${view}`)
+}
+
+/** The HTML of the pane before its first section: the title, and the chips of the conditions. */
+function topOf(html: string): string {
+  return html.split(/(?=<div role="group" aria-labelledby=)/)[0] ?? ""
+}
+
+/** The texts of the chips of the conditions, in the order of the pane: the name of the field, and the values. */
+function chipTexts(html: string): string[] {
+  const list = /<ul aria-label="Conditions of the result"[^>]*>(.*?)<\/ul>/s.exec(html)?.[1] ?? ""
+  const part = (content: string, name: string): string => textOf(new RegExp(`<span data-chip="${name}"[^>]*>(.*?)</span>(?=<svg|<span class="flex)`, "s").exec(content)?.[1] ?? "")
+  return [...list.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, content = ""]) => `${part(content, "field")}: ${part(content, "value")}`)
+}
+
+/** The HTML of the line of the title of the pane. */
+function titleOf(html: string): string {
+  return /<aside[^>]*><div[^>]*>(.*?)<\/div><div role="group" aria-label="Result"/s.exec(html)?.[1] ?? ""
+}
+
+/** The HTML of the part of the pane with the counts of the result, between the title and the part that scrolls. */
+function resultOf(html: string): string {
+  return /<div role="group" aria-label="Result"[^>]*>(.*?)<\/div><div class="relative/s.exec(html)?.[1] ?? ""
 }
 
 function headingsOf(html: string): string[] {
@@ -63,6 +94,69 @@ describe("ConditionsPane", () => {
     expect(textOf(/<summary[^>]*>(.*?)<\/summary>/.exec(html)?.[1] ?? "")).toBe("group")
     expect(checkboxesIn(groupOf(html, "dataType")).map((choice) => choice.text)).toEqual(["bloodTest"])
     expect(html).toContain("aria-label=\"age: from\"")
+  })
+})
+
+describe("the counts of the result", () => {
+  it("are below the title of the pane, with the rows of the view first, and the button that exports every matching row is below the counts", () => {
+    expect(textOf(resultOf(pane()))).toBe(`34 / 78 samples 12 / 56 patients ${EXPORT}`)
+    expect(textOf(resultOf(pane("", VALUE_COUNTS, "patients")))).toBe(`12 / 56 patients 34 / 78 samples ${EXPORT}`)
+    expect(textOf(resultOf(pane("v.sex=male&min.age=20")))).toBe(`34 / 78 samples 12 / 56 patients ${EXPORT}`)
+  })
+
+  it("are not in the part of the pane that scrolls, so that they stay in sight, and the chips and the conditions are in that part", () => {
+    const html = pane("v.sex=male")
+    const scroller = html.indexOf("data-pane-scroller")
+    expect(html.indexOf("aria-label=\"Result\"")).toBeGreaterThan(0)
+    expect(html.indexOf("aria-label=\"Result\"")).toBeLessThan(scroller)
+    expect(html.indexOf(EXPORT)).toBeLessThan(scroller)
+    expect(html.indexOf("Conditions of the result")).toBeGreaterThan(scroller)
+    expect(html.indexOf("Only the samples of the selected patients")).toBeGreaterThan(scroller)
+  })
+})
+
+describe("the chips of the conditions", () => {
+  it("are at the top of the pane, before the first section, one chip for each field with a condition", () => {
+    const html = pane("v.sex=male&v.sex=female&min.age=20&dt=bloodTest&s.page=5")
+    expect(chipTexts(topOf(html))).toEqual(["Data type: Blood test", "Sex: female, male", "Age: from 20"])
+    expect(chipTexts(html)).toEqual(chipTexts(topOf(html)))
+  })
+
+  it("have a link that removes the condition of the chip, and that keeps the other conditions", () => {
+    const html = pane("v.sex=male&min.age=20")
+    expect(hrefOfLabel(html, "Remove the condition of Sex")).toBe("/samples?min.age=20")
+    expect(hrefOfLabel(html, "Remove the condition of Age")).toBe("/samples?v.sex=male")
+  })
+
+  it("are not in the pane without a condition, and the pane then has no link that removes every condition and no number next to its title", () => {
+    const html = pane("mode=any&s.page=2&s.sort=f%3Aage")
+    expect(html).not.toContain("Conditions of the result")
+    expect(linksIn(topOf(html))).toEqual([])
+    expect(textOf(topOf(html))).not.toContain("Applied")
+    expect(textOf(titleOf(html))).toBe("Conditions")
+  })
+
+  it("have a name and the link that removes every condition in the line above them, and the link keeps the tables", () => {
+    const html = pane("v.sex=male&dt=bloodTest&mode=any&s.sort=f%3Aage&p.page=5&s.size=100")
+    expect(hrefOfLink(topOf(html), "Clear all")).toBe("/samples?mode=any&s.sort=f%3Aage&s.size=100")
+    expect(textOf(topOf(html))).toBe(`Conditions 2 conditions 34 / 78 samples 12 / 56 patients ${EXPORT} Applied Clear all Data type Blood test Sex male`)
+    expect(linksIn(titleOf(html))).toEqual([])
+  })
+
+  it("have their number next to the title of the pane, with the word for one condition or for more conditions", () => {
+    expect(textOf(titleOf(pane("v.sex=male")))).toBe("Conditions 1 condition")
+    expect(textOf(titleOf(pane("v.sex=male&v.sex=female&min.age=20&dt=bloodTest")))).toBe("Conditions 3 conditions")
+    expect(textOf(titleOf(pane("selected=1", VALUE_COUNTS, "samples", CONFIG, 5)))).toBe("Conditions 1 condition")
+  })
+
+  it("show the condition on the selected patients in the Samples view, and the link that removes every condition also removes this condition", () => {
+    const html = pane("v.sex=male&selected=1", VALUE_COUNTS, "samples", CONFIG, 5)
+    expect(chipTexts(html)).toEqual(["Selected patients: 5", "Sex: male"])
+    expect(hrefOfLabel(html, "Remove the condition of Selected patients")).toBe("/samples?v.sex=male")
+    expect(hrefOfLink(topOf(html), "Clear all")).toBe("/samples")
+    // The condition alone has a chip, so that a person sees why the view has only a part of the samples.
+    expect(chipTexts(pane("selected=1", VALUE_COUNTS, "samples", CONFIG, 0))).toEqual(["Selected patients: 0"])
+    expect(chipTexts(pane("selected=1", VALUE_COUNTS, "patients", CONFIG, 5))).toEqual([])
   })
 })
 
@@ -156,7 +250,9 @@ describe("the condition of a string field", () => {
     expect(FIRST_VALUES).toBe(6)
     const html = groupOf(pane(), "Sample ID")
     expect(checkboxesIn(html).map((choice) => choice.text)).toEqual(["S1", "S2", "S3", "S4", "S5", "S6"])
-    expect(textOf(/<button[^>]*>(.*?)<\/button>/.exec(html)?.[1] ?? "")).toBe("2 more")
+    expect(buttonsIn(html)).toEqual([{ text: "2 more", enabled: true, icons: ["chevron-right"] }])
+    // The control is a text with an arrow, and not a button with a line.
+    expect(/<button\b[^>]*class="([^"]*)"/.exec(html)?.[1]).not.toContain("border")
     expect(html).toContain("aria-expanded=\"false\"")
   })
 
@@ -170,7 +266,7 @@ describe("the condition of a string field", () => {
   it("lists a value of the condition also after the first values, so that a condition is in sight", () => {
     const html = groupOf(pane("v.sampleId=S8"), "Sample ID")
     expect(checkboxesIn(html).map((choice) => [choice.text, choice.checked])).toEqual([["S1", false], ["S2", false], ["S3", false], ["S4", false], ["S5", false], ["S6", false], ["S8", true]])
-    expect(textOf(/<button[^>]*>(.*?)<\/button>/.exec(html)?.[1] ?? "")).toBe("1 more")
+    expect(buttonsIn(html).map((button) => button.text)).toEqual(["1 more"])
   })
 
   it("has an input and no list for a field with more values than a view lists", () => {
@@ -226,6 +322,17 @@ describe("the condition on data types", () => {
     expect(checkboxesIn(groupOf(html, "Data type")).map((choice) => [choice.text, choice.checked, choice.count])).toEqual([["Deep", true, "1"], ["Far", false, "2"]])
   })
 
+  it("has the buttons that open and close every group in the line of its name, only for a tree with a group", () => {
+    const names = (html: string): string[] => buttonsIn(headingLineOf(groupOf(html, "Data type"))).map((button) => button.text)
+    expect(names(pane())).toEqual(["Open all items of Data type", "Close all items of Data type"])
+    const flat = exampleConfig()
+    flat.selector.dataType = [{ id: "bloodTest", label: "Blood test" }, { id: "16sSequencing", label: "16S Sequencing" }]
+    expect(names(pane("", { dataTypes: [], fields: [] }, "samples", flat))).toEqual([])
+    // The condition of a field is a list, and has no such button.
+    expect(buttonsIn(headingLineOf(groupOf(pane(), "Sex")))).toEqual([])
+    expect(buttonsIn(headingLineOf(groupOf(pane(), "Sample ID")))).toEqual([])
+  })
+
   it("has the three modes, marks the mode of the URL, and keeps the selected data types in the link of a mode", () => {
     expect(radiosIn(pane("dt=bloodTest"))).toEqual([
       { text: "All in one sample", href: "/samples?dt=bloodTest", checked: true, count: "" },
@@ -248,5 +355,59 @@ describe("the condition of an integer field or a date field", () => {
     const age = groupOf(pane(), "Age")
     expect(checkboxesIn(age)).toEqual([])
     expect(age).not.toContain("role=\"alert\"")
+  })
+})
+
+describe("the periods of a date field", () => {
+  /** The links of the periods: the text, the address, and whether the link is the selected choice. */
+  function periods(html: string): { text: string, href: string, selected: boolean }[] {
+    const group = /<div role="group" aria-label="Sampling date: period until today"[^>]*>(.*?)<\/div>/s.exec(html)?.[1] ?? ""
+    return linksIn(group).map((link, index) => ({ ...link, selected: ([...group.matchAll(/<a\b[^>]*>/g)][index]?.[0] ?? "").includes("aria-current=\"true\"") }))
+  }
+
+  it("are a link for no range and a link for each period, and a period sets the lower limit to its first day and leaves the upper limit empty", () => {
+    expect(periods(pane("v.sex=male&s.page=3"))).toEqual([
+      { text: "All", href: "/samples?v.sex=male", selected: true },
+      { text: "1 month", href: "/samples?v.sex=male&min.samplingDate=2026-11-30", selected: false },
+      { text: "6 months", href: "/samples?v.sex=male&min.samplingDate=2026-06-30", selected: false },
+      { text: "1 year", href: "/samples?v.sex=male&min.samplingDate=2025-12-30", selected: false },
+      { text: "5 years", href: "/samples?v.sex=male&min.samplingDate=2021-12-30", selected: false },
+    ])
+  })
+
+  it("end at the date of today that the pane gets, and use the last day of a month that is shorter than the day of today", () => {
+    expect(periods(pane("", VALUE_COUNTS, "samples", CONFIG, 0, "2028-03-31")).map((link) => link.href)).toEqual([
+      "/samples",
+      "/samples?min.samplingDate=2028-02-29",
+      "/samples?min.samplingDate=2027-09-30",
+      "/samples?min.samplingDate=2027-03-31",
+      "/samples?min.samplingDate=2023-03-31",
+    ])
+  })
+
+  it("mark the period whose first day is the lower limit of a range without an upper limit, and no link for another range", () => {
+    const selected = (query: string): string[] => periods(pane(query)).filter((link) => link.selected).map((link) => link.text)
+    expect(selected("min.samplingDate=2026-06-30")).toEqual(["6 months"])
+    expect(selected("min.samplingDate=2021-12-30")).toEqual(["5 years"])
+    // The day before the first day of a period is the range of no link.
+    expect(selected("min.samplingDate=2026-06-29")).toEqual([])
+    expect(selected("min.samplingDate=2026-06-30&max.samplingDate=2026-12-30")).toEqual([])
+    expect(selected("max.samplingDate=2026-12-30")).toEqual([])
+  })
+
+  it("replace a range of the field with the range of the period, and the link for no range removes the range", () => {
+    const links = periods(pane("min.samplingDate=2020-01-01&max.samplingDate=2020-12-31&min.age=20"))
+    expect(links.map((link) => link.href)).toEqual([
+      "/samples?min.age=20",
+      "/samples?min.age=20&min.samplingDate=2026-11-30",
+      "/samples?min.age=20&min.samplingDate=2026-06-30",
+      "/samples?min.age=20&min.samplingDate=2025-12-30",
+      "/samples?min.age=20&min.samplingDate=2021-12-30",
+    ])
+  })
+
+  it("are not in the condition of an integer field", () => {
+    expect(groupOf(pane(), "Age")).not.toContain("period until today")
+    expect(groupOf(pane(), "Sampling date")).toContain("period until today")
   })
 })

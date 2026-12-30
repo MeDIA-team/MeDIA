@@ -1,13 +1,15 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import type { Config, DataTypeNode } from "~/data-files/config"
 import { allColumns, checkState, columnFields, columnToken, defaultColumns, nodeColumns, pressed, shownCount, tokensOf, type MetaFields } from "~/search/columns"
 import type { Column, View } from "~/search/conditions"
 
+import { Button } from "./button"
 import { CheckButton } from "./check-button"
 import { EMPTY_TEXT, labelOf } from "./labels"
 import { Pane, PaneSection } from "./pane"
 import { TreeMark } from "./tree-mark"
+import { TreeItems, useTreeButtons, useTreeOpen } from "./tree-open"
 
 /** The name of the data availability columns, for a config file with an empty name. */
 const DATA_AVAILABILITY = "Data availability"
@@ -15,7 +17,7 @@ const DATA_AVAILABILITY = "Data availability"
 const META_FIELDS = "Meta fields"
 
 /** The classes of the place of the mark of an item of a tree, at the start of a line. */
-const MARK_PLACE = "flex w-3 flex-none items-center justify-center self-stretch"
+const MARK_PLACE = "flex w-4 flex-none items-center justify-center self-stretch"
 
 interface Tree {
   metaFields: MetaFields
@@ -43,14 +45,14 @@ interface Tree {
  */
 function Parent({ label, name, columns, tree, children }: { label: string, name: string, columns: readonly Column[], tree: Tree, children: ReactNode }) {
   const state = checkState(tree.chosen, columns)
-  const [open, setOpen] = useState(state === "mixed")
+  const [open, setOpen] = useTreeOpen(state === "mixed")
   const toggle = (): void => {
     setOpen(!open)
   }
   return (
     <li>
       <div className="flex items-center gap-1.5">
-        <button type="button" aria-expanded={open} aria-label={label} onClick={toggle} className={`${MARK_PLACE} cursor-pointer`}>
+        <button type="button" aria-expanded={open} aria-label={label} onClick={toggle} className={`${MARK_PLACE} cursor-pointer rounded-sm transition-colors duration-150 hover:bg-view-tint active:bg-view-line`}>
           <TreeMark open={open} />
         </button>
         <CheckButton
@@ -61,10 +63,10 @@ function Parent({ label, name, columns, tree, children }: { label: string, name:
           }}
         />
         {/* The button with the mark opens and closes the item for a reader who does not see the page. */}
-        <span title={label} onClick={toggle} className="min-w-0 flex-1 cursor-pointer truncate py-px">{label}</span>
-        <span className={`flex-none text-xs tabular-nums ${state === "off" ? "text-gray-300" : "text-gray-500"}`}>{`${String(shownCount(tree.chosen, columns))} of ${String(columns.length)}`}</span>
+        <span title={label} onClick={toggle} className="min-w-0 flex-1 cursor-pointer truncate rounded-sm py-px transition-colors duration-150 hover:bg-view-tint active:bg-view-line">{label}</span>
+        <span className={`flex-none text-fs-tiny tabular-nums ${state === "off" ? "text-gray-300" : "text-gray-500"}`}>{`${String(shownCount(tree.chosen, columns))} of ${String(columns.length)}`}</span>
       </div>
-      {open && <ul className="pl-[18px]">{children}</ul>}
+      {open && <ul className="pl-5.5">{children}</ul>}
     </li>
   )
 }
@@ -139,6 +141,9 @@ function MetaNodes({ nodes, tree }: { nodes: readonly DataTypeNode[], tree: Tree
  *
  * The pane has no columns of its own. A change gives the new columns to `onChoose`.
  *
+ * Each tree with an item that a person opens has the buttons that open and close every
+ * item of the tree, in the line of the name of the tree.
+ *
  * @param chosen The columns of the table of the view.
  * @param refused Whether the browser did not store the last change.
  */
@@ -158,9 +163,13 @@ export function ColumnsPane({ view, config, metaFields, chosen, refused, onChoos
     chosen,
     onChoose,
   }
+  const availabilityTree = useTreeButtons(tree.availability)
+  const metaTree = useTreeButtons(META_FIELDS)
+  // A group without a data type has no column, and the tree does not show the group.
+  const hasAvailabilityGroup = config.selector.dataType.some((node) => node.child !== undefined && nodeColumns(metaFields, node, "availability").length > 0)
   return (
-    <Pane title="Columns">
-      {refused && <p role="alert" className="border-b border-gray-100 px-3 py-2 text-xs text-red-700">The browser did not store the columns, so the columns did not change.</p>}
+    <Pane title="Columns" icon="columns" note={`${String(chosen.length)} of ${String(tree.all.length)}`}>
+      {refused && <p role="alert" className="border-b border-gray-100 px-3 py-2 text-fs-tiny text-red-700">The browser did not store the columns, so the columns did not change.</p>}
       <PaneSection label="Fields">
         <ul>
           {columnFields(config).map((field) => {
@@ -170,31 +179,35 @@ export function ColumnsPane({ view, config, metaFields, chosen, refused, onChoos
         </ul>
       </PaneSection>
       {tree.all.some((column) => column.kind === "availability") && (
-        <PaneSection label={tree.availability}>
+        <PaneSection label={tree.availability} action={hasAvailabilityGroup ? availabilityTree.buttons : undefined}>
           <ul>
-            <AvailabilityNodes nodes={config.selector.dataType} tree={tree} />
+            <TreeItems command={availabilityTree.command}>
+              <AvailabilityNodes nodes={config.selector.dataType} tree={tree} />
+            </TreeItems>
           </ul>
         </PaneSection>
       )}
       {tree.all.some((column) => column.kind === "meta") && (
-        <PaneSection label={META_FIELDS}>
+        <PaneSection label={META_FIELDS} action={metaTree.buttons}>
           <ul>
-            <MetaNodes nodes={config.selector.dataType} tree={tree} />
+            <TreeItems command={metaTree.command}>
+              <MetaNodes nodes={config.selector.dataType} tree={tree} />
+            </TreeItems>
           </ul>
         </PaneSection>
       )}
       {/* The columns of a person who chose no columns have nothing to return to. */}
       {tokensOf(config, view, chosen) !== null && (
         <p className="px-3 py-2">
-          <button
-            type="button"
-            onClick={() => {
+          <Button
+            size="xs"
+            icon="rotate-ccw"
+            onPress={() => {
               onChoose(defaultColumns(config, view))
             }}
-            className="cursor-pointer text-xs text-view hover:underline"
           >
             Reset the columns
-          </button>
+          </Button>
         </p>
       )}
     </Pane>

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { render, textOf } from "./_render"
+import { reasonIn, render, textOf } from "./_render"
 import { EXPORT_PROBLEM_TEXT, ExportFrame, ExportTsv, NO_COLUMN_TEXT, exportText } from "./export-tsv"
 
 const BODY = { columns: null, selectedPatients: [], rows: null, time: "2026-12-30T093005" }
 
-function button(noColumn = false): string {
-  return render(<ExportTsv href="/tsv/samples?v.sex=male&s.sort=f%3Aage" body={() => BODY} noColumn={noColumn} onPress={() => undefined}>Export TSV (2 matching samples)</ExportTsv>)
+function button(noColumn = false, label?: string): string {
+  return render(<ExportTsv href="/tsv/samples?v.sex=male&s.sort=f%3Aage" body={() => BODY} noColumn={noColumn} onPress={() => undefined} label={label}>{label === undefined ? "Export TSV (2 matching samples)" : "Export TSV"}</ExportTsv>)
 }
 
 /** The value of an attribute of the first element with the tag. */
@@ -35,7 +35,7 @@ describe("ExportTsv", () => {
     expect(attributeOf(html, "button", "type")).toBe("submit")
     // The word `disabled` is also a part of a class name.
     expect(/<button\b[^>]*>/.exec(html)?.[0]).not.toContain(" disabled=\"\"")
-    expect(html).not.toContain("title=")
+    expect(reasonIn(html)).toBeNull()
   })
 
   it("sends the response to the frame, so that a response that is not a file does not replace the page", () => {
@@ -54,8 +54,28 @@ describe("ExportTsv", () => {
   it("cannot be pressed for a table without a column, and tells why", () => {
     const html = button(true)
     expect(/<button\b[^>]*>/.exec(html)?.[0]).toContain(" disabled=\"\"")
-    expect(attributeOf(html, "button", "title")).toBe(NO_COLUMN_TEXT)
+    expect(reasonIn(html)).toBe(NO_COLUMN_TEXT)
+    // The button names the reason for a reader who does not see the page.
+    const reasonId = /<span\b[^>]*\bid="([^"]*)"[^>]*role="tooltip"/.exec(html)?.[1]
+    expect(reasonId).not.toBeUndefined()
+    expect(attributeOf(html, "button", "aria-describedby")).toBe(reasonId)
     expect(NO_COLUMN_TEXT).toBe("The table has no column for a TSV file. Choose a column in the Columns pane.")
+  })
+})
+
+describe("ExportTsv with a short text", () => {
+  it("has the whole name of the button for a reader who does not see the page", () => {
+    const html = button(false, "Export TSV (2 selected samples)")
+    expect(textOf(html)).toBe("Export TSV")
+    expect(attributeOf(html, "button", "aria-label")).toBe("Export TSV (2 selected samples)")
+    expect(attributeOf(button(), "button", "aria-label")).toBeUndefined()
+  })
+
+  it("starts the reason at the right side of the button, because the button is at the right end of its line", () => {
+    const reason = (html: string): string => /<span\b[^>]*role="tooltip"[^>]*>/.exec(html)?.[0] ?? ""
+    expect(reason(button(true, "Export TSV (2 selected samples)"))).toContain("right-0")
+    // The button with the whole text is at the left edge of the Conditions pane.
+    expect(reason(button(true))).toContain("left-0")
   })
 })
 
