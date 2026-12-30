@@ -5,7 +5,7 @@ import { columnToken } from "~/search/columns"
 import type { Column, SortKey, View } from "~/search/conditions"
 import { PAGE_SIZES, hrefOf, withTable, type UrlState } from "~/search/state"
 
-import { columnLabel } from "./data-table"
+import { MATCHING_SAMPLES_LABEL, columnLabel } from "./data-table"
 import { Icon } from "./icon"
 import { CHOOSER_SIDE, Chooser, menuItemClass } from "./menu"
 import { Pager } from "./pager"
@@ -16,7 +16,7 @@ const MATCHING_SAMPLES: SortKey = { kind: "matchingSamples" }
 export const DEFAULT_ORDER = "Default"
 
 function sortName(config: Config, by: SortKey): string {
-  return by.kind === "matchingSamples" ? "Matching samples" : columnLabel(config, by).title
+  return by.kind === "matchingSamples" ? MATCHING_SAMPLES_LABEL : columnLabel(config, by).title
 }
 
 /**

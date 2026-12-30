@@ -62,6 +62,18 @@ function content(cell: Cell, type: "string" | "integer" | "date" = "string"): st
   return renderToStaticMarkup(<CellContent cell={cell} type={type} />)
 }
 
+/** The buttons of the HTML that copy a text, in the order of the HTML. */
+function copiesIn(html: string): { name: string, text: string, title: string, icons: string[], classes: string }[] {
+  const attribute = (attributes: string, name: string): string => new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? ""
+  return [...html.matchAll(/<button\b([^>]*aria-label="Copy [^>]*)>(.*?)<\/button>/gs)].map(([, attributes = "", inner = ""]) => ({
+    name: attribute(attributes, "aria-label"),
+    text: textOf(inner),
+    title: attribute(attributes, "title"),
+    icons: iconsIn(inner),
+    classes: attribute(attributes, "class"),
+  }))
+}
+
 describe("columnLabel", () => {
   it("is the label of the field, the label of the data type, or the label of the data type with the name of the meta field", () => {
     expect(columnLabel(CONFIG, field("age"))).toEqual({ label: "Age", title: "Age" })
@@ -94,8 +106,32 @@ describe("CellContent", () => {
   })
 
   it("shows up to three texts, each in a line of its own", () => {
-    expect(content(["a", "b", "c"])).toBe("<div class=\"max-w-72 truncate\" title=\"a\">a</div><div class=\"max-w-72 truncate\" title=\"b\">b</div><div class=\"max-w-72 truncate\" title=\"c\">c</div>")
-    expect(content(["a", "b", "c"])).not.toContain("more")
+    const html = content(["a", "b", "c"])
+    expect(copiesIn(html).map((copy) => copy.text)).toEqual(["a", "b", "c"])
+    // A button with the display `flex` starts a line.
+    for (const copy of copiesIn(html)) expect(copy.classes.split(" ")).toContain("flex")
+    expect(html).not.toContain("more")
+  })
+
+  it("has each text as a button that copies the text, with a name that tells the copy, an icon, and a status without a text", () => {
+    const html = content(["P001", "/data/a b.fastq"])
+    expect(copiesIn(html).map(({ name, text, title, icons }) => ({ name, text, title, icons }))).toEqual([
+      { name: "Copy P001", text: "P001", title: "P001", icons: ["copy"] },
+      { name: "Copy /data/a b.fastq", text: "/data/a b.fastq", title: "/data/a b.fastq", icons: ["copy"] },
+    ])
+    expect([...html.matchAll(/<span role="status"[^>]*>([^<]*)<\/span>/g)].map(([, text]) => text)).toEqual(["", ""])
+  })
+
+  it("has the texts that the reader opens as buttons that copy, too", () => {
+    expect(copiesIn(content(["a", "b", "c", "d", "e"])).map((copy) => copy.name)).toEqual(["Copy a", "Copy b", "Copy c", "Copy d", "Copy e"])
+  })
+
+  it("has no button that copies for a number, a date, the empty text, a cell without a value, and a data availability", () => {
+    expect(copiesIn(content([30, 31], "integer"))).toEqual([])
+    expect(copiesIn(content(["2019-06-01"], "date"))).toEqual([])
+    expect(copiesIn(content([""]))).toEqual([])
+    expect(copiesIn(content([]))).toEqual([])
+    expect(copiesIn(content(true))).toEqual([])
   })
 
   it("shows three of more than three texts, and the other texts after the reader opens the texts", () => {
@@ -119,8 +155,8 @@ describe("CellContent", () => {
 
   it("has the whole text in the title, because a long text ends with an ellipsis", () => {
     const long = "/data/microbiome/".repeat(20)
-    expect(content([long])).toContain(`title="${long}"`)
-    expect(content([long])).toContain("truncate")
+    expect(copiesIn(content([long]))[0]?.title).toBe(long)
+    expect(content([long])).toMatch(/<span class="[^"]*\btruncate\b[^"]*">\/data/)
   })
 
   it("shows a text with a character of HTML as text", () => {
@@ -164,11 +200,11 @@ describe("DataTable", () => {
       { patientId: "P2", matchingSamples: 12, samples: 12, cells: [["P2"], []] },
     ]
     const html = table(patients([field("patientId"), field("age")], rows))
-    expect(headersOf(html)).toEqual(["Matching samples", "Patient ID", "Age"])
+    expect(headersOf(html)).toEqual(["Samples", "Patient ID", "Age"])
     expect(bodyOf(html)).toEqual([["1 of 9", "P1", "30, 31"], ["12 of 12", "P2", "—"]])
 
     const none = table(patients([], rows))
-    expect(headersOf(none)).toEqual(["Matching samples"])
+    expect(headersOf(none)).toEqual(["Samples"])
     expect(bodyOf(none)).toEqual([["1 of 9"], ["12 of 12"]])
   })
 
@@ -178,7 +214,7 @@ describe("DataTable", () => {
       { patientId: "P2", sampleId: "S3", cells: [["S3"], ["male"], [40], [], false, ["/data/S3_1.fastq", "/data/S3_2.fastq"]] },
     ]
     const html = table(samples([field("sampleId"), field("sex"), field("age"), field("samplingDate"), BLOOD_TEST, FILEPATH], rows))
-    expect(textOf(html)).not.toContain("Matching samples")
+    expect(headersOf(html)).toEqual(["Sample ID", "Sex", "Age", "Sampling date", "Blood test", "16S Sequencing: filepath"])
     expect(bodyOf(html)).toEqual([
       ["S1", "female", "30", "2019-06-01", "", "—"],
       ["S3", "male", "40", "—", "", "/data/S3_1.fastq /data/S3_2.fastq"],
@@ -333,7 +369,7 @@ describe("DataTable", () => {
 
     it("is the header of the number of matching samples for that order in the Patients view", () => {
       const html = table(patients([field("age")], []), withTable(emptyState(), "patients", { sort: { by: { kind: "matchingSamples" }, descending: false } }))
-      expect(headerIcons(html, "Matching samples")).toEqual(["arrow-up"])
+      expect(headerIcons(html, "Samples")).toEqual(["arrow-up"])
       expect(headerIcons(html, "Age")).toEqual([])
     })
 

@@ -50,8 +50,8 @@ describe("SortChooser", () => {
   })
 
   it("has the number of matching samples after the default order in the Patients view, and not in the Samples view", () => {
-    expect(choicesOf(sortChooser("patients", null)).map((choice) => choice.text)).toEqual(["Default", "Matching samples", "Age", "Blood test: Data availability", "16S Sequencing: filepath"])
-    expect(choicesOf(sortChooser("patients", null, [])).map((choice) => choice.text)).toEqual(["Default", "Matching samples"])
+    expect(choicesOf(sortChooser("patients", null)).map((choice) => choice.text)).toEqual(["Default", "Samples", "Age", "Blood test: Data availability", "16S Sequencing: filepath"])
+    expect(choicesOf(sortChooser("patients", null, [])).map((choice) => choice.text)).toEqual(["Default", "Samples"])
     expect(choicesOf(sortChooser("samples", null, [])).map((choice) => choice.text)).toEqual(["Default"])
   })
 
@@ -69,7 +69,7 @@ describe("SortChooser", () => {
     expect(textOf(controlOf(html))).toBe("Blood test: Data availability")
     expect(choicesOf(html).map((choice) => [choice.text, choice.selected])).toEqual([["Default", false], ["Age", false], ["Blood test: Data availability", true], ["16S Sequencing: filepath", false]])
     expect(choicesOf(html)[2]?.href).toBe("/samples?min.age=20&p.sort=f%3Asex&p.desc=1&p.page=2&s.sort=a%3AbloodTest&s.size=100")
-    expect(textOf(controlOf(sortChooser("patients", { by: { kind: "matchingSamples" }, descending: false })))).toBe("Matching samples")
+    expect(textOf(controlOf(sortChooser("patients", { by: { kind: "matchingSamples" }, descending: false })))).toBe("Samples")
     expect(textOf(controlOf(sortChooser("samples", null)))).toBe("Default")
   })
 

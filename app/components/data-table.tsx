@@ -10,6 +10,7 @@ import type { ViewResult } from "~/search/view.server"
 
 import { MORE } from "./button"
 import { CheckButton } from "./check-button"
+import { CopyValue } from "./copy-value"
 import { Icon } from "./icon"
 import { EMPTY_TEXT, dataTypeLabel, fieldLabel } from "./labels"
 import { STALE } from "./stale"
@@ -19,6 +20,14 @@ import { SHADE, useScrollReach } from "./use-scroll-reach"
 export const SHOWN_VALUES = 3
 
 const MATCHING_SAMPLES: SortKey = { kind: "matchingSamples" }
+
+/**
+ * The header of the column of the number of matching samples, which is also the name of
+ * the column in the list of the sort orders. The header is one short word, so that the
+ * column is not much wider than its numbers. The longer text of the header tells what
+ * the numbers count.
+ */
+export const MATCHING_SAMPLES_LABEL = "Samples"
 
 /** The header of a column, and the longer text that tells the kind of the column. */
 export function columnLabel(config: Config, column: Column): { label: string, title: string } {
@@ -42,10 +51,10 @@ function NoValue() {
   return <span className="text-gray-400" aria-label="No value">—</span>
 }
 
-/** One text of a cell. A long text ends with an ellipsis, and the whole text is the title. */
+/** One text of a cell, in a line of its own. A person presses a text that is not empty to copy the text. */
 function Text({ value }: { value: string }) {
   if (value === "") return <div className="text-gray-400">{EMPTY_TEXT}</div>
-  return <div className="max-w-72 truncate" title={value}>{value}</div>
+  return <CopyValue value={value} />
 }
 
 /**
@@ -201,8 +210,10 @@ export function DataTable({ config, state, result, rowsOf, selection, noSelected
   const rowClass = (id: string): string => `group/row transition-colors duration-150 ${selection.ids.has(id) ? "bg-view-tint" : "hover:bg-gray-50"}`
   const cellClass = (column: Column): string => (column.kind === "availability" ? "border-l border-l-gray-100 text-center" : "text-left")
   const idClass = (column: Column): string => (column.kind === "field" && (column.field === "patientId" || column.field === "sampleId") ? " font-mono text-fs-tiny" : "")
+  // The icon of a text that a person copies is after the text, in the space between two columns. The cell of a text has a wider space at its right, so that the icon does not touch the next column. The last column has no next column, so its cell has the whole space.
+  const copyClass = (column: Column): string => (column.kind !== "availability" && typeOf(config, column) === "string" ? " pr-4 last:pr-7" : "")
   const cells = (row: { cells: Cell[] }): ReactNode => columns.map((column, index) => (
-    <td key={columnToken(column)} className={`border-b border-gray-100 px-2.5 py-1.5 align-top ${cellClass(column)}${idClass(column)}`}>
+    <td key={columnToken(column)} className={`border-b border-gray-100 px-2.5 py-1.5 align-top ${cellClass(column)}${idClass(column)}${copyClass(column)}`}>
       <CellContent cell={row.cells[index] ?? []} type={typeOf(config, column)} />
     </td>
   ))
@@ -224,7 +235,7 @@ export function DataTable({ config, state, result, rowsOf, selection, noSelected
                   />
                 )}
               </th>
-              {view === "patients" && <Header sort={sort} by={MATCHING_SAMPLES} title="The number of samples of the patient that match the conditions, of all samples of the patient" center={false} stays={`${STAYS[1]} ${edge(1)}`}>Matching samples</Header>}
+              {view === "patients" && <Header sort={sort} by={MATCHING_SAMPLES} title="The number of samples of the patient that match the conditions, of all samples of the patient" center={false} stays={`${STAYS[1]} ${edge(1)}`}>{MATCHING_SAMPLES_LABEL}</Header>}
               {columns.map((column) => {
                 const { label, title } = columnLabel(config, column)
                 return <Header key={columnToken(column)} sort={sort} by={column} title={title} center={column.kind === "availability"}>{label}</Header>

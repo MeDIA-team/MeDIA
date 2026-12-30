@@ -39,6 +39,11 @@ export function headerLabel(page: Page, name: string): Locator {
   return page.locator("thead").getByRole("columnheader", { name, exact: true }).locator("span").first()
 }
 
+/** The text values of the table that a person presses to copy the value. The same value can be in more than one row. */
+export function copyValue(page: Page, value: string): Locator {
+  return page.locator("tbody").getByRole("button", { name: `Copy ${value}`, exact: true })
+}
+
 /** The part of a view in which the table scrolls. The header of the table stays at the top of the part. */
 export function tableScroller(page: Page): Locator {
   return page.locator("main section table").locator("xpath=..")

@@ -67,12 +67,12 @@ test("the Columns pane has a checkbox for each field, on for the columns of the 
   await openScreen(page, "/patients")
   const fields = columnsSection(page, "Fields")
   expect(await columnBoxesOf(fields)).toEqual(FIELDS.map((column) => ({ name: headerOf(column), state: String(column.field !== "sampleId") })))
-  expect(await headerTexts(page)).toEqual(["Matching samples", ...headersOf(FIRST_OF_PATIENTS)])
+  expect(await headerTexts(page)).toEqual(["Samples", ...headersOf(FIRST_OF_PATIENTS)])
 
   await columnBox(page, "Sample ID").click()
   await expect(columnBox(page, "Sample ID")).toHaveAttribute("aria-checked", "true")
   // The column has the place of its field in the config file.
-  await expectHeaders(page, ["Matching samples", ...headersOf(FIELDS)])
+  await expectHeaders(page, ["Samples", ...headersOf(FIELDS)])
   const sampleId: Column = { kind: "field", field: "sampleId" }
   const rows = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [sampleId], sort: null, limit: 30, offset: 0 })
   expect(await columnTexts(page, "Sample ID")).toEqual(rows.map((row) => textCell(row.cells[0] as string[])))
@@ -88,12 +88,12 @@ test("the Columns pane has a checkbox for each field, on for the columns of the 
 
   await viewLink(page, "Patients").click()
   await expect(viewLink(page, "Patients")).toHaveAttribute("aria-current", "page")
-  await expectHeaders(page, ["Matching samples", ...headersOf(FIELDS)])
+  await expectHeaders(page, ["Samples", ...headersOf(FIELDS)])
   await expect(columnBox(page, "Sex")).toHaveAttribute("aria-checked", "true")
 
   // The button returns to the default columns of the open view, and keeps the columns of the other view.
   await columnsPane(page).getByRole("button", { name: "Reset the columns" }).click()
-  await expectHeaders(page, ["Matching samples", ...headersOf(FIRST_OF_PATIENTS)])
+  await expectHeaders(page, ["Samples", ...headersOf(FIRST_OF_PATIENTS)])
   await viewLink(page, "Samples").click()
   await expectHeaders(page, headersOf(FIRST_OF_SAMPLES).filter((header) => header !== "Sex"))
 })
@@ -257,13 +257,13 @@ test("the checkbox of a group in a group changes the columns of its data types, 
   await openScreen(page, "/patients")
   await treeToggle(page, AVAILABILITY, "Category C").click()
   await columnBox(page, "Data availability of Child category D").click()
-  await expectHeaders(page, ["Matching samples", ...headersOf(FIRST_OF_PATIENTS), ...headersOf(inner)])
+  await expectHeaders(page, ["Samples", ...headersOf(FIRST_OF_PATIENTS), ...headersOf(inner)])
   await expect(columnBox(page, "Data availability of Category C")).toHaveAttribute("aria-checked", "mixed")
   await expect(columnBox(page, "Data availability of Child category D")).toHaveAttribute("aria-checked", "true")
   await expect(columnBox(page, "Genome: Data availability")).toHaveAttribute("aria-checked", "false")
 
   await columnBox(page, "Data availability of Category C").click()
-  await expectHeaders(page, ["Matching samples", ...headersOf(FIRST_OF_PATIENTS), ...headersOf(outer)])
+  await expectHeaders(page, ["Samples", ...headersOf(FIRST_OF_PATIENTS), ...headersOf(outer)])
   await expect(columnBox(page, "Genome: Data availability")).toHaveAttribute("aria-checked", "true")
 })
 
@@ -424,9 +424,9 @@ test("the Samples view without a column tells where to choose a column, and the 
 
   await viewLink(page, "Patients").click()
   await expect(viewLink(page, "Patients")).toHaveAttribute("aria-current", "page")
-  await expectHeaders(page, ["Matching samples"])
+  await expectHeaders(page, ["Samples"])
   const rows = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [], sort: null, limit: 30, offset: 0 })
-  expect(await columnTexts(page, "Matching samples")).toEqual(rows.map((one) => `${String(one.matchingSamples)} of ${String(one.samples)}`))
+  expect(await columnTexts(page, "Samples")).toEqual(rows.map((one) => `${String(one.matchingSamples)} of ${String(one.samples)}`))
 })
 
 test("a change of the columns in another tab changes the columns of an open view", async ({ page }) => {
@@ -458,7 +458,7 @@ test("the browser sends the columns in the body of the request for the result, a
     selectedPatients: [],
   })
   expect(decodeURIComponent(new URL(request.url()).search)).toBe("?v.sex=Male")
-  await expectHeaders(page, ["Matching samples", ...headersOf(FIRST_OF_PATIENTS), "Skin image: 撮影 部位/左右"])
+  await expectHeaders(page, ["Samples", ...headersOf(FIRST_OF_PATIENTS), "Skin image: 撮影 部位/左右"])
   expect(new URL(page.url()).search).toBe("?v.sex=Male")
 })
 

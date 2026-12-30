@@ -80,6 +80,8 @@ Next to each value of a condition, each view shows a count. The Patients view co
 
 A row of the Patients view includes the samples that do not match the conditions, because the row describes the patient. If a cell has more than one value, then the cell has each different value one time. The table shortens a cell that has more than three values. For an `integer` field or a `date` field, the cell shows the smallest value and the largest value. For another column, the cell shows three values, and you open the other values.
 
+To copy a text value, press the value. If a text value is long, then the cell shows only the start of the value, and the copy has the whole value. A text value is a value of a `string` field or a value of a meta field.
+
 The Patients view always shows the number of matching samples of each patient. You choose the other columns of each view. A column is one of three kinds:
 
 | Kind of column | Content of a cell |

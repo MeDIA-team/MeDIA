@@ -231,7 +231,7 @@ test("a view without a column cannot export, and tells why", async ({ page }) =>
   await columnBox(page, "Sex").click()
   await expect(exportButton(page, "matching")).toBeDisabled({ timeout: 1000 })
   await expect(exportButton(page, "selected")).toBeDisabled({ timeout: 1000 })
-  expect(await headerTexts(page)).toEqual(["Matching samples", "Sex"])
+  expect(await headerTexts(page)).toEqual(["Samples", "Sex"])
 })
 
 test.describe("in a browser with another time zone than the web server", () => {

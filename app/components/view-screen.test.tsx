@@ -129,7 +129,7 @@ describe("ViewScreen", () => {
       { name: "Select the sample S3", text: "", state: "off" },
       { name: "Select the sample S4", text: "", state: "off" },
     ])
-    expect(textOf(screen(ready(PATIENTS)))).toContain("0 patients selected Select all 1 Sort by Default Default Matching samples Rows per page")
+    expect(textOf(screen(ready(PATIENTS)))).toContain("0 patients selected Select all 1 Sort by Default Default Samples Rows per page")
   })
 
   it("offers the TSV export of all matching rows below the counts in the Conditions pane, with the number of matching rows of the view, at the address of the conditions and the sort order of the view", () => {

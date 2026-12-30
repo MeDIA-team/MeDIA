@@ -5,7 +5,7 @@ import { expectedCounts, expectedPatientRows, expectedSampleRows } from "../../a
 import type { Column, Conditions, Sort } from "../../app/search/conditions"
 
 import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectExampleData } from "./_data"
-import { choose, chooser, chooserList, columnBox, columnTexts, condition, currentPage, headerTexts, openScreen, pageLink, pagesNav, rowBox, scrolledDown, shownOpacity, shownRows, sortDirection, tableScroller, tableShade, viewLink, wheelOver } from "./_screen"
+import { choose, chooser, chooserList, columnBox, columnTexts, condition, copyValue, currentPage, headerTexts, openScreen, pageLink, pagesNav, rowBox, scrolledDown, shownOpacity, shownRows, sortDirection, storeColumns, tableScroller, tableShade, viewLink, wheelOver } from "./_screen"
 
 const PATIENT_ID: Column = { kind: "field", field: "patientId" }
 const SAMPLE_ID: Column = { kind: "field", field: "sampleId" }
@@ -44,9 +44,9 @@ test("the Patients view shows the counts of all rows, and the first patients in 
 
   const rows = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [PATIENT_ID, AGE], sort: null, limit: 30, offset: 0 })
   expect(rows).toHaveLength(30)
-  expect(await headerTexts(page)).toEqual(["Matching samples", "Research", "AID", "Research ID", "Sex", "Age", "Disease category", "Disease", "Sampling date"])
+  expect(await headerTexts(page)).toEqual(["Samples", "Research", "AID", "Research ID", "Sex", "Age", "Disease category", "Disease", "Sampling date"])
   expect(await columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
-  expect(await columnTexts(page, "Matching samples")).toEqual(rows.map((row) => `${row.samples} of ${row.samples}`))
+  expect(await columnTexts(page, "Samples")).toEqual(rows.map((row) => `${row.samples} of ${row.samples}`))
   // The ages of the samples of a patient: a cell with more than three ages has the smallest age and the largest age.
   const ages = rows.map((row) => shortened(row.cells[1] as number[]))
   expect(ages.some((text) => text.includes(" – "))).toBe(true)
@@ -115,13 +115,13 @@ test("the Patients view shows the number of matching samples of each patient, an
   expect(rows.some((row) => row.matchingSamples < row.samples)).toBe(true)
 
   await openScreen(page, "/patients?dt=genome")
-  await choose(page, "Sort by", "Matching samples")
+  await choose(page, "Sort by", "Samples")
   await expect(page).toHaveURL(/p\.sort=n$/)
   await sortDirection(page).click()
   await expect(page).toHaveURL(/p\.sort=n&p\.desc=1$/)
-  await expect(page.locator("th[aria-sort=descending]")).toHaveText(/Matching samples/)
+  await expect(page.locator("th[aria-sort=descending]")).toHaveText("Samples")
   expect(await columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
-  expect(await columnTexts(page, "Matching samples")).toEqual(rows.map((row) => `${row.matchingSamples} of ${row.samples}`))
+  expect(await columnTexts(page, "Samples")).toEqual(rows.map((row) => `${row.matchingSamples} of ${row.samples}`))
 })
 
 test("the sort order keeps the conditions: ascending, then descending, and then the default order", async ({ page }) => {
@@ -291,10 +291,10 @@ test("the list of the sort orders sorts by a column of the table from the first 
   await viewLink(page, "Patients").click()
   await expect(viewLink(page, "Patients")).toHaveAttribute("aria-current", "page")
   await chooser(page, "Sort by").click()
-  await expect(chooserList(page, "Sort by").getByRole("link")).toHaveText(["Default", "Matching samples", "Research", "AID", "Research ID", "Sex", "Age", "Disease category", "Disease", "Sampling date"])
-  await chooserList(page, "Sort by").getByRole("link", { name: "Matching samples", exact: true }).click()
+  await expect(chooserList(page, "Sort by").getByRole("link")).toHaveText(["Default", "Samples", "Research", "AID", "Research ID", "Sex", "Age", "Disease category", "Disease", "Sampling date"])
+  await chooserList(page, "Sort by").getByRole("link", { name: "Samples", exact: true }).click()
   await expect(page).toHaveURL(/\/patients\?p\.sort=n$/)
-  await expect(page.locator("th[aria-sort=ascending]")).toHaveText(/Matching samples/)
+  await expect(page.locator("th[aria-sort=ascending]")).toHaveText("Samples")
 })
 
 test("the list of a control above the table closes after the Escape key, and after a press outside the list", async ({ page }) => {
@@ -445,6 +445,78 @@ test("the column of the checkboxes and the column of the matching samples stay a
   expect(await x(sampleBox)).toBe(boxBefore)
   expect(await x(sampleFirst)).toBeLessThan(firstBefore)
   await expect.poll(() => shadow(sampleBox)).not.toBe("none")
+})
+
+test("a press on a text value copies the whole value, also a value that the cell cuts, and the value shows a check mark for a short time", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  const first = expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [], sort: null, limit: 1, offset: 0 })[0]
+  const patientId = first?.patientId ?? ""
+  const sampleId = first?.sampleId ?? ""
+  await openScreen(page, "/samples")
+  const row = page.locator("tbody tr").first()
+  const aid = row.getByRole("button", { name: `Copy ${patientId}`, exact: true })
+  const icon = aid.locator("svg")
+  const copied = row.getByRole("status").filter({ hasText: "Copied" })
+  // The cell shows only the start of the id of the patient.
+  expect(await aid.locator("span").first().evaluate((text) => text.scrollWidth > text.clientWidth)).toBe(true)
+  await expect(icon).toBeHidden()
+  await expect(copied).toHaveCount(0)
+
+  await aid.hover()
+  await expect(icon).toBeVisible()
+  await expect(icon).toHaveAttribute("data-icon", "copy")
+  // The icon is in the space before the next column, and the columns do not move for the icon.
+  const iconBox = await icon.boundingBox() ?? { x: Number.NaN, width: Number.NaN }
+  const nextText = await row.locator("td").nth(3).getByRole("button").boundingBox() ?? { x: Number.NaN }
+  const ownText = await aid.boundingBox() ?? { x: Number.NaN, width: Number.NaN }
+  expect(iconBox.x).toBeGreaterThanOrEqual(ownText.x + ownText.width)
+  expect(iconBox.x + iconBox.width).toBeLessThan(nextText.x)
+
+  await aid.click()
+  await expect(icon).toHaveAttribute("data-icon", "check")
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(patientId)
+  await expect(copied).toHaveCount(1)
+  // The check mark stays after the pointer leaves the value, and the icon returns after a short time.
+  await page.mouse.move(0, 0)
+  await expect(icon).toBeVisible()
+  await expect(icon).toHaveAttribute("data-icon", "copy", { timeout: 5000 })
+  await expect(icon).toBeHidden()
+  await expect(copied).toHaveCount(0)
+
+  await copyValue(page, sampleId).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sampleId)
+})
+
+test("a press copies the value in a page without the Clipboard API, such as a page from plain http, and the focus stays on the value", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  // The page keeps a way to read the clipboard, and loses the Clipboard API.
+  await page.addInitScript(() => {
+    const clipboard = navigator.clipboard
+    Object.assign(window, { readCopiedText: () => clipboard.readText() })
+    Object.defineProperty(navigator, "clipboard", { value: undefined })
+  })
+  const sampleId = expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [], sort: null, limit: 1, offset: 0 })[0]?.sampleId ?? ""
+  await openScreen(page, "/samples")
+  expect(await page.evaluate(() => typeof navigator.clipboard)).toBe("undefined")
+  const value = copyValue(page, sampleId)
+  await value.click()
+  await expect(value.locator("svg")).toHaveAttribute("data-icon", "check")
+  expect(await page.evaluate(() => (window as unknown as { readCopiedText: () => Promise<string> }).readCopiedText())).toBe(sampleId)
+  await expect(value).toBeFocused()
+})
+
+test("the icon of a text value of the last column is inside the table, and the table does not scroll for the icon", async ({ page }) => {
+  await openScreen(page, "/samples")
+  await storeColumns(page, "samples", ["f:sex", "f:sampleId"])
+  await openScreen(page, "/samples")
+  expect(await headerTexts(page)).toEqual(["Sex", "Sample ID"])
+  const scroller = tableScroller(page)
+  expect(await scroller.evaluate((part) => part.scrollWidth <= part.clientWidth)).toBe(true)
+  const value = page.locator("tbody tr").first().getByRole("button").last()
+  await value.hover()
+  await expect(value.locator("svg")).toBeVisible()
+  const right = await value.locator("svg").evaluate((icon) => icon.getBoundingClientRect().right)
+  expect(right).toBeLessThanOrEqual(await page.locator("table").evaluate((table) => table.getBoundingClientRect().right))
 })
 
 test("the table shows its first row after it gets other rows, and stays at its place after a change of the columns", async ({ page }) => {
