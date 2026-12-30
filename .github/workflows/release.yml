@@ -1,13 +1,13 @@
 # Creates a release. Run this workflow manually on master.
 #
 #   1. Builds the app image. The image tag is the short hash of the commit.
-#   2. Writes the image tag to .env, and creates the release files (bin/release_assets.sh).
+#   2. Creates the release files (bin/release_assets.sh).
 #   3. Pushes the image to ghcr.io.
-#   4. Pushes the commit of .env and the tag "<date>-<image tag>" to master.
-#   5. Creates the GitHub release with the generated notes and the release files.
+#   4. Creates the tag "<date>-<image tag>" on the commit, and the GitHub release with the
+#      generated notes and the release files.
 #
 # With dry_run, the workflow stops after step 2 and uploads the release files as a workflow
-# artifact. A dry run pushes nothing.
+# artifact. A dry run pushes no image, and creates no tag and no release.
 #
 # The media_app package on ghcr.io must give this repository the Write role ("Manage
 # Actions access" in the settings of the package). Without the role, step 3 fails.
@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
 
-# Two runs at the same time would push two commits of .env to master.
+# Two runs at the same time on one commit would both pass the check of the release tag.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -32,7 +32,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # contents: the job pushes the commit of .env and the tag, and creates the release.
+    # contents: the job creates the tag and the release.
     # packages: the job pushes the image to ghcr.io.
     permissions:
       contents: write
@@ -63,21 +63,19 @@ jobs:
             exit 1
           fi
 
-      # The source label connects the package on ghcr.io to this repository.
+      # The stage is the stage that compose.yml builds. The source label connects the package
+      # on ghcr.io to this repository.
       - name: Build the image
         run: |
           docker build \
+            --target runtime \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             -t "${IMAGE_NAME}:${IMAGE_TAG}" \
-            app
-
-      # .env is written before the release files, because the release files contain .env.
-      - name: Write the image tag to .env
-        run: echo "MEDIA_DOCKER_IMAGE_TAG=${IMAGE_TAG}" > .env
+            .
 
       - name: Create the release files
-        run: bash bin/release_assets.sh "${RELEASE_TAG}" release-assets "${IMAGE_NAME}:${IMAGE_TAG}"
+        run: bash bin/release_assets.sh release-assets "${IMAGE_TAG}"
 
       - name: Upload the release files as a workflow artifact
         if: ${{ inputs.dry_run }}
@@ -96,18 +94,8 @@ jobs:
           echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           docker push "${IMAGE_NAME}:${IMAGE_TAG}"
 
-      # The tag is on the commit of .env, so that the tree of a release tag refers to the
-      # image of the release.
-      - name: Push the commit of .env and the tag
-        if: ${{ !inputs.dry_run }}
-        run: |
-          git config --local user.name "media-team"
-          git config --local user.email "media-team@media-team.org"
-          git commit -m "Update envfile" .env
-          git tag "${RELEASE_TAG}"
-          git push --atomic origin "HEAD:${GITHUB_REF_NAME}" "refs/tags/${RELEASE_TAG}"
-
-      - name: Create the release
+      # --target: the command creates the tag on the commit that the workflow builds.
+      - name: Create the tag and the release
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,20 +105,18 @@ jobs:
             echo
             echo "\`${IMAGE_NAME}:${IMAGE_TAG}\`"
             echo
-            echo "The \`.env\` file of this tag sets \`MEDIA_DOCKER_IMAGE_TAG=${IMAGE_TAG}\`."
-            echo
             echo "## Files"
             echo
             echo "| File | Content |"
             echo "|---|---|"
-            echo "| \`media_${RELEASE_TAG}_compose.tar.gz\` | \`docker-compose.yml\`, \`.env\`, and the Elasticsearch settings that \`docker-compose.yml\` mounts |"
+            echo "| \`compose.yml\` | \`compose.yml\` of the repository, with the image tag \`${IMAGE_TAG}\` in the line of the image |"
             echo "| \`media_app_${IMAGE_TAG}.tar.gz\` | The app image. Load the file with \`docker load\`. |"
             echo "| \`config.schema.json\` | The JSON Schema of the config file |"
             echo "| \`SHA256SUMS\` | The checksums of the files |"
             echo
           } > release-notes.md
           gh release create "${RELEASE_TAG}" release-assets/* \
+            --target "${GITHUB_SHA}" \
             --title "${RELEASE_TAG}" \
             --notes-file release-notes.md \
-            --generate-notes \
-            --verify-tag
+            --generate-notes

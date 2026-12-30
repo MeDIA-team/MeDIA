@@ -52,3 +52,24 @@ describe("the variables of the Basic authentication", () => {
     expect(given.sort()).toEqual([...names].sort().map((name) => [name, name]))
   })
 })
+
+describe("the app image of a release", () => {
+  it("has the same name in compose.yml, in the script of the release files, and in the release workflow", () => {
+    const names = {
+      compose: /^ {4}image: (\S+):dev$/m.exec(read("compose.yml"))?.[1],
+      script: /^IMAGE_NAME="(\S+)"$/m.exec(read("bin/release_assets.sh"))?.[1],
+      workflow: /^ {6}IMAGE_NAME: (\S+)$/m.exec(read(".github/workflows/release.yml"))?.[1],
+    }
+    expect(names.compose).toMatch(/^[a-z0-9./_-]+$/)
+    expect(names).toEqual({ compose: names.compose, script: names.compose, workflow: names.compose })
+  })
+
+  it("is the stage that compose.yml builds: the release workflow builds the same stage", () => {
+    const stages = {
+      compose: /^ {6}target: (\S+)$/m.exec(read("compose.yml"))?.[1],
+      workflow: /^ {12}--target (\S+) \\$/m.exec(read(".github/workflows/release.yml"))?.[1],
+    }
+    expect(stages.compose).toMatch(/^[a-z-]+$/)
+    expect(stages).toEqual({ compose: stages.compose, workflow: stages.compose })
+  })
+})

@@ -8,6 +8,7 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/test.yml':
         - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'

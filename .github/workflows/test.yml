@@ -1,6 +1,8 @@
-# The lint, the unit tests, the build of the production image and the script of the release
-# files. The lint and the unit tests run in the dev image, in the same way as a developer
-# runs them.
+# The checks of a change, with the commands and the containers of docs/development.md:
+#
+#   1. The lint, the type check and the unit tests, in the dev container.
+#   2. The end-to-end tests, against the production image.
+#   3. The release files, and the start of the app from the release files alone.
 name: test
 
 on:
@@ -20,25 +22,105 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # The Basic authentication of the instance that the end-to-end tests drive. The
+      # password has a `$`, and a `#` after a space. Docker Compose changes the two in a
+      # value of .env that has no single quotes.
+      BASIC_USER: media
+      BASIC_PASS: 'pa$word #1'
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - name: Build the dev image
-        run: docker build -f app/Dockerfile-dev -t media_app_dev app
+      # `npm ci` fails if package-lock.json does not match package.json.
+      - name: Install the dependencies in the dev container
+        run: |
+          cp env.dev .env
+          docker compose build app
+          docker compose run --rm -T --no-deps app npm ci --no-audit --no-fund
+
+      # The type check is before the lint, because the type check writes the types of the
+      # routes into .react-router/, and the lint reads the types.
+      - name: Check the types
+        run: docker compose run --rm -T --no-deps app npm run typecheck
 
       - name: Lint
-        run: docker run --rm media_app_dev yarn lint
+        run: docker compose run --rm -T --no-deps app npm run lint
 
       - name: Run the unit tests
-        run: docker run --rm media_app_dev yarn test
+        run: docker compose run --rm -T --no-deps app npm test
 
-      - name: Build the production image
-        run: docker build -t media_app:test app
+      # The end-to-end tests count each expected value from these data entries.
+      - name: Write the synthetic data
+        run: docker compose run --rm -T --no-deps app npx tsx tests/example-data.ts data/example
 
-      # The release workflow runs the same script. A failure here shows that a release
-      # would fail.
+      # curl sends the request again until the web server answers.
+      - name: Start the production image with Basic authentication
+        run: |
+          {
+            echo "BASIC_ENABLED=true"
+            echo "BASIC_AUTH_USER=${BASIC_USER}"
+            echo "BASIC_AUTH_PASS='${BASIC_PASS}'"
+          } >> .env
+          COMPOSE_FILE=compose.yml docker compose up -d --build
+          curl --silent --show-error --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/
+
+      # The command runs in the container of the production image, as in a deployment.
+      - name: Load the synthetic data
+        run: docker compose exec -T app npm run data:load -- data/example/config.json data/example/data.jsonl
+
+      # --no-deps: without it, Docker Compose replaces the production image with the dev server.
+      # The tests get the password from the command line and the web server gets the password
+      # from .env, so the tests fail if Docker Compose changes the password of .env.
+      - name: Run the end-to-end tests against the production image
+        run: |
+          docker compose --profile e2e run --rm -T --no-deps \
+            -e "MEDIA_E2E_BASIC_USER=${BASIC_USER}" -e "MEDIA_E2E_BASIC_PASS=${BASIC_PASS}" e2e
+
+      # The tests of the authentication have tests that run only without credentials.
+      - name: Run the tests of the authentication against the production image without Basic authentication
+        run: |
+          cp env.dev .env
+          COMPOSE_FILE=compose.yml docker compose up -d
+          curl --silent --show-error --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/
+          docker compose --profile e2e run --rm -T --no-deps e2e npx playwright test tests/e2e/auth.spec.ts
+
+      # The release workflow runs the same script. The image gets a tag other than `dev`,
+      # as in a release.
       - name: Create the release files
         run: |
-          bash bin/release_assets.sh test release-assets media_app:test
+          docker tag ghcr.io/media-team/media_app:dev ghcr.io/media-team/media_app:test
+          bash bin/release_assets.sh release-assets test
           cd release-assets
           sha256sum -c SHA256SUMS
+
+      # A deployment has only the release files. The step removes the images of the build
+      # first, so the app starts only if compose.yml of the release files has the tag of the
+      # image file.
+      - name: Start the app from the release files alone
+        run: |
+          docker compose down
+          docker image rm ghcr.io/media-team/media_app:dev ghcr.io/media-team/media_app:test
+          mkdir "${RUNNER_TEMP}/deployment"
+          cp release-assets/compose.yml "${RUNNER_TEMP}/deployment/"
+          docker load --input release-assets/media_app_test.tar.gz
+          cd "${RUNNER_TEMP}/deployment"
+          docker compose up -d
+          curl --silent --show-error --output /dev/null --fail --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/
+
+      - name: Show the logs of the containers
+        if: failure()
+        run: |
+          for container in $(docker ps --all --format '{{.Names}}'); do
+            echo "=== ${container}"
+            docker logs --tail 100 "${container}"
+          done
+
+      # Playwright writes a trace of a failed test into test-results/.
+      - name: Upload the traces of the end-to-end tests
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-results
+          path: test-results
+          retention-days: 7
+          if-no-files-found: ignore

@@ -77,3 +77,13 @@ docker compose --profile e2e run --rm -e MEDIA_E2E_BASE_URL=<origin> e2e    # Ru
 - To run the tests against the production image, give `--no-deps`. Without `--no-deps`, Docker Compose replaces the production image with the dev server before the tests start, because `.env` describes the dev server.
 - If the instance has Basic authentication, then set `MEDIA_E2E_BASIC_USER` and `MEDIA_E2E_BASIC_PASS` in `.env`, or give the two variables with `-e`. With the two variables, the tests also check that the instance refuses a request without the credentials ([testing.md](testing.md)).
 - If a test fails, then Playwright writes a trace of the test into `test-results/`.
+
+## Checks of the `test` workflow
+
+The `test` workflow (`.github/workflows/test.yml`) runs on every push to `master` and on every pull request. The workflow runs the commands of this document in the same containers.
+
+1. In the `app` container of the dev image, the workflow runs the lint, the type check, and the unit tests.
+2. The workflow runs the e2e tests only against the production image, because a release has the production image and not the dev server. The workflow runs all e2e tests with Basic authentication. Then the workflow runs the tests of the authentication (`tests/e2e/auth.spec.ts`) without Basic authentication.
+3. The workflow creates the release files with `bin/release_assets.sh`, and starts the app from the release files in an empty directory ([release.md](release.md)).
+
+If an e2e test fails, then the workflow uploads `test-results/` as a workflow artifact.

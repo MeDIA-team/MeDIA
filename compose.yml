@@ -5,7 +5,9 @@ services:
     build:
       context: .
       target: runtime
-    image: ghcr.io/media-team/media_app:${MEDIA_DOCKER_IMAGE_TAG:-dev}
+    # In the repository, the tag is `dev`, the name of an image that Docker Compose builds
+    # from the sources. In a release, the tag is the image tag of the release.
+    image: ghcr.io/media-team/media_app:dev
     # The default address is the loopback address, so that only this host reaches the
     # app. To accept requests from other hosts, set MEDIA_BIND_HOST.
     ports:
