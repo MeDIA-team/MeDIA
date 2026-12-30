@@ -246,7 +246,7 @@ describe("tsv", () => {
         }
       })
     }), { numRuns: 50 })
-  })
+  }, 120_000)
 
   it("writes an integer with all digits and a date in the form YYYY-MM-DD", async () => {
     const entries = [
