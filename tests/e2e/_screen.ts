@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
 
 import { HYDRATED_ATTRIBUTE } from "../../app/hydrated"
 
@@ -37,6 +37,41 @@ export async function columnTexts(page: Page, header: string): Promise<string[]>
 /** The link of the header of a column, which changes the sort order. Another part of a view can have a link with the name of a column. */
 export function headerLink(page: Page, name: string): Locator {
   return page.locator("thead").getByRole("link", { name, exact: true })
+}
+
+/** The part of a view in which the table scrolls. The header of the table stays at the top of the part. */
+export function tableScroller(page: Page): Locator {
+  return page.locator("main section table").locator("xpath=..")
+}
+
+/** How far a part scrolled down, in pixels. */
+export async function scrolledDown(part: Locator): Promise<number> {
+  return part.evaluate((element) => element.scrollTop)
+}
+
+/**
+ * Turns the wheel of the mouse over a part, as a person who scrolls the part, and waits
+ * until the part scrolled. A script can also scroll a part that a person cannot scroll,
+ * so the test uses the wheel.
+ */
+export async function wheelOver(page: Page, part: Locator, direction: "down" | "right"): Promise<void> {
+  const place = (): Promise<number> => part.evaluate((element, down) => (down ? element.scrollTop : element.scrollLeft), direction === "down")
+  const before = await place()
+  await part.hover()
+  await page.mouse.wheel(direction === "right" ? 300 : 0, direction === "down" ? 300 : 0)
+  await expect.poll(place).toBeGreaterThan(before)
+}
+
+/**
+ * How much of an element a person sees through the element and the parts around it:
+ * 1 for an element that is not pale.
+ */
+export async function shownOpacity(element: Locator): Promise<number> {
+  return element.evaluate((start) => {
+    let opacity = 1
+    for (let part: Element | null = start; part !== null; part = part.parentElement) opacity *= Number(getComputedStyle(part).opacity)
+    return Math.round(opacity * 100) / 100
+  })
 }
 
 /** The link of the bar at the top that opens a view. A header of the table can have the name of a view in its text. */
@@ -85,7 +120,7 @@ export function columnsSection(page: Page, section: string): Locator {
   return columnsPane(page).getByRole("group", { name: section, exact: true })
 }
 
-/** The button that opens and closes an item of a tree of the Columns pane. The two trees have an item for the same group. */
+/** The button with the mark that opens and closes an item of a tree of the Columns pane. The two trees have an item for the same group. */
 export function treeToggle(page: Page, section: string, name: string): Locator {
   return columnsSection(page, section).getByRole("button", { name, exact: true })
 }

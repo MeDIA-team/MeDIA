@@ -97,14 +97,15 @@ describe("ViewScreen", () => {
 
   it("shows the selected rows between the conditions and the table, with no selected row before the browser reads its storage", () => {
     const html = screen(ready(RESULT))
-    expect(textOf(html)).toContain("Sex: male × Clear all 0 samples selected Select all")
+    // The button that selects all rows has the number of matching rows of the view.
+    expect(textOf(html)).toContain("Sex: male × Clear all 0 samples selected Select all 2 Sample ID")
     expect(html.indexOf("0 samples selected")).toBeLessThan(html.indexOf("<table"))
     expect(checkButtonsIn(/<table.*<\/table>/s.exec(html)?.[0] ?? "")).toEqual([
       { name: "Select the samples of this page", text: "", state: "off" },
       { name: "Select the sample S3", text: "", state: "off" },
       { name: "Select the sample S4", text: "", state: "off" },
     ])
-    expect(textOf(screen(ready(PATIENTS)))).toContain("0 patients selected Select all")
+    expect(textOf(screen(ready(PATIENTS)))).toContain("0 patients selected Select all 1 Matching samples")
   })
 
   it("offers the TSV export of all matching rows next to the counts, with the number of matching rows of the view, at the address of the conditions and the sort order of the view", () => {

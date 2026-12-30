@@ -7,11 +7,15 @@ import type { Column, View } from "~/search/conditions"
 import { CheckButton } from "./check-button"
 import { EMPTY_TEXT, labelOf } from "./labels"
 import { Pane, PaneSection } from "./pane"
+import { TreeMark } from "./tree-mark"
 
 /** The name of the data availability columns, for a config file with an empty name. */
 const DATA_AVAILABILITY = "Data availability"
 
 const META_FIELDS = "Meta fields"
+
+/** The classes of the place of the mark of an item of a tree, at the start of a line. */
+const MARK_PLACE = "flex w-3 flex-none items-center justify-center self-stretch"
 
 interface Tree {
   metaFields: MetaFields
@@ -27,8 +31,9 @@ interface Tree {
 /**
  * An item of a tree with items below: a group of data types, or a data type with meta fields.
  *
- * The checkbox of the item shows or removes every column below the item. The name of the
- * item opens and closes the item, so that a press on the name never changes the columns.
+ * The checkbox of the item shows or removes every column below the item. The mark and
+ * the name of the item open and close the item, so that a press on the name never changes
+ * the columns. The mark is the first part of the line, as in the tree of the Conditions pane.
  *
  * An item with only a part of its columns in the table is open at first, so that a person
  * sees which columns the checkbox stands for. Every other item is closed at first, so
@@ -39,9 +44,15 @@ interface Tree {
 function Parent({ label, name, columns, tree, children }: { label: string, name: string, columns: readonly Column[], tree: Tree, children: ReactNode }) {
   const state = checkState(tree.chosen, columns)
   const [open, setOpen] = useState(state === "mixed")
+  const toggle = (): void => {
+    setOpen(!open)
+  }
   return (
     <li>
       <div className="flex items-center gap-1.5">
+        <button type="button" aria-expanded={open} aria-label={label} onClick={toggle} className={`${MARK_PLACE} cursor-pointer`}>
+          <TreeMark open={open} />
+        </button>
         <CheckButton
           state={state}
           label={name}
@@ -49,21 +60,11 @@ function Parent({ label, name, columns, tree, children }: { label: string, name:
             tree.onChoose(pressed(tree.all, tree.chosen, columns))
           }}
         />
-        <button
-          type="button"
-          aria-expanded={open}
-          title={label}
-          onClick={() => {
-            setOpen(!open)
-          }}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 py-px text-left"
-        >
-          <span aria-hidden="true" className="w-2.5 flex-none text-[9px] text-gray-400">{open ? "▼" : "▶"}</span>
-          <span className="min-w-0 truncate">{label}</span>
-        </button>
+        {/* The button with the mark opens and closes the item for a reader who does not see the page. */}
+        <span title={label} onClick={toggle} className="min-w-0 flex-1 cursor-pointer truncate py-px">{label}</span>
         <span className={`flex-none text-xs tabular-nums ${state === "off" ? "text-gray-300" : "text-gray-500"}`}>{`${String(shownCount(tree.chosen, columns))} of ${String(columns.length)}`}</span>
       </div>
-      {open && <ul className="pl-[19px]">{children}</ul>}
+      {open && <ul className="pl-[18px]">{children}</ul>}
     </li>
   )
 }
@@ -72,10 +73,12 @@ function Parent({ label, name, columns, tree, children }: { label: string, name:
  * The checkbox of one column.
  *
  * @param name The name of the checkbox for a reader who does not see the page. The meta fields of two data types can have the same text.
+ * @param inTree Whether the checkbox is in a tree. The line then starts with the empty place of a mark, so that the checkbox is below the checkboxes of the items with a mark.
  */
-function Leaf({ column, text, name, tree }: { column: Column, text: string, name: string, tree: Tree }) {
+function Leaf({ column, text, name, tree, inTree = false }: { column: Column, text: string, name: string, tree: Tree, inTree?: boolean }) {
   return (
-    <li className="flex">
+    <li className="flex items-center gap-1.5">
+      {inTree && <span className={MARK_PLACE} />}
       <CheckButton
         state={checkState(tree.chosen, [column])}
         label={name}
@@ -94,7 +97,7 @@ function Leaf({ column, text, name, tree }: { column: Column, text: string, name
 function AvailabilityNodes({ nodes, tree }: { nodes: readonly DataTypeNode[], tree: Tree }) {
   return nodes.map((node) => {
     const label = labelOf(node, node.id)
-    if (node.child === undefined) return <Leaf key={node.id} column={{ kind: "availability", dataType: node.id }} text={label} name={`${label}: ${tree.availability}`} tree={tree} />
+    if (node.child === undefined) return <Leaf key={node.id} column={{ kind: "availability", dataType: node.id }} text={label} name={`${label}: ${tree.availability}`} tree={tree} inTree />
     const columns = nodeColumns(tree.metaFields, node, "availability")
     // A group without a data type has no column, so the tree does not show the group.
     if (columns.length === 0) return null
@@ -118,7 +121,7 @@ function MetaNodes({ nodes, tree }: { nodes: readonly DataTypeNode[], tree: Tree
         {node.child === undefined
           ? columns.map((column) => {
               const text = column.kind === "meta" && column.key !== "" ? column.key : EMPTY_TEXT
-              return <Leaf key={columnToken(column)} column={column} text={text} name={`${label}: ${text}`} tree={tree} />
+              return <Leaf key={columnToken(column)} column={column} text={text} name={`${label}: ${text}`} tree={tree} inTree />
             })
           : <MetaNodes nodes={node.child} tree={tree} />}
       </Parent>

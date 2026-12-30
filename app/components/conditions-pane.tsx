@@ -12,6 +12,8 @@ import { CheckLink } from "./check-link"
 import { formatCount } from "./counts"
 import { MODE_NAMES, NO_VALUE, fieldLabel, labelOf, valueText } from "./labels"
 import { Pane, PaneSection } from "./pane"
+import { STALE } from "./stale"
+import { TreeMark } from "./tree-mark"
 import { useStoredText } from "./use-stored-text"
 
 /** The number of values that a field lists before a person opens the other values. */
@@ -36,7 +38,7 @@ function Choice({ to, checked, text, count }: { to: string, checked: boolean, te
   return (
     <li className="flex items-center gap-2">
       <CheckLink to={to} checked={checked} title={text} muted={count === 0}>{text}</CheckLink>
-      {count !== null && <span className={`flex-none text-xs tabular-nums ${count === 0 ? "text-gray-300" : "text-gray-500"}`}>{formatCount(count)}</span>}
+      {count !== null && <span className={`flex-none text-xs tabular-nums ${count === 0 ? "text-gray-300" : "text-gray-500"} ${STALE}`}>{formatCount(count)}</span>}
     </li>
   )
 }
@@ -68,7 +70,10 @@ function DataTypeGroup({ label, selectedInside, children }: { label: string, sel
           setOpen(event.currentTarget.open)
         }}
       >
-        <summary className="cursor-pointer py-px marker:text-gray-400">{label}</summary>
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 py-px [&::-webkit-details-marker]:hidden">
+          <span className="flex w-3 flex-none items-center justify-center"><TreeMark open={open} /></span>
+          <span className="min-w-0 truncate">{label}</span>
+        </summary>
         <ul className="pl-[18px]">{children}</ul>
       </details>
     </li>
@@ -106,7 +111,6 @@ function DataTypes({ view, config, state, counts }: Shown & { counts: ValueCount
             role="radio"
             aria-checked={mode === state.dataTypes.mode}
             title={meaning}
-            preventScrollReset
             className={`border-r border-gray-300 px-2 py-0.5 whitespace-nowrap last:border-r-0 ${mode === state.dataTypes.mode ? "bg-view text-white" : "bg-white text-gray-600 hover:bg-view-tint"}`}
           >
             {name}
@@ -185,8 +189,8 @@ function SearchedValues(props: Values) {
   const label = labelOf(field, field.id)
   const [typed, setTyped] = useState("")
   const text = typed.trim()
-  // `null` for a request that failed.
-  const [data, setData] = useState<ValuesData | null | undefined>(undefined)
+  // The answer to the last request that ended, with the address of the request. The answer is `null` for a request that failed.
+  const [last, setLast] = useState<{ href: string, data: ValuesData | null } | null>(null)
   // The counts depend on the conditions, so the address changes with the conditions, and the pane asks again.
   const href = valuesHref(view, state, field.id, text)
   // The counts also depend on the selected patients while the condition on the selected patients is active.
@@ -196,9 +200,11 @@ function SearchedValues(props: Values) {
     if (text === "") return
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      requestValues(href, { selectedPatients: parseSelected(sentPatients) }, controller.signal).then(setData, () => {
+      requestValues(href, { selectedPatients: parseSelected(sentPatients) }, controller.signal).then((data) => {
+        setLast({ href, data })
+      }, () => {
         // The pane ends a request before the next request, and such a request is not a request that failed.
-        if (!controller.signal.aborted) setData(null)
+        if (!controller.signal.aborted) setLast({ href, data: null })
       })
     }, SEARCH_DELAY)
     return () => {
@@ -207,9 +213,11 @@ function SearchedValues(props: Values) {
     }
   }, [text, href, sentPatients])
 
-  // An answer for another text is not the answer for the text of the input.
+  // An answer for another text is not the answer for the text of the input. An answer for the same text and other conditions stays until the next answer, so that the values do not leave the pane for a moment.
+  const data = last?.data ?? null
   const answer = text !== "" && data?.status === "ready" && data.field === field.id && data.text === text ? data.values : null
-  const failed = text !== "" && data !== undefined && data?.status !== "ready"
+  // A request without values tells nothing about the next request, which has another address.
+  const failed = text !== "" && last?.href === href && data?.status !== "ready"
   const found = new Set(answer?.values.map((item) => item.value))
   const known = new Map(counts.selected.map((item) => [item.value, item.count]))
   // The values of a condition are in ascending order in a state.
@@ -298,7 +306,7 @@ function RangeField({ view, config, state, field }: Shown & { field: Field }) {
     if (limits.min === undefined || limits.max === undefined) return
     // The focus also leaves an input that a person did not change.
     if ((limits.min === null ? "" : String(limits.min)) === min && (limits.max === null ? "" : String(limits.max)) === max) return
-    void navigate(hrefOf(view, withRange(config, state, field.id, limits.min, limits.max)), { preventScrollReset: true })
+    void navigate(hrefOf(view, withRange(config, state, field.id, limits.min, limits.max)))
   }
 
   const input = (side: "min" | "max", name: string): ReactNode => (

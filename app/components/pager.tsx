@@ -5,6 +5,7 @@ import type { View } from "~/search/conditions"
 import { PAGE_SIZES, hrefOf, withTable, type UrlState } from "~/search/state"
 
 import { formatCount } from "./counts"
+import { STALE } from "./stale"
 
 function PageLink({ to, children }: { to: string | null, children: ReactNode }) {
   // A link that leads nowhere stays in its place, so that the other links do not move.
@@ -25,7 +26,7 @@ export function Pager({ view, state, page, lastPage, total }: { view: View, stat
   const first = total === 0 ? 0 : (page - 1) * pageSize + 1
   const last = Math.min(page * pageSize, total)
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-xs text-gray-500">
+    <div className={`flex flex-none flex-wrap items-center gap-x-4 gap-y-1 border-t border-gray-100 px-3 py-2 text-xs text-gray-500 ${STALE}`}>
       <p className="flex items-center gap-1">
         <span>Rows per page:</span>
         {PAGE_SIZES.map((size) => (size === pageSize

@@ -5,7 +5,7 @@ import { expectedCounts, expectedPatientRows, expectedSampleRows } from "../../a
 import type { Column, Conditions, Sort } from "../../app/search/conditions"
 
 import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectExampleData } from "./_data"
-import { columnTexts, headerLink, headerTexts, openScreen, viewLink } from "./_screen"
+import { columnBox, columnTexts, condition, headerLink, headerTexts, openScreen, scrolledDown, shownOpacity, tableScroller, viewLink, wheelOver } from "./_screen"
 
 const PATIENT_ID: Column = { kind: "field", field: "patientId" }
 const SAMPLE_ID: Column = { kind: "field", field: "sampleId" }
@@ -156,6 +156,102 @@ test("a link of the number of rows of a page shows that number of rows from the 
   await page.getByRole("link", { name: "10", exact: true }).click()
   await expect(page.getByText(`1–10 of ${count(ALL_SAMPLES)}`)).toBeVisible()
   expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0, 10))
+})
+
+test("the table scrolls in its place, and the header of the table, the counts, and the pages stay in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await openScreen(page, "/samples")
+  const scroller = tableScroller(page)
+  const header = page.locator("thead th").nth(1)
+  const firstRow = page.locator("tbody tr").first()
+  const lastRow = page.locator("tbody tr").last()
+  const top = (await header.boundingBox())?.y
+  await expect(firstRow).toBeInViewport()
+  await expect(lastRow).not.toBeInViewport()
+
+  // A person scrolls the table with the wheel of the mouse.
+  await wheelOver(page, scroller, "down")
+  await lastRow.scrollIntoViewIfNeeded()
+  await expect(lastRow).toBeInViewport()
+  await expect(firstRow).not.toBeInViewport()
+  // The table scrolls, and the window does not.
+  expect(await page.evaluate(() => [window.scrollY, document.documentElement.scrollHeight <= window.innerHeight])).toEqual([0, true])
+  expect((await header.boundingBox())?.y).toBe(top)
+  await expect(page.getByText(`${count(ALL_SAMPLES)} / ${count(ALL_SAMPLES)} samples`)).toBeInViewport()
+  await expect(page.getByRole("navigation", { name: "Pages" })).toBeInViewport()
+  await expect(page.getByRole("complementary", { name: "Columns" }).getByRole("heading", { name: "Columns" })).toBeInViewport()
+
+  // The table has more columns than its place is wide, and scrolls to the last column in the same place.
+  const lastHeader = page.locator("thead th").last()
+  await expect(lastHeader).not.toBeInViewport()
+  await wheelOver(page, scroller, "right")
+  await lastHeader.scrollIntoViewIfNeeded()
+  await expect(lastHeader).toBeInViewport()
+  expect(await page.evaluate(() => [window.scrollX, document.documentElement.scrollWidth <= window.innerWidth])).toEqual([0, true])
+})
+
+test("the table shows its first row after it gets other rows, and stays at its place after a change of the columns", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await openScreen(page, "/samples")
+  const scroller = tableScroller(page)
+  const down = async (): Promise<void> => {
+    await page.locator("tbody tr").last().scrollIntoViewIfNeeded()
+    expect(await scrolledDown(scroller)).toBeGreaterThan(0)
+  }
+
+  // The same rows in other columns.
+  await down()
+  const before = await scrolledDown(scroller)
+  await columnBox(page, "Sex").click()
+  await expect.poll(() => headerTexts(page)).not.toContain("Sex")
+  expect(await scrolledDown(scroller)).toBe(before)
+
+  // The rows in another order. The page of the table is the first page before and after each of the next two changes, so only the change itself tells the table of other rows.
+  await headerLink(page, "Age").click()
+  await expect(page.locator("thead th[aria-sort=ascending]")).toHaveText(/Age/)
+  await expect.poll(() => scrolledDown(scroller)).toBe(0)
+
+  // The rows of other conditions.
+  await down()
+  await condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true }).click()
+  await expectCounts(page, conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] }))
+  expect(await scrolledDown(scroller)).toBe(0)
+
+  // The rows of another page.
+  await down()
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Next" }).click()
+  await expect(page.getByRole("navigation", { name: "Pages" })).toContainText("Page 2 of")
+  await expect.poll(() => scrolledDown(scroller)).toBe(0)
+})
+
+test("while a view waits for a result, the counts and the rows of the result before are pale, and the choices of the conditions are not", async ({ page }) => {
+  await page.route((url) => url.pathname === "/result/samples" && url.search.includes("v.sex"), async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    await route.continue()
+  })
+  await openScreen(page, "/samples")
+  const male = condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true })
+  const stale = [
+    page.getByText(`${count(ALL_SAMPLES)} / ${count(ALL_SAMPLES)} samples`),
+    page.locator("tbody tr").first(),
+    page.getByRole("navigation", { name: "Pages" }),
+    // The count next to a choice.
+    male.locator("xpath=following-sibling::span"),
+  ]
+  const current = [male, page.getByRole("list", { name: "Conditions of the result" }), columnBox(page, "Sex")]
+  for (const part of stale) expect(await shownOpacity(part)).toBe(1)
+
+  await male.click()
+  // The choice and the condition above the table change at once.
+  await expect(male).toBeChecked()
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "true")
+  for (const part of stale) await expect.poll(() => shownOpacity(part)).toBe(0.6)
+  for (const part of current) expect(await shownOpacity(part)).toBe(1)
+
+  await expectCounts(page, conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] }))
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false")
+  await expect.poll(() => shownOpacity(page.locator("tbody tr").first())).toBe(1)
+  await expect.poll(() => shownOpacity(male.locator("xpath=following-sibling::span"))).toBe(1)
 })
 
 test("the table of a view is the same after a visit to the other view", async ({ page }) => {

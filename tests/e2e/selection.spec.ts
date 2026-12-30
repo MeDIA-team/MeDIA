@@ -52,7 +52,8 @@ test("a press on the checkbox of a row selects the patient, and the selected pat
   const bar = selectionBar(page, "patients")
   await expectSelected(page, "patients", 0)
   await expect(selectedPatientsText(page)).toHaveText("Selected patients: 0")
-  await expect(bar.getByRole("button")).toHaveText(["Select all"])
+  // The button that selects all rows has the number of rows that match the conditions.
+  await expect(bar.getByRole("button")).toHaveText([`Select all ${count(ALL_PATIENTS)}`])
   await expect(bar.getByRole("link")).toHaveCount(0)
   // The checkbox of a row is the first cell of the row, and the rows are in the order of the patient ids.
   expect(await page.locator("tbody tr td:first-child").getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => box.getAttribute("aria-label")))).toEqual(FIRST_PAGE.map((id) => `Select the patient ${id}`))
@@ -63,7 +64,7 @@ test("a press on the checkbox of a row selects the patient, and the selected pat
   await expect(selectedPatientsText(page)).toHaveText("Selected patients: 2")
   expect(await rowStates(page)).toEqual(FIRST_PAGE.map((id) => id === first || id === third))
   expect(await storedSelection(page, "patients")).toEqual([third, first])
-  await expect(bar.getByRole("button")).toHaveText(["Select all", "Clear the selection", "Export TSV (2 selected patients)"])
+  await expect(bar.getByRole("button")).toHaveText([`Select all ${count(ALL_PATIENTS)}`, "Clear the selection", "Export TSV (2 selected patients)"])
 
   // A second press removes the patient.
   await rowBox(page, "patients", third).click()
@@ -131,6 +132,8 @@ test("Select all adds every patient that matches the conditions, also of the oth
   await openScreen(page, "/patients?v.sex=Male&p.page=2")
   // The selected patient does not match the condition, and still counts.
   await expectSelected(page, "patients", 1)
+  // The number of the button is the number of matching patients of every page, and not of the page or of the selected patients.
+  await expect(selectionBar(page, "patients").getByRole("button", { name: "Select all" })).toHaveText(`Select all ${count(MALE_PATIENTS.length)}`)
   const [request] = await Promise.all([
     page.waitForRequest((one) => new URL(one.url()).pathname === "/matching-ids/patients"),
     selectionBar(page, "patients").getByRole("button", { name: "Select all" }).click(),
@@ -174,7 +177,7 @@ test("Undo returns to the selected patients from before Select all and from befo
   await expect(selectedPatientsText(page)).toHaveText("Selected patients: 0")
   expect(await storedSelection(page, "patients")).toEqual([])
   expect(await rowStates(page)).toEqual(Array.from({ length: 30 }, () => false))
-  await expect(bar.getByRole("button")).toHaveText(["Select all", "Undo"])
+  await expect(bar.getByRole("button")).toHaveText([`Select all ${count(MALE_PATIENTS.length)}`, "Undo"])
   await undo.click()
   await expectSelected(page, "patients", 2)
   expect(await storedSelection(page, "patients")).toEqual([second, first])
@@ -259,6 +262,9 @@ test("the condition on the selected patients matches no sample without a selecte
   await expect(page.getByText("No patient is selected, so no sample matches the condition on the selected patients. Select patients in the Patients view, or remove the condition.")).toBeVisible()
   expect(await chipTexts(page)).toEqual(["Selected patients: 0"])
   await expect(page.locator("tbody tr")).toHaveCount(0)
+  // Without a matching sample, the view has no row to select.
+  await expect(selectionBar(page, "samples").getByRole("button", { name: "Select all" })).toHaveText("Select all 0")
+  await expect(selectionBar(page, "samples").getByRole("button", { name: "Select all" })).toBeDisabled()
 
   // The Patients view has the same URL, and lists every patient.
   await viewLink(page, "Patients").click()
@@ -399,7 +405,7 @@ test("the Samples view selects samples, and Select all adds the samples of the s
   expect(await storedSelection(page, "samples")).toEqual([hidden, samples[1], ...samples.filter((_, index) => index !== 1)])
   expect(await rowStates(page)).toEqual(samples.map(() => true))
   // The line of the selected samples has no link to the samples of the selected patients.
-  await expect(selectionBar(page, "samples").getByRole("button")).toHaveText(["Select all", "Clear the selection", "Undo", `Export TSV (${count(samples.length + 1)} selected samples)`])
+  await expect(selectionBar(page, "samples").getByRole("button")).toHaveText([`Select all ${count(samples.length)}`, "Clear the selection", "Undo", `Export TSV (${count(samples.length + 1)} selected samples)`])
   await expect(selectionBar(page, "samples").getByRole("link")).toHaveCount(0)
 
   await selectionBar(page, "samples").getByRole("button", { name: "Clear the selection" }).click()

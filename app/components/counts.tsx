@@ -1,6 +1,8 @@
 import type { View } from "~/search/conditions"
 import type { Counts } from "~/search/counts.server"
 
+import { STALE } from "./stale"
+
 /** A number in the form that the views show, for example `2,168`. */
 export function formatCount(count: number): string {
   return count.toLocaleString("en-US")
@@ -53,7 +55,7 @@ export function CountsSummary({ view, counts }: { view: View, counts: Counts }) 
   const patients = <Count key="patients" matching={counts.patients} all={counts.allPatients} unit="patients" />
   const samples = <Count key="samples" matching={counts.samples} all={counts.allSamples} unit="samples" />
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div className={`flex flex-wrap items-center gap-x-5 gap-y-2 ${STALE}`}>
       {view === "patients" ? [patients, samples] : [samples, patients]}
     </div>
   )

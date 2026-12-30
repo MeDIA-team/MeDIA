@@ -69,6 +69,10 @@ export function linkState(data: Ready, next: { pathname: string, search: string 
  * Each of the two TSV exports has its button next to the number of its rows: all
  * matching rows next to the counts, and the selected rows in the line of the selected rows.
  *
+ * The result has the height of its place in the window. The two panes and the table
+ * scroll one by one, so that the conditions, the counts, the selected rows, and the pages
+ * of the table stay in sight while a person reads the rows.
+ *
  * @param patientsText The text of the storage with the selected patients whose ids the request of the result had, or `null` for a request without ids.
  */
 function Result({ data, result, state, patientsText }: { data: Ready, result: ViewResult, state: UrlState, patientsText: string | null }) {
@@ -92,7 +96,7 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
     const href = hrefAfterColumns(view, state, chosen)
     if (href === null) void revalidate()
     // The change of the columns is not a step of the history, so the change of the sort order is not a step either.
-    else void navigate(href, { replace: true, preventScrollReset: true })
+    else void navigate(href, { replace: true })
   }, [inTable, stored, view, state, chosen, revalidate, navigate])
 
   const choose = (columns: readonly Column[]): void => {
@@ -138,18 +142,19 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
   )
 
   return (
-    <div className="grid grid-cols-[290px_minmax(0,1fr)_230px] items-start gap-3">
+    <div className="grid h-full grid-cols-[290px_minmax(0,1fr)_230px] grid-rows-[minmax(0,1fr)] items-start gap-3">
       <ConditionsPane view={view} config={config} state={state} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} />
-      <section className="rounded-lg border border-gray-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-gray-100 px-3 py-2">
+      <section className="flex max-h-full flex-col rounded-lg border border-gray-200 bg-white">
+        <div className="flex flex-none flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-gray-100 px-3 py-2">
           <CountsSummary view={view} counts={result.counts} />
           {exportOf("matching")}
         </div>
-        {exportFailed && <p role="alert" className="border-b border-gray-100 px-3 py-2 text-xs text-red-700">{EXPORT_PROBLEM_TEXT}</p>}
+        {exportFailed && <p role="alert" className="flex-none border-b border-gray-100 px-3 py-2 text-xs text-red-700">{EXPORT_PROBLEM_TEXT}</p>}
         <ConditionChips view={view} config={config} state={state} selectedPatients={patients.ids.size} />
         <SelectionBar
           view={view}
           count={selection.ids.size}
+          matching={matching}
           selectingAll={selection.selectingAll}
           canUndo={selection.canUndo}
           problem={selection.problem}
@@ -159,7 +164,7 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
           onClear={selection.clear}
           onUndo={selection.undo}
         />
-        <DataTable config={config} state={state} result={result} selection={selection} noSelectedPatient={view === "samples" && state.selectedPatients && patients.ids.size === 0} />
+        <DataTable config={config} state={state} result={result} rowsOf={hrefOf(view, data.state)} selection={selection} noSelectedPatient={view === "samples" && state.selectedPatients && patients.ids.size === 0} />
         <Pager view={view} state={state} page={result.page} lastPage={result.lastPage} total={matching} />
       </section>
       <ColumnsPane view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={choose} />
@@ -204,15 +209,20 @@ function Content({ data, state, patientsText }: { data: ViewData, state: UrlStat
   }
 }
 
-/** The frame of a view, in the colors of the view: the bar at the top, and the content. */
+/**
+ * The frame of a view, in the colors of the view: the bar at the top, and the content.
+ *
+ * The frame has the height of the window, and the bar stays at the top. A content that
+ * is higher than its place scrolls below the bar.
+ */
 function Frame({ view, hrefs, busy, children }: { view: View, hrefs: Record<View, string>, busy: boolean, children: ReactNode }) {
   // The HTML of the server has no number, because only the browser has the selected patients.
   const hydrated = useHydrated()
   const patients = useStoredSelection("patients")
   return (
-    <div data-view={view} className="min-h-screen bg-gray-100 text-[13px] leading-snug text-gray-800">
+    <div data-view={view} className="flex h-dvh flex-col bg-gray-100 text-[13px] leading-snug text-gray-800">
       <TopBar view={view} hrefs={hrefs} selectedPatients={hydrated ? patients.ids.size : null} />
-      <main className={`p-3 transition-opacity ${busy ? "opacity-60" : ""}`} aria-busy={busy}>
+      <main className="group/view min-h-0 flex-1 overflow-y-auto p-3" aria-busy={busy}>
         {children}
       </main>
     </div>

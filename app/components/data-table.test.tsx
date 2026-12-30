@@ -28,12 +28,12 @@ function samples(columns: Column[], rows: SampleRow[]): ViewResult {
 
 /** @param selected The ids of the selected rows. */
 function table(result: ViewResult, state: UrlState = emptyState(), config: Config = CONFIG, selected: readonly string[] = [], noSelectedPatient = false): string {
-  return render(<DataTable config={config} state={state} result={result} selection={{ ids: new Set(selected), press: () => undefined }} noSelectedPatient={noSelectedPatient} />)
+  return render(<DataTable config={config} state={state} result={result} rowsOf="/rows" selection={{ ids: new Set(selected), press: () => undefined }} noSelectedPatient={noSelectedPatient} />)
 }
 
 /** The rows of the body: the attributes of the row, and the HTML of each cell. */
 function rowsOf(html: string): { attributes: string, cells: string[] }[] {
-  const body = /<tbody>(.*)<\/tbody>/s.exec(html)?.[1] ?? ""
+  const body = /<tbody[^>]*>(.*)<\/tbody>/s.exec(html)?.[1] ?? ""
   return [...body.matchAll(/<tr([^>]*)>(.*?)<\/tr>/gs)].map(([, attributes = "", row = ""]) => ({ attributes, cells: [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map(([, cell = ""]) => cell) }))
 }
 

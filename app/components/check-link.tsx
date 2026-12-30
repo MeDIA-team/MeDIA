@@ -20,8 +20,6 @@ export function CheckLink({ to, checked, title, muted = false, wrap = false, chi
       role="checkbox"
       aria-checked={checked}
       title={title}
-      // The view stays at its place, so that a person sees the choice that changed.
-      preventScrollReset
       onKeyDown={(event) => {
         // A link follows only the Enter key, and a checkbox changes with the Space key.
         if (event.key !== " ") return

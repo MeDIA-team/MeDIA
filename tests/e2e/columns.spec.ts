@@ -6,7 +6,7 @@ import { expectedPatientRows, expectedSampleRows } from "../../app/search/_model
 import type { Column, Sort } from "../../app/search/conditions"
 
 import { ALL_COLUMNS, CONFIG, META_FIELDS, SAMPLES, expectExampleData } from "./_data"
-import { availabilityTexts, columnBox, columnBoxesOf, columnTexts, columnsPane, columnsSection, headerTexts, openScreen, treeToggle, viewLink } from "./_screen"
+import { availabilityTexts, columnBox, columnBoxesOf, columnTexts, columnsPane, columnsSection, headerLink, headerTexts, openScreen, storeColumns, tableScroller, treeToggle, viewLink } from "./_screen"
 
 /** The key of the local storage that has the columns of the Samples view. */
 const SAMPLES_KEY = "media.columns.samples"
@@ -150,8 +150,9 @@ test("the tree of the data availability has a checkbox for each data type, and t
   expect(await availabilityTexts(page, "Skin image")).toEqual(rows.map((row) => row.cells[0]))
   await expect(columnBox(page, "Data availability of Category A")).toHaveAttribute("aria-checked", "mixed")
 
-  // A press on the name of a group closes the group, and does not change the columns.
-  await treeToggle(page, AVAILABILITY, "Category A").click()
+  // A press on the name of a group closes the group as a press on the mark, and does not change the columns.
+  await tree.getByText("Category A", { exact: true }).click()
+  await expect(treeToggle(page, AVAILABILITY, "Category A")).toHaveAttribute("aria-expanded", "false")
   await expect(columnBox(page, "Skin image: Data availability")).toHaveCount(0)
   await expect(columnBox(page, "Data availability of Category A")).toHaveAttribute("aria-checked", "mixed")
   expect(await headerTexts(page)).toEqual([...headersOf(FIRST_OF_SAMPLES), "Skin image"])
@@ -274,7 +275,7 @@ test("an item with a part of its columns in the table is open when the view open
   await openScreen(page, "/samples")
   // A table has the columns of a data type next to each other: the data availability, and then the meta fields.
   expect(await headerTexts(page)).toEqual(["Sex", "Skin image", "RNA-seq", "処方 (Medication data)", "処方 (Medication data): File Path"])
-  const toggles = (section: string) => columnsSection(page, section).locator("button[aria-expanded]").evaluateAll((buttons) => buttons.map((button) => [button.getAttribute("title"), button.getAttribute("aria-expanded")]))
+  const toggles = (section: string) => columnsSection(page, section).locator("button[aria-expanded]").evaluateAll((buttons) => buttons.map((button) => [button.getAttribute("aria-label"), button.getAttribute("aria-expanded")]))
   expect(await toggles(AVAILABILITY)).toEqual([
     ["Category A", "true"],
     // Every data type of this group is in the table, so the checkbox of the group tells the columns.
@@ -288,6 +289,23 @@ test("an item with a part of its columns in the table is open when the view open
     ["処方 (Medication data)", "false"],
     ["Category C", "false"],
   ])
+})
+
+test("the header of a data availability column has a short label on one line, and a long label on more lines, in a table that is wider than its place", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await openScreen(page, "/samples")
+  await storeColumns(page, "samples", [...FIELDS.map((column) => `f:${column.field}`), "a:skinImage", "a:RNAseq", "a:medicationData"])
+  await openScreen(page, "/samples")
+  expect(await headerTexts(page)).toEqual([...headersOf(FIELDS), "Skin image", "RNA-seq", "処方 (Medication data)"])
+  expect(await tableScroller(page).evaluate((part) => part.scrollWidth > part.clientWidth)).toBe(true)
+
+  const sizeOf = async (name: string) => await headerLink(page, name).boundingBox() ?? { width: 0, height: 0 }
+  const line = (await sizeOf("Sex")).height
+  expect(line).toBeGreaterThan(0)
+  // A label with a hyphen and a label with a space are shorter than the width of a header, and stay on one line.
+  expect((await sizeOf("RNA-seq")).height).toBeLessThan(line * 1.5)
+  expect((await sizeOf("Skin image")).height).toBeLessThan(line * 1.5)
+  expect((await sizeOf("処方 (Medication data)")).height).toBeGreaterThan(line * 1.5)
 })
 
 test("the table has the default order from the first page after the column of its sort order leaves the table", async ({ page }) => {

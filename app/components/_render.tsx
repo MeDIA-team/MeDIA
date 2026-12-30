@@ -100,6 +100,7 @@ export function checkButtonsIn(html: string): RenderedCheckButton[] {
 }
 
 export interface RenderedToggle {
+  /** The name of the button for a reader who does not see the page, or the text of a button without such a name. */
   text: string
   open: boolean
 }
@@ -107,7 +108,7 @@ export interface RenderedToggle {
 /** The buttons of the HTML that open and close a part, in the order of the HTML. */
 export function togglesIn(html: string): RenderedToggle[] {
   return [...html.matchAll(/<button\b([^>]*aria-expanded="[^"]*"[^>]*)>(.*?)<\/button>/gs)].map(([, attributes = "", content = ""]) => ({
-    text: textOf(content).replace(/^[▶▼]\s*/, ""),
+    text: attributes.includes("aria-label=") ? attribute(attributes, "aria-label") : textOf(content),
     open: attribute(attributes, "aria-expanded") === "true",
   }))
 }

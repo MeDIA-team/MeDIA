@@ -21,7 +21,7 @@ const VIEWS: readonly { view: View, name: string }[] = [
  */
 export function TopBar({ view, hrefs, selectedPatients }: { view: View, hrefs: Record<View, string>, selectedPatients: number | null }) {
   return (
-    <header className="flex h-[46px] items-stretch gap-5 bg-view px-4 text-white">
+    <header className="flex h-[46px] flex-none items-stretch gap-5 bg-view px-4 text-white">
       <h1 className="self-center text-[17px] font-semibold tracking-wide">MeDIA</h1>
       <nav className="flex gap-0.5" aria-label="Views">
         {VIEWS.map((item) => (

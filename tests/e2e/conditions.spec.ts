@@ -5,7 +5,7 @@ import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedSa
 import type { Conditions, DataTypeMode, View } from "../../app/search/conditions"
 
 import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectExampleData } from "./_data"
-import { chipTexts, choicesOf, columnTexts, condition, openScreen, viewLink, type Choice } from "./_screen"
+import { chipTexts, choicesOf, columnTexts, condition, openScreen, scrolledDown, viewLink, wheelOver, type Choice } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
 
@@ -104,19 +104,30 @@ test("the Space key changes a choice that has the focus", async ({ page }) => {
   await expectCounts(page, MALE)
 })
 
-test("the view stays at its place after a change of a condition, so that a person sees the choice that changed", async ({ page }) => {
+test("the Conditions pane scrolls in its place, and stays there after a change of a condition, so that a person sees the choice that changed", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 })
   await openScreen(page, "/samples")
+  const pane = page.getByRole("complementary", { name: "Conditions" })
   const other = condition(page, "Disease category").getByRole("checkbox", { name: "Other", exact: true })
+  await expect(other).not.toBeInViewport()
+  // A person scrolls the pane with the wheel of the mouse.
+  await wheelOver(page, pane, "down")
   await other.scrollIntoViewIfNeeded()
-  const before = await page.evaluate(() => window.scrollY)
+  const before = await scrolledDown(pane)
   expect(before).toBeGreaterThan(0)
+  // The pane scrolls, and the window does not: the counts above the table stay in sight.
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await expectCounts(page, conditions())
+  await expect(page.getByText(`${count(ALL_SAMPLES)} / ${count(ALL_SAMPLES)} samples`)).toBeInViewport()
+  // The title of the pane stays at the top of the pane.
+  await expect(pane.getByRole("heading", { name: "Conditions" })).toBeInViewport()
 
   await other.click()
   await expect(page).toHaveURL(/\/samples\?v\.diseaseCategory=Other$/)
   await expect(other).toBeChecked()
   await expectCounts(page, conditions({ values: [{ field: "diseaseCategory", values: ["Other"], noValue: false }] }))
-  expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  expect(await scrolledDown(pane)).toBe(before)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
 
 test("a field lists its first values, a button shows the other values, and a selected value is always in sight", async ({ page }) => {
@@ -373,6 +384,52 @@ test("the Conditions pane tells that the values are not available if the web ser
     await expect(aid.getByRole("status")).toHaveText("The values are not available. Open the page again.")
     expect(await choicesOf(aid)).toEqual([])
   }
+})
+
+test("the text about values that are not available leaves the pane after a person enters another text", async ({ page }) => {
+  let requests = 0
+  await page.route((url) => url.pathname === "/values", async (route) => {
+    requests += 1
+    if (requests === 1) {
+      await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" })
+      return
+    }
+    // The answer for the second text arrives late, so that the test sees the pane during the wait.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await route.continue()
+  })
+  await openScreen(page, "/samples")
+  const aid = condition(page, "AID")
+  const input = page.getByRole("searchbox", { name: "Find a value of AID" })
+  await input.fill("abc")
+  await expect(aid.getByRole("status")).toHaveText("The values are not available. Open the page again.")
+
+  await input.fill("ab")
+  await expect(aid.getByRole("status")).toHaveText("Searching…")
+  await expect.poll(() => requests).toBe(2)
+  // The pane waits for the answer, and does not repeat the text of the request that failed.
+  await expect(aid.getByRole("status")).toHaveText("Searching…")
+  const found = expectedFieldValues(SAMPLES, "samples", conditions(), "patientId", { contains: "ab", limit: LISTED })
+  expect(found.values.length).toBeGreaterThan(0)
+  await expect(page.getByRole("list", { name: "Values of AID that contain the text" }).getByRole("checkbox")).toHaveCount(found.values.length)
+  await expect(aid.getByText("The values are not available.")).toHaveCount(0)
+})
+
+test("the pane does not keep the found values of the conditions before if the web server does not return the values of the changed conditions", async ({ page }) => {
+  await page.route((url) => url.pathname === "/values" && url.search.includes("v.sex"), async (route) => {
+    await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" })
+  })
+  await openScreen(page, "/samples")
+  const aid = condition(page, "AID")
+  const list = page.getByRole("list", { name: "Values of AID that contain the text" })
+  await page.getByRole("searchbox", { name: "Find a value of AID" }).fill("ab")
+  await expect(list.getByRole("checkbox").first()).toBeVisible()
+
+  // The counts of the found values belong to the conditions before the change.
+  await condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true }).click()
+  await expect(page).toHaveURL(/\/samples\?v\.sex=Male$/)
+  await expect(aid.getByRole("status")).toHaveText("The values are not available. Open the page again.")
+  await expect(list).toHaveCount(0)
 })
 
 test("the counts of the found values use the conditions of the other fields, also after the conditions change", async ({ page }) => {

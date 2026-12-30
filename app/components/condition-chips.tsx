@@ -67,7 +67,7 @@ export function ConditionChips({ view, config, state, selectedPatients }: { view
   const chips = chipsOf(view, config, state, selectedPatients)
   if (chips.length === 0) return null
   return (
-    <div className="flex flex-wrap items-center gap-1.5 border-b border-gray-100 px-3 py-2">
+    <div className="flex flex-none flex-wrap items-center gap-1.5 border-b border-gray-100 px-3 py-2">
       <ul aria-label="Conditions of the result" className="contents">
         {chips.map((chip) => {
           const all = chip.values.join(", ")
@@ -75,14 +75,14 @@ export function ConditionChips({ view, config, state, selectedPatients }: { view
           return (
             <li key={chip.field === null ? "selected" : `field:${chip.field}`} title={`${chip.name}: ${all}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-view-line bg-view-tint py-px pr-1 pl-2.5 text-xs">
               <span className="min-w-0 truncate">{`${chip.name}: ${more > 0 ? `${chip.values.slice(0, CHIP_VALUES).join(", ")} +${more}` : all}`}</span>
-              <Link to={chip.href} aria-label={`Remove the condition of ${chip.name}`} preventScrollReset className="flex size-4 flex-none items-center justify-center rounded-full text-gray-500 hover:bg-view hover:text-white">
+              <Link to={chip.href} aria-label={`Remove the condition of ${chip.name}`} className="flex size-4 flex-none items-center justify-center rounded-full text-gray-500 hover:bg-view hover:text-white">
                 <span aria-hidden="true">×</span>
               </Link>
             </li>
           )
         })}
       </ul>
-      <Link to={hrefOf(view, withoutConditions(state))} preventScrollReset className="text-xs text-view hover:underline">Clear all</Link>
+      <Link to={hrefOf(view, withoutConditions(state))} className="text-xs text-view hover:underline">Clear all</Link>
     </div>
   )
 }

@@ -8,6 +8,7 @@ import type { Column, View } from "~/search/conditions"
 
 import { checkButtonsIn, groupOf, textOf, togglesIn } from "./_render"
 import { ColumnsPane } from "./columns-pane"
+import { TreeMark } from "./tree-mark"
 
 const CONFIG = exampleConfig()
 const META_FIELDS: MetaFields = [
@@ -32,6 +33,13 @@ function boxes(html: string, section: string): [string, string][] {
 /** The text of a section of the pane. The pane has no element around a section, so the text of the last section ends with the button after the section. */
 function sectionText(html: string, section: string): string {
   return textOf(groupOf(html, section)).replace(/ Reset the columns$/, "")
+}
+
+/** For each button that opens and closes an item: whether the item is open, and whether the mark of the button is the mark of an open item or of a closed item. */
+function marksIn(html: string): [boolean, string][] {
+  const open = renderToStaticMarkup(<TreeMark open />)
+  const closed = renderToStaticMarkup(<TreeMark open={false} />)
+  return [...html.matchAll(/<button\b[^>]*aria-expanded="(true|false)"[^>]*>(.*?)<\/button>/gs)].map(([, expanded, content]) => [expanded === "true", content === open ? "open" : content === closed ? "closed" : "other"])
 }
 
 /** The names of the sections of the pane, in the order of the pane. */
@@ -69,7 +77,22 @@ describe("ColumnsPane", () => {
         { name: "Blood test: Data availability", text: "Blood test", state: "off" },
       ])
       // The count of a group is the number of its data types in the table, of all its data types.
-      expect(sectionText(html, "Data availability")).toBe("Data availability ▶ Microbiome 0 of 2 Blood test")
+      expect(sectionText(html, "Data availability")).toBe("Data availability Microbiome 0 of 2 Blood test")
+    })
+
+    it("has the button that opens a group before the checkbox and the name of the group, and the checkbox of a data type outside a group after the empty place of such a button", () => {
+      const html = groupOf(pane(defaultColumns(CONFIG, "samples")), "Data availability")
+      const [group = "", outside = ""] = [...html.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, item = ""]) => item)
+      const places = ["aria-expanded=", "role=\"checkbox\"", ">Microbiome<"].map((part) => group.indexOf(part))
+      expect(places.every((place) => place >= 0)).toBe(true)
+      expect(places).toEqual([...places].sort((a, b) => a - b))
+      // The name is not a button, so that a reader who does not see the page meets one button for the group.
+      expect(togglesIn(group)).toHaveLength(1)
+      expect(outside).toMatch(/^<span class="[^"]*"><\/span><button\b[^>]*role="checkbox"/)
+      // A field is not in a tree, so its checkbox is the first part of the line.
+      const fields = [...groupOf(pane([]), "Fields").matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, item = ""]) => item)
+      expect(fields).toHaveLength(5)
+      expect(fields.every((item) => item.startsWith("<button"))).toBe(true)
     })
 
     it("opens a group with only a part of its data types in the table, and marks the group as mixed", () => {
@@ -81,14 +104,14 @@ describe("ColumnsPane", () => {
         ["Metagenome Sequencing: Data availability", "on"],
         ["Blood test: Data availability", "off"],
       ])
-      expect(sectionText(html, "Data availability")).toBe("Data availability ▼ Microbiome 1 of 2 16S Sequencing Metagenome Sequencing Blood test")
+      expect(sectionText(html, "Data availability")).toBe("Data availability Microbiome 1 of 2 16S Sequencing Metagenome Sequencing Blood test")
     })
 
     it("keeps a group with all its data types in the table closed, and marks the group as on, without the meta fields", () => {
       const html = pane([available("16sSequencing"), available("metagenomeSequencing"), available("bloodTest")])
       expect(togglesIn(groupOf(html, "Data availability"))).toEqual([{ text: "Microbiome", open: false }])
       expect(boxes(html, "Data availability")).toEqual([["Data availability of Microbiome", "on"], ["Blood test: Data availability", "on"]])
-      expect(sectionText(html, "Data availability")).toBe("Data availability ▶ Microbiome 2 of 2 Blood test")
+      expect(sectionText(html, "Data availability")).toBe("Data availability Microbiome 2 of 2 Blood test")
       // The meta fields of the data types are not in the table, so the other tree is off.
       expect(boxes(html, "Meta fields")).toEqual([["Meta fields of Microbiome", "off"], ["Meta fields of Blood test", "off"]])
     })
@@ -111,7 +134,7 @@ describe("ColumnsPane", () => {
         ["Data availability of Inner", "on"],
         ["16S Sequencing: Data availability", "off"],
       ])
-      expect(sectionText(html, "Data availability")).toBe("Data availability ▼ Outer 1 of 2 ▶ Inner 1 of 1 16S Sequencing")
+      expect(sectionText(html, "Data availability")).toBe("Data availability Outer 1 of 2 Inner 1 of 1 16S Sequencing")
       expect(html).not.toContain("Empty")
     })
 
@@ -136,7 +159,7 @@ describe("ColumnsPane", () => {
       expect(togglesIn(groupOf(html, "Meta fields"))).toEqual([{ text: "Microbiome", open: false }, { text: "Blood test", open: false }])
       expect(boxes(html, "Meta fields")).toEqual([["Meta fields of Microbiome", "off"], ["Meta fields of Blood test", "off"]])
       // The count of an item is the number of its meta fields in the table, of all its meta fields.
-      expect(sectionText(html, "Meta fields")).toBe("Meta fields ▶ Microbiome 0 of 2 ▶ Blood test 0 of 1")
+      expect(sectionText(html, "Meta fields")).toBe("Meta fields Microbiome 0 of 2 Blood test 0 of 1")
     })
 
     it("opens an item with only a part of its meta fields in the table, down to the data type, and marks the items as mixed", () => {
@@ -154,7 +177,9 @@ describe("ColumnsPane", () => {
         { name: "Meta fields of Blood test", text: "", state: "off" },
       ])
       // The data type Metagenome Sequencing has no meta field, so the tree does not show the data type.
-      expect(sectionText(html, "Meta fields")).toBe("Meta fields ▼ Microbiome 1 of 2 ▼ 16S Sequencing 1 of 2 filepath library ▶ Blood test 0 of 1")
+      expect(sectionText(html, "Meta fields")).toBe("Meta fields Microbiome 1 of 2 16S Sequencing 1 of 2 filepath library Blood test 0 of 1")
+      // The mark of each item tells whether the item is open.
+      expect(marksIn(groupOf(html, "Meta fields"))).toEqual([[true, "open"], [true, "open"], [false, "closed"]])
       // A meta field in the table does not change the tree of the data availability.
       expect(boxes(html, "Data availability")).toEqual([["Data availability of Microbiome", "off"], ["Blood test: Data availability", "off"]])
     })
@@ -163,7 +188,7 @@ describe("ColumnsPane", () => {
       const html = pane([meta("16sSequencing", "filepath"), meta("16sSequencing", "library")])
       expect(togglesIn(groupOf(html, "Meta fields"))).toEqual([{ text: "Microbiome", open: false }, { text: "Blood test", open: false }])
       expect(boxes(html, "Meta fields")).toEqual([["Meta fields of Microbiome", "on"], ["Meta fields of Blood test", "off"]])
-      expect(sectionText(html, "Meta fields")).toBe("Meta fields ▶ Microbiome 2 of 2 ▶ Blood test 0 of 1")
+      expect(sectionText(html, "Meta fields")).toBe("Meta fields Microbiome 2 of 2 Blood test 0 of 1")
     })
 
     it("opens a group with a data type that is on and a data type that is off, and keeps the two data types closed", () => {

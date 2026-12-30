@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
 import { exampleConfig } from "~/data-files/_config"
@@ -8,6 +9,7 @@ import type { FieldCounts, ValueCounts } from "~/search/view.server"
 
 import { checkboxesIn, groupOf, radiosIn, render, textOf } from "./_render"
 import { ConditionsPane, FIRST_VALUES } from "./conditions-pane"
+import { TreeMark } from "./tree-mark"
 
 const CONFIG = exampleConfig()
 
@@ -218,6 +220,9 @@ describe("the condition on data types", () => {
     config.selector.dataType = [{ id: "outer", label: "Outer", child: [{ id: "inner", label: "Inner", child: [{ id: "deep", label: "Deep" }] }, { id: "other", label: "Other", child: [{ id: "far", label: "Far" }] }] }]
     const html = pane("dt=deep", { dataTypes: [{ id: "deep", count: 1 }, { id: "far", count: 2 }], fields: [] }, "samples", config)
     expect([...html.matchAll(/<details( open="")?><summary[^>]*>(.*?)<\/summary>/g)].map(([, open, label = ""]) => [textOf(label), open !== undefined])).toEqual([["Outer", true], ["Inner", true], ["Other", false]])
+    // The mark of each group tells whether the group is open.
+    const marks = { open: renderToStaticMarkup(<TreeMark open />), closed: renderToStaticMarkup(<TreeMark open={false} />) }
+    expect([...html.matchAll(/<summary[^>]*>(.*?)<\/summary>/g)].map(([, content = ""]) => [content.includes(marks.open), content.includes(marks.closed)])).toEqual([[true, false], [true, false], [false, true]])
     expect(checkboxesIn(groupOf(html, "Data type")).map((choice) => [choice.text, choice.checked, choice.count])).toEqual([["Deep", true, "1"], ["Far", false, "2"]])
   })
 

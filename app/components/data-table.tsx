@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useLayoutEffect, useRef, type ReactNode } from "react"
 import { Link } from "react-router"
 
 import type { Config, FieldType } from "~/data-files/config"
@@ -11,6 +11,7 @@ import type { ViewResult } from "~/search/view.server"
 
 import { CheckButton } from "./check-button"
 import { EMPTY_TEXT, dataTypeLabel, fieldLabel } from "./labels"
+import { STALE } from "./stale"
 
 /** The largest number of values that a cell shows without a step of the reader. */
 export const SHOWN_VALUES = 3
@@ -81,7 +82,16 @@ export function CellContent({ cell, type }: { cell: Cell, type: FieldType }) {
   )
 }
 
-/** The header of a column. A press on the header changes the sort order, and the table starts at the first page. */
+/** The classes of a cell of the header. The header stays at the top of the table while the rows scroll. */
+const HEADER_CELL = "sticky top-0 z-10 border-b border-gray-300 bg-gray-50 py-1.5 align-bottom"
+
+/**
+ * The header of a column. A press on the header changes the sort order, and the table starts at the first page.
+ *
+ * The header of a data availability column is narrow, because a table often has the
+ * column of every data type. A short label stays on one line, and a long label continues
+ * on the next line.
+ */
 function Header({ view, state, by, title, center, children }: { view: View, state: UrlState, by: SortKey, title: string, center: boolean, children: ReactNode }) {
   const { sort } = state[view]
   const current = sort !== null && columnToken(sort.by) === columnToken(by) ? sort : null
@@ -90,9 +100,9 @@ function Header({ view, state, by, title, center, children }: { view: View, stat
     <th
       scope="col"
       aria-sort={current === null ? undefined : current.descending ? "descending" : "ascending"}
-      className={`border-b border-gray-300 bg-gray-50 px-2.5 py-1.5 align-bottom font-semibold text-gray-600 ${center ? "min-w-16 max-w-24 border-l border-l-gray-100 text-center font-medium whitespace-normal" : "text-left whitespace-nowrap"}`}
+      className={`${HEADER_CELL} px-2.5 font-semibold text-gray-600 ${center ? "min-w-16 border-l border-l-gray-100 text-center font-medium" : "text-left whitespace-nowrap"}`}
     >
-      <Link to={to} title={title} preventScrollReset className="hover:underline">
+      <Link to={to} title={title} className={`hover:underline ${center ? "inline-block w-max max-w-26" : ""}`}>
         {children}
         {current !== null && <span className="ml-1 text-view" aria-hidden="true">{current.descending ? "▼" : "▲"}</span>}
       </Link>
@@ -118,10 +128,19 @@ export interface RowSelection {
  * the first column after the checkbox. The other columns are the chosen columns. Without
  * a chosen column, the Samples view has no column, and tells where to choose a column.
  *
+ * The table scrolls in its place in the view, in both directions, so that the counts
+ * above the table and the pages below the table stay in sight. After the table gets the
+ * rows of another request, the table shows its first row.
+ *
+ * @param rowsOf A text that stands for the request of the rows, for example the address of the result. The text of a request for the same rows in other columns is the same.
  * @param noSelectedPatient Whether no sample matches because the condition on the selected patients is active without a selected patient.
  */
-export function DataTable({ config, state, result, selection, noSelectedPatient = false }: { config: Config, state: UrlState, result: ViewResult, selection: RowSelection, noSelectedPatient?: boolean }) {
+export function DataTable({ config, state, result, rowsOf, selection, noSelectedPatient = false }: { config: Config, state: UrlState, result: ViewResult, rowsOf: string, selection: RowSelection, noSelectedPatient?: boolean }) {
   const { view, columns } = result
+  const scroller = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (scroller.current !== null) scroller.current.scrollTop = 0
+  }, [rowsOf])
   if (view === "samples" && columns.length === 0) return <p className="px-3 py-6 text-center text-gray-500">The table has no column. Choose a column in the Columns pane.</p>
   const unit = view === "patients" ? "patient" : "sample"
   const rowIds = result.view === "patients" ? result.rows.map((row) => row.patientId) : result.rows.map((row) => row.sampleId)
@@ -145,11 +164,12 @@ export function DataTable({ config, state, result, selection, noSelectedPatient 
     </td>
   ))
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-xs">
+    <div ref={scroller} className={`min-h-0 flex-auto overflow-auto ${STALE}`}>
+      {/* The borders of a table with collapsed borders do not stay with a header that stays at the top. */}
+      <table className="w-full border-separate border-spacing-0 text-xs">
         <thead>
           <tr>
-            <th scope="col" className="w-px border-b border-gray-300 bg-gray-50 py-1.5 pr-1 pl-2.5 align-bottom">
+            <th scope="col" className={`${HEADER_CELL} w-px pr-1 pl-2.5`}>
               {rowIds.length > 0 && (
                 <CheckButton
                   state={selectionState(selection.ids, rowIds)}
@@ -167,7 +187,8 @@ export function DataTable({ config, state, result, selection, noSelectedPatient 
             })}
           </tr>
         </thead>
-        <tbody>
+        {/* The line above the pages of the table is the line below the last row. */}
+        <tbody className="[&>tr:last-child>td]:border-b-0">
           {result.view === "patients"
             ? result.rows.map((row) => (
                 <tr key={row.patientId} className={rowClass(row.patientId)}>

@@ -47,6 +47,8 @@ In the mode "All in one patient", the conditions of the other fields apply to ea
 
 In the Patients view, you select patients. In the Samples view, you select samples. If the conditions change, then the two selections stay.
 
+You select one row, the rows of the current page, or all rows that match the conditions. If you select all matching rows, then the view adds the rows of every page to the selection, and the rows that you selected before stay selected.
+
 | Selection | Use |
 |---|---|
 | Selected patients | A condition of the Samples view, and the TSV export of the Patients view |
