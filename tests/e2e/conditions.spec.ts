@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { conditions } from "../../app/search/_example"
-import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedSampleRows } from "../../app/search/_model"
+import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedPatientRows, expectedSampleRows, matching } from "../../app/search/_model"
 import type { Conditions, DataTypeMode, View } from "../../app/search/conditions"
 
-import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectExampleData } from "./_data"
+import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count } from "./_data"
 import { chip, chipTexts, choicesOf, clearAll, columnTexts, condition, conditionCount, conditionsPane, openScreen, paneScroller, paneShade, scrolledDown, shownRows, treeButton, viewLink, wheelOver, type Choice } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
@@ -39,10 +39,6 @@ async function expectCounts(page: Page, searched: Conditions): Promise<void> {
 function queryOf(page: Page): string {
   return decodeURIComponent(new URL(page.url()).search)
 }
-
-test.beforeEach(async ({ page }) => {
-  await expectExampleData(page)
-})
 
 test("the Conditions pane lists the values of a field with the count of each value, and the counts count the rows of the view", async ({ page }) => {
   const [inPatients, inSamples] = [fieldChoices("patients", conditions(), "sex"), fieldChoices("samples", conditions(), "sex")]
@@ -430,6 +426,60 @@ test("the tree of the data types opens a group, and the three modes combine the 
   await expect(page).toHaveURL(/\/samples\?dt=microbiome&dt=RNAseq&mode=any$/)
   await expectCounts(page, selected("any"))
   await expect.poll(async () => (await choicesOf(condition(page, "Data type"))).slice(0, 3)).toEqual(dataTypeChoices("samples", selected("any"), categoryA, labelsA))
+})
+
+test("the mode \"All in one patient\" with a range of a second field and two values of a third field gives the patients, the samples, and the counts of the data entries, in the two views", async ({ page }) => {
+  type Nodes = typeof CONFIG.selector.dataType
+  // Every data type, in the order of the tree of the config file.
+  const leavesOf = (nodes: Nodes): { id: string, label: string }[] => nodes.flatMap((node) => (node.child === undefined ? [{ id: node.id, label: node.label }] : leavesOf(node.child)))
+  const leaves = leavesOf(CONFIG.selector.dataType)
+  const allChoices = (view: View, searched: Conditions): Choice[] => dataTypeChoices(view, searched, leaves.map((leaf) => leaf.id), leaves.map((leaf) => leaf.label))
+  const from = "2022-01-01"
+  const selected = (mode: DataTypeMode, categories = ["AD", "Normal"], min: string | null = from): Conditions => conditions({
+    dataTypes: { ids: ["microbiome", "clinicalLabData"], mode },
+    values: [{ field: "diseaseCategory", values: categories, noValue: false }],
+    ranges: min === null ? [] : [{ field: "samplingDate", min, max: null }],
+  })
+  const inPatient = selected("patient")
+  const expected = expectedCounts(SAMPLES, "samples", inPatient)
+  // The three modes give three different results for these conditions.
+  expect(new Set((["sample", "patient", "any"] as const).map((mode) => expectedCounts(SAMPLES, "samples", selected(mode)).samples)).size).toBe(3)
+  // The second value of the field widens the result.
+  expect(expected.samples).toBeGreaterThan(expectedCounts(SAMPLES, "samples", selected("patient", ["AD"])).samples)
+  // The range applies to each sample with a selected data type. Without this rule, more patients match: the patients that match without the range, and that have a matching sample in the range.
+  const later = matching(SAMPLES, "samples", selected("patient", ["AD", "Normal"], null)).filter((sample) => (sample.values.get("samplingDate") ?? []).some((date) => date >= from))
+  expect(expected.patients).toBeLessThan(new Set(later.map((sample) => sample.patientId)).size)
+
+  const patients = expectedPatientRows(CONFIG, SAMPLES, inPatient, { columns: [], sort: null, limit: 30, offset: 0 })
+  // Some of these patients have samples that do not match.
+  expect(patients.some((row) => row.matchingSamples < row.samples)).toBe(true)
+  await openScreen(page, `/patients?dt=microbiome&dt=clinicalLabData&mode=patient&v.diseaseCategory=AD&v.diseaseCategory=Normal&min.samplingDate=${from}`)
+  await expectCounts(page, inPatient)
+  await expect.poll(() => chipTexts(page)).toEqual(["Data type: All in one patient: Microbiome, 血液検査データ", "Disease category: AD, Normal", `Sampling date: from ${from}`])
+  await expect.poll(() => columnTexts(page, "AID")).toEqual(patients.map((row) => row.patientId))
+  await expect.poll(() => columnTexts(page, "Samples")).toEqual(patients.map((row) => `${String(row.matchingSamples)} of ${String(row.samples)}`))
+  // The count of a data type counts the patients of the result that have the data type, and the count of a value does not use the two values of its own field.
+  await treeButton(page, "Data type", "Open").click()
+  await expect.poll(() => choicesOf(condition(page, "Data type"))).toEqual(allChoices("patients", inPatient))
+  await expect.poll(() => choicesOf(condition(page, "Disease category"))).toEqual(fieldChoices("patients", inPatient, "diseaseCategory"))
+  await expect.poll(() => choicesOf(condition(page, "Sex"))).toEqual(fieldChoices("patients", inPatient, "sex"))
+
+  // The Samples view has the same conditions and the same counts, and counts samples next to the data types and the values.
+  await viewLink(page, "Samples").click()
+  await expect(viewLink(page, "Samples")).toHaveAttribute("aria-current", "page")
+  await expectCounts(page, inPatient)
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(expectedSampleRows(CONFIG, SAMPLES, inPatient, { columns: [], sort: null, limit: 30, offset: 0 }).map((row) => row.sampleId))
+  await treeButton(page, "Data type", "Open").click()
+  await expect.poll(() => choicesOf(condition(page, "Data type"))).toEqual(allChoices("samples", inPatient))
+  expect(allChoices("samples", inPatient)).not.toEqual(allChoices("patients", inPatient))
+  await expect.poll(() => choicesOf(condition(page, "Disease category"))).toEqual(fieldChoices("samples", inPatient, "diseaseCategory"))
+
+  // The mode "All in one sample" keeps the other conditions.
+  await page.getByRole("radio", { name: "All in one sample" }).click()
+  await expect(page.getByRole("radio", { name: "All in one sample" })).toBeChecked()
+  await expectCounts(page, selected("sample"))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(expectedSampleRows(CONFIG, SAMPLES, selected("sample"), { columns: [], sort: null, limit: 30, offset: 0 }).map((row) => row.sampleId))
+  await expect.poll(() => choicesOf(condition(page, "Data type"))).toEqual(allChoices("samples", selected("sample")))
 })
 
 test("the buttons in the line of the name of the condition on data types open and close every group of the tree, also a group in a group", async ({ page }) => {

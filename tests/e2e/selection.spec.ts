@@ -4,7 +4,7 @@ import { conditions } from "../../app/search/_example"
 import { expectedCounts, expectedFieldValues, expectedMatchingIds } from "../../app/search/_model"
 import type { Conditions } from "../../app/search/conditions"
 
-import { ALL_PATIENTS, ALL_SAMPLES, SAMPLES, count, expectExampleData } from "./_data"
+import { ALL_PATIENTS, ALL_SAMPLES, SAMPLES, count } from "./_data"
 import { chipTexts, choicesOf, clearAll, columnTexts, condition, openScreen, pageBox, pageLink, rowBox, rowStates, selectedPatientsCount, selectionBar, shownRows, storeSelection, storedSelection, viewLink } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
@@ -41,10 +41,6 @@ const ALL = patientIds()
 /** The patients of the first page of the Patients view without a condition. */
 const FIRST_PAGE = ALL.slice(0, 30)
 const MALE_PATIENTS = patientIds(MALE)
-
-test.beforeEach(async ({ page }) => {
-  await expectExampleData(page)
-})
 
 test("a press on the checkbox of a row selects the patient, and the selected patients stay after the page opens again and in the other view", async ({ page }) => {
   const [first = "", , third = ""] = FIRST_PAGE
@@ -153,6 +149,41 @@ test("Select all adds every patient that matches the conditions, also of the oth
   await selectionBar(page, "patients").getByRole("button", { name: "Select all" }).click()
   await expect(selectionBar(page, "patients").getByRole("button", { name: "Undo" })).toHaveCount(0)
   await expectSelected(page, "patients", MALE_PATIENTS.length + 1)
+})
+
+test("Select all selects every patient of the data, the Samples view shows the samples of all selected patients, and Select all selects every sample", async ({ page }) => {
+  const samples = sampleIds(conditions())
+  expect(ALL).toHaveLength(ALL_PATIENTS)
+  expect(samples).toHaveLength(ALL_SAMPLES)
+
+  await openScreen(page, "/patients")
+  await selectionBar(page, "patients").getByRole("button", { name: "Select all" }).click()
+  await expectSelected(page, "patients", ALL_PATIENTS)
+  await expect.poll(() => storedSelection(page, "patients")).toEqual(ALL)
+
+  const [request] = await Promise.all([
+    page.waitForRequest((one) => new URL(one.url()).pathname === "/result/samples"),
+    selectionBar(page, "patients").getByRole("link", { name: "Show samples of the selected patients", exact: true }).click(),
+  ])
+  await expect(page).toHaveURL(/\/samples\?selected=1$/)
+  // The body of the request has the id of every selected patient.
+  expect(request.postDataJSON()).toMatchObject({ selectedPatients: ALL })
+  await expectSampleCounts(page, ofPatients(ALL))
+  await expect(page.getByText(`${count(ALL_SAMPLES)} / ${count(ALL_SAMPLES)} samples`)).toBeVisible()
+  await expect.poll(() => chipTexts(page)).toEqual([`Selected patients: ${count(ALL_PATIENTS)}`])
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(samples.slice(0, 30))
+
+  await selectionBar(page, "samples").getByRole("button", { name: "Select all" }).click()
+  await expectSelected(page, "samples", ALL_SAMPLES)
+  await expect.poll(() => storedSelection(page, "samples")).toEqual(samples)
+  await expect.poll(() => rowStates(page)).toEqual(Array.from({ length: 30 }, () => true))
+
+  // The two selections stay after the page opens again.
+  await openScreen(page, "/samples?selected=1&s.page=2")
+  await expectSelected(page, "samples", ALL_SAMPLES)
+  await expectSampleCounts(page, ofPatients(ALL))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(samples.slice(30, 60))
+  await expect.poll(() => rowStates(page)).toEqual(Array.from({ length: 30 }, () => true))
 })
 
 test("Undo returns to the selected patients from before Select all and from before Clear the selection, and the offer ends after another change", async ({ page }) => {

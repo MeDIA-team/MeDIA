@@ -15,6 +15,7 @@ const REQUESTS: { name: string, path: string, init: RequestInit, status: number 
   { name: "the first page", path: "/", init: {}, status: 302 },
   { name: "the result of a view", path: "/result/samples", init: { method: "POST", headers: JSON_BODY, body: JSON.stringify({ columns: null }) }, status: 200 },
   { name: "the ids of the matching rows", path: "/matching-ids/patients", init: { method: "POST", headers: JSON_BODY, body: "{}" }, status: 200 },
+  { name: "the values of a field", path: "/values?view=samples&field=sex&text=fe", init: { method: "POST", headers: JSON_BODY, body: "{}" }, status: 200 },
   {
     name: "the TSV export",
     path: "/tsv/samples",

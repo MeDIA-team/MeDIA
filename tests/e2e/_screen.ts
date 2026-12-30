@@ -36,6 +36,20 @@ export async function columnTexts(page: Page, header: string): Promise<string[]>
   return page.locator(await columnCells(page, header)).allInnerTexts()
 }
 
+/** The cell of a row of the table, in the column with the header. The first row has the number 0. */
+export async function cellOf(page: Page, header: string, row: number): Promise<Locator> {
+  return page.locator(await columnCells(page, header)).nth(row)
+}
+
+/**
+ * The cells of the table, row by row, without the cell of the checkbox of a row. A cell
+ * of a data availability column is `Available` or `Not available`, and every other cell
+ * is its text.
+ */
+export async function tableCells(page: Page): Promise<string[][]> {
+  return page.locator("tbody tr").evaluateAll((rows) => rows.map((row) => Array.from(row.querySelectorAll("td")).slice(1).map((cell) => cell.querySelector("[role=img]")?.getAttribute("aria-label") ?? cell.innerText)))
+}
+
 /** The text of the header of a column, with the arrow of the sort order for the column of the order. */
 export function headerLabel(page: Page, name: string): Locator {
   return page.locator("thead").getByRole("columnheader", { name, exact: true }).locator("span").first()

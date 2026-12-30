@@ -6,7 +6,7 @@ import { conditions } from "../../app/search/_example"
 import { expectedCounts, expectedMatchingIds, expectedTsv } from "../../app/search/_model"
 import type { Column, Conditions } from "../../app/search/conditions"
 
-import { ALL_COLUMNS, CONFIG, SAMPLES, count, expectExampleData } from "./_data"
+import { ALL_COLUMNS, ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectSameLines, tokenOf } from "./_data"
 import { chipTexts, columnBox, condition, exportButton, headerTexts, openScreen, rowBox, selectionBar, storeColumns, storeSelection, viewLink } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
@@ -16,14 +16,8 @@ const FIELDS = ALL_COLUMNS.filter((column) => column.kind === "field")
 const FIRST_OF_SAMPLES = FIELDS
 const FIRST_OF_PATIENTS = FIELDS.filter((column) => column.field !== "sampleId")
 
-/** Some fields, and every column of two data types: the data availability and the meta fields. Some values of the meta fields have a tab character or a newline character. */
+/** Some fields, and every column of two data types: the data availability and the meta fields. */
 const CHOSEN = ALL_COLUMNS.filter((column) => (column.kind === "field" ? ["patientId", "sex", "age", "samplingDate"].includes(column.field) : ["skinImage", "medicationData"].includes(column.dataType)))
-
-/** The text of a column in the storage of the browser. */
-function token(column: Column): string {
-  if (column.kind === "field") return `f:${column.field}`
-  return column.kind === "availability" ? `a:${column.dataType}` : `m:${JSON.stringify([column.dataType, column.key])}`
-}
 
 const field = (id: string): Column => ({ kind: "field", field: id })
 
@@ -50,15 +44,11 @@ function body(changed: Record<string, unknown> = {}): { form: Record<string, str
   return { form: { body: JSON.stringify({ columns: ["f:sampleId", "f:sex"], selectedPatients: [], rows: null, time: "2026-12-30T093005", ...changed }) } }
 }
 
-test.beforeEach(async ({ page }) => {
-  await expectExampleData(page)
-})
-
 test("the button next to the counts saves a file with every patient that matches the conditions, with the columns of the table, in the sort order of the table", async ({ page }) => {
   const searched: Conditions = { ...MALE, ranges: [{ field: "age", min: 20, max: null }] }
   const matching = expectedCounts(SAMPLES, "patients", searched).patients
   await openScreen(page, "/patients")
-  await storeColumns(page, "patients", CHOSEN.map(token))
+  await storeColumns(page, "patients", CHOSEN.map(tokenOf))
   // The second page of 10 rows: the file has the rows of every page.
   await openScreen(page, "/patients?v.sex=Male&min.age=20&p.sort=f%3Aage&p.desc=1&p.size=10&p.page=2")
 
@@ -70,12 +60,52 @@ test("the button next to the counts saves a file with every patient that matches
   expect(text).toBe(expectedTsv(CONFIG, SAMPLES, "patients", searched, null, CHOSEN, { by: field("age"), descending: true }))
   expect(text.split("\n")).toHaveLength(matching + 2)
   expect(matching).toBeGreaterThan(10)
-  // The first line has the ids of the columns, and a cell has no tab character and no newline character of a value.
+  // The first line has the ids of the columns, and each line has one cell for each column.
   expect(text.split("\n")[0]).toBe(`\uFEFF${["patientId", "sex", "age", "samplingDate", "skinImage", "skinImage: Body Region", "skinImage: File Path", "skinImage: 撮影 部位/左右", "medicationData", "medicationData: File Path"].join("\t")}`)
   expect(text.split("\n").slice(0, -1).every((line) => line.split("\t").length === CHOSEN.length)).toBe(true)
   // The page stays, and tells no problem.
   expect(new URL(page.url()).pathname).toBe("/patients")
   await expect(page.getByRole("alert")).toHaveCount(0)
+})
+
+test("the file of all patients with every column has every value of the data entries, and a tab character and a newline character of a value are one space each", async ({ page }) => {
+  const expected = expectedTsv(CONFIG, SAMPLES, "patients", conditions(), null, ALL_COLUMNS, null)
+  // A data entry has a value with a tab character and a newline character.
+  const note = "再検査\tあり\n要確認"
+  expect(SAMPLES.some((sample) => sample.meta.get(JSON.stringify(["clinicalLabData", "備考"]))?.has(note) === true)).toBe(true)
+  expect(expected).toContain("再検査 あり 要確認")
+  await openScreen(page, "/patients")
+  await storeColumns(page, "patients", ALL_COLUMNS.map(tokenOf))
+  await openScreen(page, "/patients")
+
+  const button = exportButton(page, "matching")
+  await expect(button).toHaveText(`Export TSV (${count(ALL_PATIENTS)} matching patients)`)
+  const text = await textOf(await saved(page, button))
+  expectSameLines(text, expected)
+  // No tab character of a value adds a cell, and no newline character of a value adds a line.
+  expect(text.split("\n")).toHaveLength(ALL_PATIENTS + 2)
+  expect(text.split("\n").slice(0, -1).every((line) => line.split("\t").length === ALL_COLUMNS.length)).toBe(true)
+})
+
+test("the file of the selected rows has every sample of the data after a person selects every sample", async ({ page }) => {
+  const selected = expectedMatchingIds(SAMPLES, "samples", conditions())
+  expect(selected).toHaveLength(ALL_SAMPLES)
+  await openScreen(page, "/samples")
+  // The ids are in another order than the rows of the file.
+  await storeSelection(page, "samples", [...selected].reverse())
+  await openScreen(page, "/samples?v.sex=Male")
+
+  const button = exportButton(page, "selected")
+  await expect(button).toHaveAccessibleName(`Export TSV (${count(ALL_SAMPLES)} selected samples)`)
+  const [request, download] = await Promise.all([
+    page.waitForRequest((one) => new URL(one.url()).pathname === "/tsv/samples"),
+    saved(page, button),
+  ])
+  // The body of the request has the id of every selected sample.
+  expect(sentBody(request)).toMatchObject({ rows: [...selected].reverse() })
+  const text = await textOf(download)
+  expectSameLines(text, expectedTsv(CONFIG, SAMPLES, "samples", MALE, selected, FIRST_OF_SAMPLES, null))
+  expect(text.split("\n")).toHaveLength(ALL_SAMPLES + 2)
 })
 
 test("the file of the Samples view has only the samples of the selected patients while the condition on the selected patients is active", async ({ page }) => {

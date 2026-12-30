@@ -2,10 +2,11 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { conditions } from "../../app/search/_example"
 import { expectedCounts, expectedPatientRows, expectedSampleRows } from "../../app/search/_model"
-import type { Column, Conditions, Sort } from "../../app/search/conditions"
+import type { Column, Conditions, Sort, View } from "../../app/search/conditions"
+import type { Cell } from "../../app/search/rows.server"
 
-import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectExampleData } from "./_data"
-import { choose, chooser, chooserList, columnBox, columnTexts, condition, copyValue, currentPage, headerTexts, openScreen, pageLink, pagesNav, rowBox, scrolledDown, shownOpacity, shownRows, sortDirection, storeColumns, tableScroller, tableShade, viewLink, wheelOver } from "./_screen"
+import { ALL_COLUMNS, ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, cellText, count, headersOf, shownText, tokenOf } from "./_data"
+import { cellOf, choose, chooser, chooserList, columnBox, columnTexts, condition, copyValue, currentPage, headerTexts, openScreen, pageLink, pagesNav, rowBox, scrolledDown, shownOpacity, shownRows, sortDirection, storeColumns, tableCells, tableScroller, tableShade, viewLink, wheelOver } from "./_screen"
 
 const PATIENT_ID: Column = { kind: "field", field: "patientId" }
 const SAMPLE_ID: Column = { kind: "field", field: "sampleId" }
@@ -22,21 +23,24 @@ function sampleIds(searched: Conditions, sort: Sort | null, offset: number, limi
   return expectedSampleRows(CONFIG, SAMPLES, searched, { columns: [], sort, limit, offset }).map((row) => row.sampleId)
 }
 
+/**
+ * The cells of a page of 30 rows of a view, counted from the data entries, in the form of
+ * the table. A row of the Patients view starts with the number of matching samples.
+ *
+ * @param offset The number of rows before the page.
+ */
+function expectedCells(view: View, columns: readonly Column[], searched: Conditions, sort: Sort | null, offset = 0): string[][] {
+  const request = { columns, sort, limit: 30, offset }
+  const texts = (cells: readonly Cell[]): string[] => columns.map((column, index) => cellText(column, cells[index] ?? []))
+  if (view === "samples") return expectedSampleRows(CONFIG, SAMPLES, searched, request).map((row) => texts(row.cells))
+  return expectedPatientRows(CONFIG, SAMPLES, searched, request).map((row) => [`${String(row.matchingSamples)} of ${String(row.samples)}`, ...texts(row.cells)])
+}
+
 async function expectCounts(page: Page, searched: Conditions): Promise<void> {
   const expected = expectedCounts(SAMPLES, "patients", searched)
   await expect(page.getByText(`${count(expected.patients)} / ${count(ALL_PATIENTS)} patients`)).toBeVisible()
   await expect(page.getByText(`${count(expected.samples)} / ${count(ALL_SAMPLES)} samples`)).toBeVisible()
 }
-
-/** The text of a cell of an integer field or a date field: more than three values are the smallest value and the largest value. */
-function shortened(values: readonly (string | number)[]): string {
-  if (values.length === 0) return "—"
-  return values.length > 3 ? `${values[0] ?? ""} – ${values.at(-1) ?? ""}` : values.join(", ")
-}
-
-test.beforeEach(async ({ page }) => {
-  await expectExampleData(page)
-})
 
 test("the Patients view shows the counts of all rows, and the first patients in the order of the patient ids", async ({ page }) => {
   await openScreen(page, "/patients")
@@ -48,7 +52,7 @@ test("the Patients view shows the counts of all rows, and the first patients in 
   await expect.poll(() => columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
   await expect.poll(() => columnTexts(page, "Samples")).toEqual(rows.map((row) => `${row.samples} of ${row.samples}`))
   // The ages of the samples of a patient: a cell with more than three ages has the smallest age and the largest age.
-  const ages = rows.map((row) => shortened(row.cells[1] as number[]))
+  const ages = rows.map((row) => cellText(AGE, row.cells[1] ?? []))
   expect(ages.some((text) => text.includes(" – "))).toBe(true)
   await expect.poll(() => columnTexts(page, "Age")).toEqual(ages)
   await expect(shownRows(page)).toHaveText(`1–30 / ${count(ALL_PATIENTS)}`)
@@ -63,6 +67,58 @@ test("the Samples view shows the counts of all rows, and the first samples in th
   const rows = expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [PATIENT_ID], sort: null, limit: 30, offset: 0 })
   await expect.poll(() => columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
   await expect(shownRows(page)).toHaveText(`1–30 / ${count(ALL_SAMPLES)}`)
+})
+
+for (const view of ["patients", "samples"] as const) {
+  test(`every cell of the first page of the ${view === "patients" ? "Patients" : "Samples"} view has the values of the data entries, for every column that the data have`, async ({ page }) => {
+    const cells = expectedCells(view, ALL_COLUMNS, conditions(), null)
+    expect(cells).toHaveLength(30)
+    // The page has each form of a cell: no value, the two cells of a data availability column, and a text with a tab character and a newline character.
+    const texts = cells.flat()
+    expect(texts).toContain("—")
+    expect(texts).toContain("Available")
+    expect(texts).toContain("Not available")
+    expect(texts.some((text) => text.includes(shownText("再検査\tあり\n要確認")))).toBe(true)
+    if (view === "patients") {
+      // A patient with more than three samples: the smallest date and the largest date, and three texts with the number of the other texts.
+      expect(texts.some((text) => /^[0-9]{4}-[0-9]{2}-[0-9]{2} – [0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(text))).toBe(true)
+      expect(texts.some((text) => text.endsWith(" more"))).toBe(true)
+    }
+
+    await openScreen(page, `/${view}`)
+    await storeColumns(page, view, ALL_COLUMNS.map(tokenOf))
+    await openScreen(page, `/${view}`)
+    await expect.poll(() => headerTexts(page)).toEqual([...(view === "patients" ? ["Samples"] : []), ...headersOf(ALL_COLUMNS)])
+    await expect.poll(() => tableCells(page)).toEqual(cells)
+  })
+}
+
+test("a press on the number of the other values of a cell shows every value of the cell, and a press on the same place shows three values again", async ({ page }) => {
+  const rows = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [SAMPLE_ID], sort: null, limit: 30, offset: 0 }).map((row) => row.cells[0] as string[])
+  const closed = rows.map((values) => cellText(SAMPLE_ID, values))
+  // The first patient with more than three samples. Another patient of the page also has more than three samples.
+  const index = rows.findIndex((values) => values.length > 3)
+  const values = rows[index] ?? []
+  expect(index).toBeGreaterThanOrEqual(0)
+  expect(rows.filter((one) => one.length > 3).length).toBeGreaterThan(1)
+  const open = [...values.slice(0, 3), "Show less", ...values.slice(3)].join("\n")
+
+  await openScreen(page, "/patients")
+  await storeColumns(page, "patients", ["f:patientId", "f:sampleId"])
+  await openScreen(page, "/patients")
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(closed)
+  const cell = await cellOf(page, "Sample ID", index)
+  const last = cell.getByRole("button", { name: `Copy ${values.at(-1) ?? ""}`, exact: true })
+  await expect(last).toBeHidden()
+
+  await cell.getByText(`${String(values.length - 3)} more`, { exact: true }).click()
+  await expect(last).toBeVisible()
+  // The cells of the other rows do not change.
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(closed.map((text, row) => (row === index ? open : text)))
+
+  await cell.getByText("Show less", { exact: true }).click()
+  await expect(last).toBeHidden()
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(closed)
 })
 
 test("the link of the open view has a white line below its text, inside the bar and away from the lower edge of the bar", async ({ page }) => {
@@ -152,6 +208,98 @@ test("the sort order keeps the conditions: ascending, then descending, and then 
   await expect(page).toHaveURL(new RegExp(`${MALE_20_TO_60_QUERY.replaceAll(".", "\\.")}$`))
   await expect(page.locator("th[aria-sort]")).toHaveCount(0)
   await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, null, 0))
+})
+
+test("the Samples view sorts by a text field in the order of the code points, by a meta field as text, and by a data availability column, and the rows without a value are last in both directions", async ({ page }) => {
+  const disease: Column = { kind: "field", field: "disease" }
+  const hasScore: Column = { kind: "availability", dataType: "cytokine" }
+  const score: Column = { kind: "meta", dataType: "cytokine", key: "スコア (合計)" }
+  // The columns of a table are in the order of the fields of the config file, and then of the data types.
+  const columns = [disease, SAMPLE_ID, hasScore, score]
+  const sortedBy = (by: Column, descending: boolean, offset = 0): string[][] => expectedCells("samples", columns, conditions(), { by, descending }, offset)
+  const textsOf = (cells: string[][], column: Column): string[] => cells.map((row) => row[columns.indexOf(column)] ?? "")
+
+  await openScreen(page, "/samples")
+  await storeColumns(page, "samples", columns.map(tokenOf))
+  await openScreen(page, "/samples")
+  await expect.poll(() => headerTexts(page)).toEqual(headersOf(columns))
+
+  // An uppercase letter is before a lowercase letter: the first disease is "AD", and not "acne", which is the first disease in the order of a dictionary.
+  expect(SAMPLES.some((sample) => sample.values.get("disease")?.includes("acne") === true)).toBe(true)
+  expect(textsOf(sortedBy(disease, false), disease).every((text) => text.split("\n")[0] === "AD")).toBe(true)
+  await choose(page, "Sort by", "Disease")
+  await expect(page).toHaveURL(/\/samples\?s\.sort=f%3Adisease$/)
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(disease, false))
+
+  // Some samples have no disease, and the first rows of the descending order have a disease.
+  expect(SAMPLES.some((sample) => (sample.values.get("disease") ?? []).length === 0)).toBe(true)
+  expect(textsOf(sortedBy(disease, true), disease)).not.toContain("—")
+  await sortDirection(page).click()
+  await expect(page).toHaveURL(/\/samples\?s\.sort=f%3Adisease&s\.desc=1$/)
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(disease, true))
+
+  // A column from the list sorts in ascending order.
+  await choose(page, "Sort by", "Cytokine: スコア (合計)")
+  // The URL has the name of the meta field, with its space and its Japanese text.
+  await expect.poll(() => new URL(page.url()).searchParams.get("s.sort")).toBe(tokenOf(score))
+  expect(new URL(page.url()).searchParams.get("s.desc")).toBeNull()
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(score, false))
+  // The values of a meta field are text, also for numbers: the second page has "10" after "1", and "2" is on a later page.
+  expect(new Set(textsOf(sortedBy(score, false, 30), score))).toEqual(new Set(["1", "10"]))
+  await pageLink(page, "next").click()
+  await expect(currentPage(page)).toHaveText("2")
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(score, false, 30))
+  // The URL shows the same rows after the page opens again.
+  await openScreen(page, page.url())
+  await expect(page.locator("th[aria-sort=ascending]")).toHaveText("Cytokine: スコア (合計)")
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(score, false, 30))
+
+  // The largest text is "9", and not the largest number. The other direction starts at the first page.
+  expect(textsOf(sortedBy(score, true), score)[0]).toBe("9")
+  await sortDirection(page).click()
+  await expect.poll(() => new URL(page.url()).searchParams.get("s.desc")).toBe("1")
+  await expect(currentPage(page)).toHaveText("1")
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(score, true))
+
+  // A sample without the data is before a sample with the data.
+  expect(new Set(textsOf(sortedBy(hasScore, false), hasScore))).toEqual(new Set(["Not available"]))
+  expect(new Set(textsOf(sortedBy(hasScore, true), hasScore))).toEqual(new Set(["Available"]))
+  await choose(page, "Sort by", "Cytokine: Data availability")
+  await expect(page).toHaveURL(/\/samples\?s\.sort=a%3Acytokine$/)
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(hasScore, false))
+  await sortDirection(page).click()
+  await expect(page).toHaveURL(/\/samples\?s\.sort=a%3Acytokine&s\.desc=1$/)
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(hasScore, true))
+})
+
+test("the Patients view sorts by the smallest value of a cell in ascending order, and by the largest value in descending order", async ({ page }) => {
+  const ige: Column = { kind: "meta", dataType: "clinicalLabData", key: "IgE (IU/mL)" }
+  const columns = [PATIENT_ID, AGE, ige]
+  const sortedBy = (by: Column, descending: boolean): string[][] => expectedCells("patients", columns, conditions(), { by, descending })
+  // The ages of the patients of the first page, in ascending order of the smallest age of each patient.
+  const ages = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [AGE], sort: { by: AGE, descending: false }, limit: 30, offset: 0 }).map((row) => row.cells[0] as number[])
+  const smallest = ages.map((values) => values[0] ?? Number.NaN)
+  const largest = ages.map((values) => values.at(-1) ?? Number.NaN)
+  expect(smallest).toEqual([...smallest].sort((a, b) => a - b))
+  // The order by the largest age is another order.
+  expect(largest).not.toEqual([...largest].sort((a, b) => a - b))
+
+  await openScreen(page, "/patients")
+  await storeColumns(page, "patients", columns.map(tokenOf))
+  await openScreen(page, "/patients?p.sort=f%3Aage")
+  await expect.poll(() => headerTexts(page)).toEqual(["Samples", ...headersOf(columns)])
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(AGE, false))
+  await sortDirection(page).click()
+  await expect(page).toHaveURL(/\/patients\?p\.sort=f%3Aage&p\.desc=1$/)
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(AGE, true))
+
+  // A cell of a meta field has texts: the smallest text and the largest text of the cell decide the place of the row.
+  await choose(page, "Sort by", "血液検査データ: IgE (IU/mL)")
+  await expect.poll(() => new URL(page.url()).searchParams.get("p.sort")).toBe(tokenOf(ige))
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(ige, false))
+  await sortDirection(page).click()
+  await expect.poll(() => new URL(page.url()).searchParams.get("p.desc")).toBe("1")
+  await expect.poll(() => tableCells(page)).toEqual(sortedBy(ige, true))
 })
 
 /** The numbers of the pages that the list of pages above the table links to. The links to the page before and to the page after have no number. */

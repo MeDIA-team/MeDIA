@@ -1,31 +1,14 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { dataTypeNodes } from "../../app/data-files/config"
 import { conditions } from "../../app/search/_example"
 import { expectedPatientRows, expectedSampleRows } from "../../app/search/_model"
 import type { Column, Sort } from "../../app/search/conditions"
 
-import { ALL_COLUMNS, CONFIG, META_FIELDS, SAMPLES, expectExampleData } from "./_data"
+import { ALL_COLUMNS, CONFIG, META_FIELDS, SAMPLES, cellText, headerOf, headersOf } from "./_data"
 import { availabilityTexts, columnBox, columnBoxesOf, columnTexts, columnsPane, columnsSection, headerLabel, headerTexts, openScreen, storeColumns, tableScroller, treeButton, treeToggle, viewLink } from "./_screen"
 
 /** The key of the local storage that has the columns of the Samples view. */
 const SAMPLES_KEY = "media.columns.samples"
-
-const NODES = dataTypeNodes(CONFIG.selector.dataType)
-
-function labelOfDataType(id: string): string {
-  return NODES.find((node) => node.id === id)?.label ?? ""
-}
-
-/** The header of a column: the label of the field, the label of the data type, or the label of the data type with the name of the meta field. */
-function headerOf(column: Column): string {
-  if (column.kind === "field") return CONFIG.filter.fields.find((field) => field.id === column.field)?.label ?? ""
-  return column.kind === "availability" ? labelOfDataType(column.dataType) : `${labelOfDataType(column.dataType)}: ${column.key}`
-}
-
-function headersOf(columns: readonly Column[]): string[] {
-  return columns.map(headerOf)
-}
 
 const FIELDS = ALL_COLUMNS.filter((column) => column.kind === "field")
 const FIRST_OF_SAMPLES = FIELDS
@@ -44,12 +27,6 @@ function treeRow(page: Page, section: string, name: string) {
   return columnsSection(page, section).locator("li > div").filter({ has: page.getByRole("button", { name, exact: true }) })
 }
 
-/** The text of a cell with texts: up to three values in lines, and the number of the other values. */
-function textCell(values: readonly string[]): string {
-  if (values.length === 0) return "—"
-  return [...values.slice(0, 3), ...(values.length > 3 ? [`${String(values.length - 3)} more`] : [])].join("\n")
-}
-
 /** Waits until the table has the headers. The table changes after the answer to the request for the result arrives. */
 async function expectHeaders(page: Page, headers: readonly string[]): Promise<void> {
   await expect.poll(() => headerTexts(page)).toEqual(headers)
@@ -58,10 +35,6 @@ async function expectHeaders(page: Page, headers: readonly string[]): Promise<vo
 function storedColumns(page: Page, key: string): Promise<string | null> {
   return page.evaluate((name) => window.localStorage.getItem(name), key)
 }
-
-test.beforeEach(async ({ page }) => {
-  await expectExampleData(page)
-})
 
 test("the Columns pane has a checkbox for each field, on for the columns of the table, and each view has its own columns", async ({ page }) => {
   await openScreen(page, "/patients")
@@ -75,7 +48,7 @@ test("the Columns pane has a checkbox for each field, on for the columns of the 
   await expectHeaders(page, ["Samples", ...headersOf(FIELDS)])
   const sampleId: Column = { kind: "field", field: "sampleId" }
   const rows = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [sampleId], sort: null, limit: 30, offset: 0 })
-  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(rows.map((row) => textCell(row.cells[0] as string[])))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(rows.map((row) => cellText(sampleId, row.cells[0] ?? [])))
   // The columns are not a part of the URL.
   expect(new URL(page.url()).search).toBe("")
 
@@ -176,7 +149,7 @@ test("the tree of the meta fields opens down to the meta fields of a data type, 
 
   await columnBox(page, "Skin image: Body Region").click()
   await expectHeaders(page, [...headersOf(FIRST_OF_SAMPLES), "Skin image: Body Region"])
-  await expect.poll(() => columnTexts(page, "Skin image: Body Region")).toEqual(rows.map((row) => textCell(row.cells[0] as string[])))
+  await expect.poll(() => columnTexts(page, "Skin image: Body Region")).toEqual(rows.map((row) => cellText(region, row.cells[0] ?? [])))
   await expect(columnBox(page, "Meta fields of Skin image")).toHaveAttribute("aria-checked", "mixed")
   await expect(columnBox(page, "Meta fields of Category A")).toHaveAttribute("aria-checked", "mixed")
   // A meta field does not change the tree of the data availability.

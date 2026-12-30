@@ -22,9 +22,16 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
+    // The check of the data of the instance, which needs no browser.
+    {
+      name: "data",
+      testMatch: /data\.setup\.ts$/,
+    },
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"], locale: "en-US" },
+      // The tests count each expected value from the data of the instance, so no test runs after the check of the data fails.
+      dependencies: ["data"],
     },
   ],
 })
