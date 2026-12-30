@@ -5,5 +5,5 @@ import { Icon } from "./icon"
  * the right for a closed item, and down for an open item.
  */
 export function TreeMark({ open }: { open: boolean }) {
-  return <Icon name="chevron-right" className={`text-gray-400 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+  return <Icon name="chevron-right" className={`text-gray-500 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
 }

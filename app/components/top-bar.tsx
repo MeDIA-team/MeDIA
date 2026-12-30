@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { Link } from "react-router"
 
 import type { View } from "~/search/conditions"
@@ -7,6 +8,9 @@ const VIEWS: readonly { view: View, name: string }[] = [
   { view: "samples", name: "Samples" },
 ]
 
+/** The view of the bar that the page showed last, or `null` before the first bar. */
+let shown: View | null = null
+
 /**
  * The bar at the top of a view, in the color of the view: the name of the app, and the
  * links to the two views.
@@ -15,13 +19,25 @@ const VIEWS: readonly { view: View, name: string }[] = [
  * away from the lower edge of the bar. At the edge, the line is next to the light color
  * of the page, and a person does not see the line as a part of the bar.
  *
+ * A move to the other view replaces every control of the page, so the control with the
+ * focus leaves the page. The link of the open view then gets the focus, so that a person
+ * who uses the keyboard continues from the start of the new view, and a reader who does
+ * not see the page hears which view is open.
+ *
  * @param hrefs The address of each view. The two addresses have the same conditions, so the conditions stay after a move to the other view.
  */
 export function TopBar({ view, hrefs }: { view: View, hrefs: Record<View, string> }) {
+  const links = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const before = shown
+    shown = view
+    if (before === null || before === view) return
+    if (document.activeElement === null || document.activeElement === document.body) links.current?.querySelector<HTMLElement>("[aria-current=page]")?.focus()
+  }, [view])
   return (
     <header className="flex h-[46px] flex-none items-stretch gap-5 bg-view px-4 text-white">
       <h1 className="self-center text-fs-title font-semibold tracking-wide">MeDIA</h1>
-      <nav className="flex gap-0.5" aria-label="Views">
+      <nav ref={links} className="flex gap-0.5" aria-label="Views">
         {VIEWS.map((item) => (
           <Link
             key={item.view}

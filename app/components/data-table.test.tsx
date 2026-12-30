@@ -8,8 +8,8 @@ import type { Cell, PatientRow, SampleRow } from "~/search/rows.server"
 import { emptyState, withTable, type UrlState } from "~/search/state"
 import type { ViewResult } from "~/search/view.server"
 
-import { checkButtonsIn, iconsIn, linksIn, render, textOf } from "./_render"
-import { CellContent, DataTable, columnLabel } from "./data-table"
+import { checkButtonsIn, iconsIn, linksIn, render, textOf, togglesIn } from "./_render"
+import { CellContent, DataTable, addedColumns, columnLabel } from "./data-table"
 
 const CONFIG = exampleConfig()
 const COUNTS = { patients: 0, samples: 0, allPatients: 0, allSamples: 0 }
@@ -128,8 +128,10 @@ describe("CellContent", () => {
     expect([...html.matchAll(/<span role="status"[^>]*>([^<]*)<\/span>/g)].map(([, text]) => text)).toEqual(["", ""])
   })
 
-  it("has the texts that the reader opens as buttons that copy, too", () => {
-    expect(copiesIn(content(["a", "b", "c", "d", "e"])).map((copy) => copy.name)).toEqual(["Copy a", "Copy b", "Copy c", "Copy d", "Copy e"])
+  it("has no text and no button that copies for the texts after the first three while the texts are closed", () => {
+    const html = content(["a", "b", "c", "d", "e"])
+    expect(copiesIn(html).map((copy) => copy.name)).toEqual(["Copy a", "Copy b", "Copy c"])
+    expect(textOf(html)).not.toMatch(/\b[de]\b/)
   })
 
   it("has no button that copies for a number, a date, the empty text, a cell without a value, and a data availability", () => {
@@ -140,23 +142,20 @@ describe("CellContent", () => {
     expect(copiesIn(content(true))).toEqual([])
   })
 
-  it("shows three of more than three texts, and the other texts after the reader opens the texts", () => {
+  it("shows three of more than three texts, and then a closed button with the number of the other texts", () => {
     const html = content(["a", "b", "c", "d", "e"])
-    const [shown = "", hidden = ""] = html.split(/<details[^>]*>/)
-    expect(textOf(shown)).toBe("a b c")
-    expect(textOf(hidden)).toBe("2 more Show less d e")
-    expect(hidden).toContain("<summary")
-    expect(textOf(content(["a", "b", "c", "d"]))).toBe("a b c 1 more Show less d")
+    expect(textOf(html)).toBe("a b c 2 more")
+    expect(togglesIn(html)).toEqual([{ text: "2 more", open: false }])
+    expect(html.indexOf("aria-expanded")).toBeGreaterThan(html.indexOf("Copy c"))
+    expect(textOf(content(["a", "b", "c", "d"]))).toBe("a b c 1 more")
+    expect(togglesIn(content(["a", "b", "c"]))).toEqual([])
   })
 
-  it("has a control that tells the number of the other texts while they are out of sight, and that offers to show less while they are in sight, with an arrow", () => {
-    const summary = /<summary[^>]*>(.*?)<\/summary>/s.exec(content(["a", "b", "c", "d", "e"]))?.[1] ?? ""
-    const [closed = "", open = ""] = [...summary.matchAll(/<span class="([^"]*)">([^<]*)<\/span>/g)].map(([, classes = "", text = ""]) => `${text}|${classes}`)
-    expect(closed).toBe("2 more|group-open/more:hidden")
-    expect(open).toBe("Show less|hidden group-open/more:inline")
-    expect(iconsIn(summary)).toEqual(["chevron-right"])
-    // The control is a text with an arrow, and not a button with a line.
-    expect(/<summary class="([^"]*)"/.exec(content(["a", "b", "c", "d", "e"]))?.[1]).not.toContain("border")
+  it("has a control with an arrow, without a line", () => {
+    const [, classes = "", inner = ""] = /<button\b[^>]*aria-expanded="false" class="([^"]*)"[^>]*>(.*?)<\/button>/s.exec(content(["a", "b", "c", "d", "e"])) ?? []
+    expect(iconsIn(inner)).toEqual(["chevron-right"])
+    expect(classes).toContain("text-view")
+    expect(classes).not.toContain("border")
   })
 
   it("has the whole text in the title, because a long text ends with an ellipsis", () => {
@@ -190,6 +189,22 @@ describe("CellContent", () => {
 
   it("shows a large number without a separator, because a number can be an identifier", () => {
     expect(textOf(content([Number.MAX_SAFE_INTEGER], "integer"))).toBe("9007199254740991")
+  })
+
+  it("shows available data as a filled circle and data that are not available as a circle with a line only, each with its name also in the title", () => {
+    const mark = (available: boolean): { classes: string[], role: string, label: string, title: string } => {
+      const html = content(available)
+      const read = (name: string): string => new RegExp(`\\b${name}="([^"]*)"`).exec(html)?.[1] ?? ""
+      return { classes: read("class").split(" "), role: read("role"), label: read("aria-label"), title: read("title") }
+    }
+    expect(mark(true)).toMatchObject({ role: "img", label: "Available", title: "Available" })
+    expect(mark(true).classes).toEqual(expect.arrayContaining(["rounded-full", "bg-view"]))
+    expect(mark(false)).toMatchObject({ role: "img", label: "Not available", title: "Not available" })
+    expect(mark(false).classes).toEqual(expect.arrayContaining(["rounded-full", "border-[1.5px]", "border-gray-400", "bg-white"]))
+  })
+
+  it("has a gray for the mark of no value that a person reads on white", () => {
+    expect(content([])).toContain("class=\"text-gray-500\"")
   })
 })
 
@@ -238,12 +253,12 @@ describe("DataTable", () => {
 
   it("shortens the numbers of a column of an integer field, and not the texts of a meta field that look like numbers", () => {
     const rows: SampleRow[] = [{ patientId: "P1", sampleId: "S1", cells: [[1, 2, 3, 4], ["1", "2", "3", "4"]] }]
-    expect(bodyOf(table(samples([field("age"), { kind: "meta", dataType: "bloodTest", key: "IgE" }], rows)))).toEqual([["1 – 4", "1 2 3 1 more Show less 4"]])
+    expect(bodyOf(table(samples([field("age"), { kind: "meta", dataType: "bloodTest", key: "IgE" }], rows)))).toEqual([["1 – 4", "1 2 3 1 more"]])
   })
 
-  it("tells that no row matches, with the kind of row of the view", () => {
-    expect(textOf(table(patients([field("age")], [])))).toContain("No patient matches the conditions.")
-    expect(textOf(table(samples([field("age")], [])))).toContain("No sample matches the conditions.")
+  it("tells that no row matches and what a person does next, with the kind of row of the view", () => {
+    expect(textOf(table(patients([field("age")], [])))).toContain("No patient matches the conditions. Remove a condition in the Conditions pane.")
+    expect(textOf(table(samples([field("age")], [])))).toContain("No sample matches the conditions. Remove a condition in the Conditions pane.")
     expect(textOf(table(samples([field("age")], [{ patientId: "P1", sampleId: "S1", cells: [[1]] }])))).not.toContain("matches the conditions")
   })
 
@@ -389,5 +404,69 @@ describe("DataTable", () => {
       const html = sorted(withTable(emptyState(), "samples", { sort: { by: field("age"), descending: false } }))
       expect(linksIn(/<thead>.*<\/thead>/s.exec(html)?.[0] ?? "")).toEqual([])
     })
+  })
+
+  describe("the cells of the checkboxes", () => {
+    const html = (): string => table(patients([field("age")], [{ patientId: "P1", matchingSamples: 1, samples: 2, cells: [[30]] }]))
+    const classesOf = (part: string, tag: string): string[] => (new RegExp(`<${tag}\\b[^>]*class="([^"]*)"`).exec(part)?.[1] ?? "").split(" ")
+
+    it("are filled by the button, so that a press anywhere in the cell changes the choice", () => {
+      for (const [part, cell, edge] of [[/<thead>.*<\/thead>/s.exec(html())?.[0] ?? "", "th", "items-end"], [/<tbody\b.*<\/tbody>/s.exec(html())?.[0] ?? "", "td", "items-start"]] as const) {
+        expect(classesOf(part, cell)).toContain("p-0")
+        expect(classesOf(part, "button")).toEqual(expect.arrayContaining(["absolute", "inset-0", edge]))
+      }
+    })
+
+    it("have a title only in the header, which tells what the checkbox of the header selects", () => {
+      expect(html()).toContain("title=\"Select the patients of this page\"")
+      expect(table(samples([field("age")], [{ patientId: "P1", sampleId: "S1", cells: [[1]] }]))).toContain("title=\"Select the samples of this page\"")
+      expect(/<tbody\b.*<\/tbody>/s.exec(html())?.[0]).not.toContain("title=\"Select")
+    })
+  })
+
+  it("marks the cells of the header that do not move to the left, and no other cell", () => {
+    const marked = (markup: string): boolean[] => [...markup.matchAll(/<th\b([^>]*)>/g)].map(([, attributes = ""]) => attributes.includes("data-stays"))
+    expect(marked(table(patients([field("patientId"), field("age")], [{ patientId: "P1", matchingSamples: 1, samples: 1, cells: [["P1"], [3]] }])))).toEqual([true, true, false, false])
+    expect(marked(table(samples([field("sampleId"), field("age")], [{ patientId: "P1", sampleId: "S1", cells: [["S1"], [3]] }])))).toEqual([true, false, false])
+  })
+
+  it("has the kind of row of the view as the name of the table", () => {
+    expect(table(patients([field("age")], []))).toContain("<table aria-label=\"Patients\"")
+    expect(table(samples([field("age")], []))).toContain("<table aria-label=\"Samples\"")
+  })
+
+  it("scrolls in a part that holds the cells outside the flow, and that keeps a focused control clear of the parts that stay", () => {
+    const part = /<div[^>]*data-table-scroller[^>]*>/.exec(table(samples([field("age")], [])))?.[0] ?? ""
+    expect(part).toMatch(/class="relative /)
+    expect(part).toMatch(/style="[^"]*scroll-padding-top:[^"]*scroll-padding-left:/)
+  })
+
+  it("gives the cell of an id the height of line of the other cells", () => {
+    const classes = [.../<tbody\b.*<\/tbody>/s.exec(table(samples([field("sampleId"), field("age")], [{ patientId: "P1", sampleId: "S1", cells: [["S1"], [3]] }])))?.[0].matchAll(/<td class="([^"]*)"/g) ?? []].map(([, value = ""]) => value.split(" ").includes("leading-5"))
+    expect(classes).toEqual([false, true, false])
+  })
+
+  it("gives the number of matching samples of a patient a width of two digits", () => {
+    const html = table(patients([field("age")], [{ patientId: "P1", matchingSamples: 1, samples: 12, cells: [[30]] }]))
+    expect(html).toMatch(/<b class="[^"]*inline-block min-w-\[2ch\] text-right[^"]*">1<\/b>/)
+  })
+})
+
+describe("addedColumns", () => {
+  it("has the places of the columns that the table did not have before, in the order of the table", () => {
+    expect(addedColumns(["a", "c"], ["a", "b", "c", "d"])).toEqual([1, 3])
+  })
+
+  it("has no place for a table that had no columns before, which is the first render", () => {
+    expect(addedColumns(null, ["a", "b"])).toEqual([])
+  })
+
+  it("has every place for a table that had an empty list of columns before", () => {
+    expect(addedColumns([], ["a", "b"])).toEqual([0, 1])
+  })
+
+  it("has no place for removed columns and for columns in another order", () => {
+    expect(addedColumns(["a", "b", "c"], ["c", "a"])).toEqual([])
+    expect(addedColumns(["a"], [])).toEqual([])
   })
 })

@@ -4,12 +4,12 @@ import type { View } from "~/search/conditions"
 import type { TsvRows } from "~/search/tsv-request"
 
 import { attributeOf, reasonIn, render, textOf } from "./_render"
-import { EXPORT_PROBLEM_TEXT, ExportFrame, ExportTsv, NO_COLUMN_TEXT, exportText } from "./export-tsv"
+import { EXPORT_PROBLEM_TEXT, ExportFrame, ExportTsv, NO_COLUMN_TEXT, exportText, noRowText } from "./export-tsv"
 
 const BODY = { columns: null, selectedPatients: [], rows: null, time: "2026-12-30T093005" }
 
-function button(noColumn = false, label?: string, view: View = "samples", rows: TsvRows = "matching"): string {
-  return render(<ExportTsv view={view} rows={rows} href="/tsv/samples?v.sex=male&s.sort=f%3Aage" body={() => BODY} noColumn={noColumn} onPress={() => undefined} label={label}>{label === undefined ? "Export TSV (2 matching samples)" : "Export TSV"}</ExportTsv>)
+function button(closed: string | false = false, label?: string, view: View = "samples", rows: TsvRows = "matching"): string {
+  return render(<ExportTsv view={view} rows={rows} href="/tsv/samples?v.sex=male&s.sort=f%3Aage" body={() => BODY} closed={closed} onPress={() => undefined} label={label}>{label === undefined ? "Export TSV (2 matching samples)" : "Export TSV"}</ExportTsv>)
 }
 
 describe("exportText", () => {
@@ -50,7 +50,7 @@ describe("ExportTsv", () => {
   })
 
   it("cannot be pressed for a table without a column, and tells why", () => {
-    const html = button(true)
+    const html = button(NO_COLUMN_TEXT)
     expect(/<button\b[^>]*>/.exec(html)?.[0]).toContain(" disabled=\"\"")
     expect(reasonIn(html)).toBe(NO_COLUMN_TEXT)
     // The button names the reason for a reader who does not see the page.
@@ -58,6 +58,16 @@ describe("ExportTsv", () => {
     expect(reasonId).not.toBeUndefined()
     expect(attributeOf(html, "button", "aria-describedby")).toBe(reasonId)
     expect(NO_COLUMN_TEXT).toBe("The table has no column for a TSV file. Choose a column in the Columns pane.")
+  })
+
+  it("cannot be pressed for another reason, and tells that reason", () => {
+    const html = button("No sample matches the conditions, so a TSV file would have no row.")
+    expect(/<button\b[^>]*>/.exec(html)?.[0]).toContain(" disabled=\"\"")
+    expect(reasonIn(html)).toBe("No sample matches the conditions, so a TSV file would have no row.")
+  })
+
+  it("has no turning mark before a press", () => {
+    expect(button()).not.toContain(" aria-busy=\"")
   })
 })
 
@@ -71,9 +81,9 @@ describe("ExportTsv with a short text", () => {
 
   it("starts the reason at the right side of the button, because the button is at the right end of its line", () => {
     const reason = (html: string): string => /<span\b[^>]*role="tooltip"[^>]*>/.exec(html)?.[0] ?? ""
-    expect(reason(button(true, "Export TSV (2 selected samples)"))).toContain("right-0")
+    expect(reason(button(NO_COLUMN_TEXT, "Export TSV (2 selected samples)"))).toContain("right-0")
     // The button with the whole text is at the left edge of the Conditions pane.
-    expect(reason(button(true))).toContain("left-0")
+    expect(reason(button(NO_COLUMN_TEXT))).toContain("left-0")
   })
 })
 
@@ -87,6 +97,13 @@ describe("ExportFrame", () => {
 
 describe("EXPORT_PROBLEM_TEXT", () => {
   it("tells that the web server did not create the file, and what to do", () => {
-    expect(EXPORT_PROBLEM_TEXT).toBe("The web server did not create the TSV file. Open the page again.")
+    expect(EXPORT_PROBLEM_TEXT).toBe("The web server did not create the TSV file. Reload the page, and export again.")
+  })
+})
+
+describe("noRowText", () => {
+  it("tells that the file would have no row, with the kind of row of the view", () => {
+    expect(noRowText("patients")).toBe("No patient matches the conditions, so a TSV file would have no row.")
+    expect(noRowText("samples")).toBe("No sample matches the conditions, so a TSV file would have no row.")
   })
 })

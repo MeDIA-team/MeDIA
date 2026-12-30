@@ -5,8 +5,10 @@ import { hrefOf, withTable, type UrlState } from "~/search/state"
 
 import { formatCount } from "./counts"
 import { Icon } from "./icon"
+import { pressWithSpace } from "./keys"
 import { UNITS } from "./labels"
 import { STALE } from "./stale"
+import { useKeptFocus } from "./use-kept-focus"
 
 /** The number of pages on each side of the current page that a pager links to one by one. */
 const NEAREST = 3
@@ -59,6 +61,10 @@ const HERE = `${CELL} border border-view bg-view font-semibold text-white`
  * line of numbers looks like another page. A table of one page has no link, and the line
  * keeps its height, so that the table does not move after a change of the conditions.
  *
+ * The first page has no link to a page before, and the last page has no link to a page
+ * after. After a press on such a link removes the link, the number of the current page
+ * gets the focus.
+ *
  * @param place Whether the pager is above the table or below the table. The two lists of links have different names for a reader who does not see the page.
  * @param page The page of the rows, which is the last page if the state has a page after the last page.
  * @param total The number of all rows of the table.
@@ -68,24 +74,25 @@ export function Pager({ view, state, place, page, lastPage, total }: { view: Vie
   const pageHref = (target: number): string => hrefOf(view, withTable(state, view, { page: target }))
   const first = (page - 1) * pageSize + 1
   const last = Math.min(page * pageSize, total)
+  const pager = useKeptFocus<HTMLDivElement>((part) => part.querySelector<HTMLElement>("[aria-current=page]"))
   return (
-    <div data-pager={place} className={`flex min-h-7 flex-wrap items-center gap-2 ${STALE}`}>
+    <div ref={pager} data-pager={place} className={`flex min-h-7 flex-wrap items-center gap-2 ${STALE}`}>
       <p className="text-gray-500 tabular-nums">
         {total === 0 ? `0 ${UNITS[view][1]}` : `${formatCount(first)}–${formatCount(last)} / ${formatCount(total)}`}
       </p>
       {lastPage > 1 && (
         <nav className="flex flex-wrap items-center gap-1 tabular-nums" aria-label={`Pages ${place} the table`}>
           {page > 1 && (
-            <Link to={pageHref(page - 1)} aria-label="Previous page" title="Previous page" className={STEP}>
+            <Link to={pageHref(page - 1)} aria-label="Previous page" title="Previous page" onKeyDown={pressWithSpace} className={STEP}>
               <Icon name="chevron-left" />
             </Link>
           )}
           {pageWindow(page, lastPage).map((target) => (
             // The current page is also a link, so that the focus stays on the link after a press.
-            <Link key={target} to={pageHref(target)} aria-current={target === page ? "page" : undefined} className={target === page ? HERE : STEP}>{formatCount(target)}</Link>
+            <Link key={target} to={pageHref(target)} aria-current={target === page ? "page" : undefined} onKeyDown={pressWithSpace} className={target === page ? HERE : STEP}>{formatCount(target)}</Link>
           ))}
           {page < lastPage && (
-            <Link to={pageHref(page + 1)} aria-label="Next page" title="Next page" className={STEP}>
+            <Link to={pageHref(page + 1)} aria-label="Next page" title="Next page" onKeyDown={pressWithSpace} className={STEP}>
               <Icon name="chevron-right" />
             </Link>
           )}

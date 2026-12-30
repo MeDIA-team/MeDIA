@@ -2,6 +2,7 @@ import { useId, type MouseEvent, type ReactNode } from "react"
 import { Link } from "react-router"
 
 import { Icon, type IconName } from "./icon"
+import { pressWithSpace } from "./keys"
 
 /**
  * The two looks of a control that a person presses.
@@ -133,10 +134,12 @@ export function Button({ look = "outline", size = "sm", type = "button", disable
 }
 
 /**
- * A link with the look of a button, for a change that is a move to another URL.
+ * A link with the look of a button, for a change that is a move to another URL. The
+ * Space key presses the link, as it presses a button.
  *
  * @param label A longer name for a reader who does not see the page, for a link with a short text. The name has the text of the link.
+ * @param keepsFocus Whether the link gets the focus after a press removes the control with the focus from the pane of the link (`Pane`).
  */
-export function ButtonLink({ to, look = "outline", size = "sm", label, onPress, ...shown }: Content & { to: string, label?: string, onPress?: (event: MouseEvent) => void }) {
-  return <Link to={to} onClick={onPress} aria-label={label} title={label} className={buttonClass(look, size)}>{content(shown)}</Link>
+export function ButtonLink({ to, look = "outline", size = "sm", label, keepsFocus = false, onPress, ...shown }: Content & { to: string, label?: string, keepsFocus?: boolean, onPress?: (event: MouseEvent) => void }) {
+  return <Link to={to} onClick={onPress} onKeyDown={pressWithSpace} aria-label={label} title={label} data-keeps-focus={keepsFocus ? true : undefined} className={buttonClass(look, size)}>{content(shown)}</Link>
 }

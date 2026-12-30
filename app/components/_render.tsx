@@ -155,9 +155,9 @@ export function attributeOf(html: string, tag: string, name: string): string | u
   return value === undefined ? undefined : decode(value)
 }
 
-/** The texts of the chips of the conditions, in the order of the HTML: the name of the field, and the values. */
+/** The text content of the chips of the conditions, in the order of the HTML: the name of the field, and the values. */
 export function chipTextsIn(html: string): string[] {
-  const list = /<ul aria-label="Conditions of the result"[^>]*>(.*?)<\/ul>/s.exec(html)?.[1] ?? ""
-  const part = (content: string, name: string): string => textOf(new RegExp(`<span data-chip="${name}"[^>]*>(.*?)</span>(?=<svg|<span class="flex)`, "s").exec(content)?.[1] ?? "")
+  const list = /<ul aria-label="Applied conditions"[^>]*>(.*?)<\/ul>/s.exec(html)?.[1] ?? ""
+  const part = (content: string, name: string): string => decode((new RegExp(`<span data-chip="${name}"[^>]*>(.*?)</span>(?=<svg|<span class="flex)`, "s").exec(content)?.[1] ?? "").replace(/<[^>]+>/g, ""))
   return [...list.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, content = ""]) => `${part(content, "field")}: ${part(content, "value")}`)
 }

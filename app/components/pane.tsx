@@ -1,6 +1,7 @@
 import { useId, useRef, type ReactNode } from "react"
 
 import { Icon, type IconName } from "./icon"
+import { useKeptFocus } from "./use-kept-focus"
 import { SHADE, useScrollReach } from "./use-scroll-reach"
 
 /**
@@ -13,20 +14,26 @@ import { SHADE, useScrollReach } from "./use-scroll-reach"
  * under its title, so that the table and the other pane stay in their places. While a
  * section is out of sight above or below, the pane has a shadow at that edge.
  *
+ * After a press removes the control with the focus, for example the chip of a condition,
+ * the focus moves to the first control with the attribute `data-keeps-focus`, or to the
+ * title of the pane.
+ *
+ * @param id The id of the pane, for a control that moves the focus to the pane.
  * @param top A part below the title that stays in sight while the sections scroll.
  * @param count A number next to the title in a filled circle, for example the number of conditions. The pane shows no circle for 0.
  * @param countName What the number counts, for a reader who does not see the page.
  * @param note A short text at the end of the line of the title.
  */
-export function Pane({ title, icon, count = 0, countName = "", note, top, children }: { title: string, icon: IconName, count?: number, countName?: string, note?: string, top?: ReactNode, children: ReactNode }) {
+export function Pane({ id: paneId, title, icon, count = 0, countName = "", note, top, children }: { id?: string, title: string, icon: IconName, count?: number, countName?: string, note?: string, top?: ReactNode, children: ReactNode }) {
   const id = useId()
   const box = useRef<HTMLDivElement>(null)
   const { reach, measure } = useScrollReach(box)
+  const pane = useKeptFocus<HTMLElement>((part) => part.querySelector<HTMLElement>("[data-keeps-focus]") ?? part.querySelector<HTMLElement>("h2"))
   return (
-    <aside aria-labelledby={id} className="flex max-h-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white">
+    <aside ref={pane} id={paneId} tabIndex={-1} aria-labelledby={id} className="relative flex max-h-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white focus-visible:-outline-offset-2">
       <div className="flex h-10 flex-none items-center gap-2 border-b border-gray-200 pr-3">
         {/* The bar is at the edge of the pane, and the title starts at the left edge of the sections. */}
-        <h2 id={id} className="flex items-center gap-1.5 border-l-4 border-view pl-2 font-bold text-view">
+        <h2 id={id} tabIndex={-1} className="flex items-center gap-1.5 border-l-4 border-view pl-2 font-bold text-view focus-visible:-outline-offset-2">
           <Icon name={icon} />
           {title}
         </h2>

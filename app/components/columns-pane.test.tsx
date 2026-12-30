@@ -20,9 +20,9 @@ const field = (id: string): Column => ({ kind: "field", field: id })
 const available = (dataType: string): Column => ({ kind: "availability", dataType })
 const meta = (dataType: string, key: string): Column => ({ kind: "meta", dataType, key })
 
-function pane(chosen: readonly Column[], options: { view?: View, config?: Config, metaFields?: MetaFields, refused?: boolean } = {}): string {
-  const { view = "samples", config = CONFIG, metaFields = META_FIELDS, refused = false } = options
-  return renderToStaticMarkup(<ColumnsPane view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={() => undefined} />)
+function pane(chosen: readonly Column[], options: { id?: string, view?: View, config?: Config, metaFields?: MetaFields, refused?: boolean } = {}): string {
+  const { id, view = "samples", config = CONFIG, metaFields = META_FIELDS, refused = false } = options
+  return renderToStaticMarkup(<ColumnsPane id={id} view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={() => undefined} />)
 }
 
 /** The checkboxes of a section of the pane, each with its state. */
@@ -77,7 +77,7 @@ describe("ColumnsPane", () => {
         { name: "Blood test: Data availability", text: "Blood test", state: "off" },
       ])
       // The count of a group is the number of its data types in the table, of all its data types.
-      expect(sectionText(html, "Data availability")).toBe("Data availability Microbiome 0 of 2 Blood test")
+      expect(sectionText(html, "Data availability")).toBe("Data availability Available Not available Microbiome 0 of 2 Blood test")
     })
 
     it("has the button that opens a group before the checkbox and the name of the group, and the checkbox of a data type outside a group after the empty place of such a button", () => {
@@ -104,14 +104,14 @@ describe("ColumnsPane", () => {
         ["Metagenome Sequencing: Data availability", "on"],
         ["Blood test: Data availability", "off"],
       ])
-      expect(sectionText(html, "Data availability")).toBe("Data availability Microbiome 1 of 2 16S Sequencing Metagenome Sequencing Blood test")
+      expect(sectionText(html, "Data availability")).toBe("Data availability Available Not available Microbiome 1 of 2 16S Sequencing Metagenome Sequencing Blood test")
     })
 
     it("keeps a group with all its data types in the table closed, and marks the group as on, without the meta fields", () => {
       const html = pane([available("16sSequencing"), available("metagenomeSequencing"), available("bloodTest")])
       expect(togglesIn(groupOf(html, "Data availability"))).toEqual([{ text: "Microbiome", open: false }])
       expect(boxes(html, "Data availability")).toEqual([["Data availability of Microbiome", "on"], ["Blood test: Data availability", "on"]])
-      expect(sectionText(html, "Data availability")).toBe("Data availability Microbiome 2 of 2 Blood test")
+      expect(sectionText(html, "Data availability")).toBe("Data availability Available Not available Microbiome 2 of 2 Blood test")
       // The meta fields of the data types are not in the table, so the other tree is off.
       expect(boxes(html, "Meta fields")).toEqual([["Meta fields of Microbiome", "off"], ["Meta fields of Blood test", "off"]])
     })
@@ -134,7 +134,7 @@ describe("ColumnsPane", () => {
         ["Data availability of Inner", "on"],
         ["16S Sequencing: Data availability", "off"],
       ])
-      expect(sectionText(html, "Data availability")).toBe("Data availability Outer 1 of 2 Inner 1 of 1 16S Sequencing")
+      expect(sectionText(html, "Data availability")).toBe("Data availability Available Not available Outer 1 of 2 Inner 1 of 1 16S Sequencing")
       expect(html).not.toContain("Empty")
     })
 
@@ -225,10 +225,12 @@ describe("ColumnsPane", () => {
       ])
     })
 
-    it("shows the name of a meta field with a character of HTML as text, and has the whole name in the title", () => {
+    it("shows the name of a meta field with a character of HTML as text, and continues the name on the next line in place of cutting it", () => {
       const html = pane([meta("bloodTest", "<b>&\"")], { metaFields: [{ dataType: "bloodTest", keys: ["<b>&\"", "x"] }] })
       expect(checkButtonsIn(html).find((box) => box.state === "on")).toEqual({ name: "Blood test: <b>&\"", text: "<b>&\"", state: "on" })
-      expect(html).toContain("title=\"&lt;b&gt;&amp;&quot;\"")
+      expect(html).toContain("[overflow-wrap:anywhere]\">&lt;b&gt;&amp;&quot;</span>")
+      expect(html).not.toContain("truncate")
+      expect(html).not.toContain("title=\"&lt;b")
       expect(html).not.toContain("<b>")
     })
 
@@ -284,9 +286,34 @@ describe("ColumnsPane", () => {
     expect(reset(pane([]))).toBe(true)
   })
 
-  it("tells that the browser did not store the columns only after the browser refused a change", () => {
-    expect(pane([], { refused: true })).toContain("role=\"alert\"")
-    expect(textOf(pane([], { refused: true }))).toContain("The browser did not store the columns, so the columns did not change.")
+  it("tells that the browser did not store the columns, and what to do, only after the browser refused a change", () => {
+    const html = pane([], { refused: true })
+    expect([...html.matchAll(/<p[^>]*role="alert"[^>]*>(.*?)<\/p>/g)].map(([, text = ""]) => textOf(text))).toEqual(["The browser did not store the columns, so the columns did not change. Allow this site to store data in the browser, or choose fewer columns."])
     expect(pane([])).not.toContain("role=\"alert\"")
+  })
+
+  it("tells first that the table and the TSV file have the columns, and in the Patients view also that a row has the values of every sample of the patient", () => {
+    const first = (view: View): string => textOf(/<p\b[^>]*>(.*?)<\/p>/s.exec(pane([], { view }))?.[1] ?? "")
+    expect(first("samples")).toBe("The table and the TSV file have these columns.")
+    expect(first("patients")).toBe("The table and the TSV file have these columns. A row has the values of all samples of the patient, not only of the matching samples.")
+  })
+
+  it("tells the two marks of a data availability column at the start of the section of the data availability", () => {
+    const html = groupOf(pane([]), "Data availability")
+    expect(textOf(/<p\b[^>]*>(.*?)<\/p>/s.exec(html)?.[1] ?? "")).toBe("Available Not available")
+    expect(html.indexOf("<p")).toBeLessThan(html.indexOf("<ul"))
+    expect(groupOf(pane([]), "Fields")).not.toContain("Not available")
+  })
+
+  it("has a darker count for an item with a column in the table than for an item without a column", () => {
+    const counts = (chosen: readonly Column[]): [string, string[]][] => [...groupOf(pane(chosen), "Meta fields").matchAll(/<span class="([^"]*)">(\d+ of \d+)<\/span>/g)].map(([, classes = "", text = ""]) => [text, classes.split(" ").filter((name) => name === "text-gray-500" || name === "text-gray-800" || name === "font-semibold")])
+    expect(counts([meta("16sSequencing", "library")])).toContainEqual(["1 of 2", ["font-semibold", "text-gray-800"]])
+    expect(counts([meta("16sSequencing", "library")])).toContainEqual(["0 of 1", ["text-gray-500"]])
+  })
+
+  it("has the id for a control that moves the focus to the pane, and the pane and its title can get the focus", () => {
+    const html = pane([], { id: "the-columns" })
+    expect(html).toMatch(/^<aside id="the-columns" tabindex="-1"/)
+    expect(html).toMatch(/<h2 id="[^"]*" tabindex="-1"/)
   })
 })

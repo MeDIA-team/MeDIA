@@ -35,7 +35,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   return new Response(data.file, {
     headers: {
       "Content-Type": "text/tab-separated-values; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${tsvFileName(view, body.time)}"`,
+      "Content-Disposition": `attachment; filename="${tsvFileName(view, body.rows === null ? "matching" : "selected", body.time)}"`,
     },
   })
 }

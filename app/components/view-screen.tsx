@@ -15,7 +15,11 @@ import { Button, ButtonLink } from "./button"
 import { ColumnsPane } from "./columns-pane"
 import { ConditionsPane } from "./conditions-pane"
 import { DataTable } from "./data-table"
-import { EXPORT_PROBLEM_TEXT, ExportTsv, exportText } from "./export-tsv"
+import { EXPORT_PROBLEM_TEXT, ExportTsv, NO_COLUMN_TEXT, exportText, noRowText } from "./export-tsv"
+import { formatCount } from "./counts"
+import { UNITS } from "./labels"
+import { Problem } from "./problem"
+import { STALE } from "./stale"
 import { SelectionBar } from "./selection-bar"
 import { TableFoot, TableTools } from "./table-tools"
 import { TopBar } from "./top-bar"
@@ -38,6 +42,10 @@ function Waiting({ children }: { children: ReactNode }) {
 type Ready = Extract<ViewData, { status: "ready" }>
 
 const VIEW_PATHS = ["/patients", "/samples"]
+
+/** The ids of the two parts of a view that the links at the start of the page move the focus to. */
+const TABLE_ID = "view-table"
+const COLUMNS_ID = "view-columns"
 
 /**
  * The state that the links and the inputs of a view start from.
@@ -126,10 +134,11 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
   })
 
   const matching = view === "patients" ? result.counts.patients : result.counts.samples
-  const [exportFailed, setExportFailed] = useState(false)
-  useEffect(() => onTsvProblem(() => {
-    setExportFailed(true)
-  }), [])
+  // The export button whose last request got no file, or `null`. The view tells the problem next to that button.
+  const [exportFailed, setExportFailed] = useState<TsvRows | null>(null)
+  useEffect(() => onTsvProblem((failedView, rows) => {
+    if (failedView === view) setExportFailed(rows)
+  }), [view])
   const exportOf = (rows: TsvRows): ReactNode => {
     const text = exportText(view, rows, rows === "matching" ? matching : selection.ids.size)
     return (
@@ -138,23 +147,31 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
         rows={rows}
         href={tsvHref(view, state)}
         body={() => storedTsvBody(view, rows, state.selectedPatients, new Date())}
-        noColumn={chosen.length === 0}
+        closed={chosen.length === 0 ? NO_COLUMN_TEXT : rows === "matching" && matching === 0 ? noRowText(view) : false}
         onPress={() => {
-          setExportFailed(false)
+          setExportFailed(null)
         }}
         // The button of the selected rows is next to the number of selected rows, so its text is short.
         label={rows === "selected" ? text : undefined}
       >
-        {rows === "selected" ? "Export TSV" : text}
+        {rows === "selected"
+          ? "Export TSV"
+          : (
+              // One element has the text, because a button puts a space between its parts. The number belongs to the result before a change of the conditions while the view waits for the next result.
+              <span>
+                {"Export TSV "}
+                <span className={STALE}>{`(${formatCount(matching)} matching ${UNITS[view][matching === 1 ? 0 : 1]})`}</span>
+              </span>
+            )}
       </ExportTsv>
     )
   }
 
   return (
     <div className="grid h-full grid-cols-[20rem_minmax(0,1fr)_16rem] grid-rows-[minmax(0,1fr)] items-start gap-3">
-      <ConditionsPane view={view} config={config} state={state} counts={result.counts} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} today={localDate(new Date())} exportMatching={exportOf("matching")} />
-      <section className="flex max-h-full flex-col rounded-lg border border-gray-200 bg-white">
-        {exportFailed && <p role="alert" className="flex-none border-b border-gray-100 px-3 py-2 text-fs-tiny text-red-700">{EXPORT_PROBLEM_TEXT}</p>}
+      <ConditionsPane view={view} config={config} state={state} counts={result.counts} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} today={localDate(new Date())} exportMatching={exportOf("matching")} exportProblem={exportFailed === "matching" ? <Problem>{EXPORT_PROBLEM_TEXT}</Problem> : null} />
+      {/* The part can be higher than its place in a low window, and the view then scrolls. Without this, the lines above and below the table use the whole height of a low window, and the table has no height. */}
+      <section id={TABLE_ID} tabIndex={-1} aria-label={view === "patients" ? "Table of patients" : "Table of samples"} className="flex max-h-[max(100%,36rem)] flex-col rounded-lg border border-gray-200 bg-white focus-visible:-outline-offset-2">
         <SelectionBar
           view={view}
           count={selection.ids.size}
@@ -164,6 +181,7 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
           problem={selection.problem}
           samplesHref={view === "patients" ? hrefOf("samples", withSelectedPatients(state, true)) : null}
           exportSelected={exportOf("selected")}
+          exportProblem={exportFailed === "selected" ? EXPORT_PROBLEM_TEXT : null}
           onSelectAll={selection.selectAll}
           onClear={selection.clear}
           onUndo={selection.undo}
@@ -172,7 +190,7 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
         <DataTable config={config} state={state} result={result} rowsOf={hrefOf(view, data.state)} selection={selection} noSelectedPatient={view === "samples" && state.selectedPatients && patients.ids.size === 0} />
         <TableFoot view={view} state={state} page={result.page} lastPage={result.lastPage} total={matching} />
       </section>
-      <ColumnsPane view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={choose} />
+      <ColumnsPane id={COLUMNS_ID} view={view} config={config} metaFields={metaFields} chosen={chosen} refused={refused} onChoose={choose} />
     </div>
   )
 }
@@ -202,10 +220,10 @@ function Content({ data, state, patientsText }: { data: ViewData, state: UrlStat
     case "invalidUrl":
       return (
         <Notice title="The URL does not fit the loaded data.">
-          <p>The view shows no result, because a result without these parts would belong to other conditions than the conditions in the URL.</p>
           <ul className="list-disc pl-5">
             {data.problems.map((problem, index) => <li key={index}>{problem}</li>)}
           </ul>
+          <p>The view shows no result, because the URL asks for another result than the data can give.</p>
           <p><ButtonLink to={`/${data.view}`}>Open the view without conditions</ButtonLink></p>
         </Notice>
       )
@@ -215,14 +233,46 @@ function Content({ data, state, patientsText }: { data: ViewData, state: UrlStat
 }
 
 /**
+ * A button at the start of the page that moves the focus of the keyboard to a part of
+ * the view. A person sees the button only while the button has the focus.
+ *
+ * The Conditions pane and the table have many controls. Without the buttons, a person
+ * who uses the keyboard passes each of these controls to reach the table or the Columns
+ * pane.
+ *
+ * @param to The id of the part.
+ */
+function SkipButton({ to, children }: { to: string, children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        document.getElementById(to)?.focus()
+      }}
+      className="absolute top-2 left-2 z-50 -translate-y-16 cursor-pointer rounded-md border border-view bg-white px-3 py-1.5 text-fs-small font-medium text-view shadow-lg focus-visible:translate-y-0"
+    >
+      {children}
+    </button>
+  )
+}
+
+/**
  * The frame of a view, in the colors of the view: the bar at the top, and the content.
  *
  * The frame has the height of the window, and the bar stays at the top. A content that
  * is higher than its place scrolls below the bar.
+ *
+ * @param skips Whether the frame starts with the buttons that move the focus to the table and to the Columns pane. Only a view with a result has these two parts.
  */
-function Frame({ view, hrefs, busy, children }: { view: View, hrefs: Record<View, string>, busy: boolean, children: ReactNode }) {
+function Frame({ view, hrefs, busy, skips = false, children }: { view: View, hrefs: Record<View, string>, busy: boolean, skips?: boolean, children: ReactNode }) {
   return (
-    <div data-view={view} className="flex h-dvh flex-col bg-gray-100 text-fs-body text-gray-800">
+    <div data-view={view} className="relative flex h-dvh flex-col bg-gray-100 text-fs-body text-gray-800">
+      {skips && (
+        <>
+          <SkipButton to={TABLE_ID}>Skip to the table</SkipButton>
+          <SkipButton to={COLUMNS_ID}>Skip to the Columns pane</SkipButton>
+        </>
+      )}
       <TopBar view={view} hrefs={hrefs} />
       <main className="group/view min-h-0 flex-1 overflow-y-auto p-3" aria-busy={busy}>
         {children}
@@ -245,7 +295,7 @@ export function ViewScreen({ data, patientsText }: { data: ViewData, patientsTex
     ? { patients: hrefOf("patients", state), samples: hrefOf("samples", state) }
     : { patients: "/patients", samples: "/samples" }
   return (
-    <Frame view={data.view} hrefs={hrefs} busy={navigation.state === "loading" || revalidator.state === "loading"}>
+    <Frame view={data.view} hrefs={hrefs} busy={navigation.state === "loading" || revalidator.state === "loading"} skips={data.status === "ready"}>
       <Content data={data} state={state} patientsText={patientsText} />
     </Frame>
   )
@@ -267,28 +317,56 @@ export function ViewLoading({ view }: { view: View }) {
 /**
  * A view whose request for the result failed.
  *
+ * The first button asks for the result again, because most failures end without a change
+ * of the view, for example a web server that starts again.
+ *
  * A person cannot correct the columns in the storage of the browser, and the same request
- * fails again if the columns are the reason for the failure, so the view offers the
+ * fails again if the columns are the reason for the failure, so the view also offers the
  * default columns. A URL that is too long for the web server is not such a reason: the
- * columns are in the body of the request.
+ * columns are in the body of the request. The view then offers the step back to the page
+ * before, which has a shorter URL.
  *
  * @param error The failure of the request.
  */
 export function ViewFailed({ view, error }: { view: View, error: unknown }) {
   const { search } = useLocation()
+  const navigate = useNavigate()
   const { revalidate, state } = useRevalidator()
   const longUrl = error instanceof ResponseError && error.status === 431
   return (
     <Frame view={view} hrefs={{ patients: `/patients${search}`, samples: `/samples${search}` }} busy={state === "loading"}>
       <Notice title="The view failed to load.">
         {longUrl
-          ? <p>The URL is too long for the web server. Go back to the page before, and remove conditions.</p>
-          : (
+          ? (
               <>
-                <p>Open this page again. If the view fails again, then return to the default columns.</p>
+                <p>The conditions have too many values, so the URL is too long for the web server. Go back, and select fewer values.</p>
                 <p>
                   <Button
+                    icon="undo"
+                    onPress={() => {
+                      void navigate(-1)
+                    }}
+                  >
+                    Go back
+                  </Button>
+                </p>
+              </>
+            )
+          : (
+              <>
+                <p>Try again. If the view fails again, then reset the columns of this view.</p>
+                <p className="flex flex-wrap gap-2">
+                  <Button
+                    look="fill"
                     icon="rotate-ccw"
+                    busy={state === "loading"}
+                    onPress={() => {
+                      void revalidate()
+                    }}
+                  >
+                    Try again
+                  </Button>
+                  <Button
                     onPress={() => {
                       writeColumns(browserTexts, view, null)
                       void revalidate()

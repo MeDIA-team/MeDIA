@@ -445,7 +445,7 @@ test("the columns do not change, and the pane shows a message, if the browser do
   await openScreen(page, "/samples")
   await expect(columnsPane(page).getByRole("alert")).toHaveCount(0)
   await columnBox(page, "AID").click()
-  await expect(columnsPane(page).getByRole("alert")).toHaveText("The browser did not store the columns, so the columns did not change.")
+  await expect(columnsPane(page).getByRole("alert")).toHaveText("The browser did not store the columns, so the columns did not change. Allow this site to store data in the browser, or choose fewer columns.")
   await expect(columnBox(page, "AID")).toHaveAttribute("aria-checked", "true")
   await expect.poll(() => headerTexts(page)).toEqual(headersOf(FIRST_OF_SAMPLES))
 })
@@ -470,4 +470,47 @@ test("after the request for the result fails for the chosen columns, the view ha
   await reset.click()
   await expectHeaders(page, headersOf(FIRST_OF_SAMPLES))
   await expect.poll(() => storedColumns(page, SAMPLES_KEY)).toBeNull()
+})
+
+test("after a person chooses a column, the table scrolls to the right or to the left until the column is in sight", async ({ page }) => {
+  await openScreen(page, "/samples")
+  const scroller = tableScroller(page)
+  /** How much of the header with the text is out of sight at the two edges of the part of the table, in pixels. */
+  const hidden = (header: string): Promise<{ left: number, right: number }> => scroller.evaluate((part, text) => {
+    const cell = [...part.querySelectorAll("thead th")].find((one) => one.textContent.trim() === text)
+    const stays = [...part.querySelectorAll<HTMLElement>("thead [data-stays]")].reduce((width, one) => width + one.offsetWidth, 0)
+    const box = cell?.getBoundingClientRect()
+    const place = part.getBoundingClientRect()
+    return { left: Math.max(0, Math.round(place.left + stays - (box?.left ?? Number.NaN))), right: Math.max(0, Math.round((box?.right ?? Number.NaN) - (place.left + part.clientWidth))) }
+  }, header)
+
+  // A column of a meta field is the last column of the table, after the right edge of the part.
+  await treeButton(page, META, "Open").click()
+  await columnBox(page, "RNA-seq: File Path").click()
+  await expect.poll(() => headerTexts(page)).toContain("RNA-seq: File Path")
+  await expect.poll(() => hidden("RNA-seq: File Path")).toEqual({ left: 0, right: 0 })
+  expect(await scroller.evaluate((part) => part.scrollLeft)).toBeGreaterThan(0)
+
+  // The first column of the table is before the left edge of the part now.
+  await columnBox(page, "Research").click()
+  await expect.poll(() => headerTexts(page)).not.toContain("Research")
+  await columnBox(page, "Research").click()
+  await expect.poll(() => headerTexts(page)).toContain("Research")
+  await expect.poll(() => hidden("Research")).toEqual({ left: 0, right: 0 })
+
+  // A column that leaves the table does not move the table.
+  const before = await scroller.evaluate((part) => part.scrollLeft)
+  await columnBox(page, "Sex").click()
+  await expect.poll(() => headerTexts(page)).not.toContain("Sex")
+  expect(await scroller.evaluate((part) => part.scrollLeft)).toBe(before)
+})
+
+test("the Columns pane tells what the columns decide, and the marks of a data availability column", async ({ page }) => {
+  await openScreen(page, "/samples")
+  await expect(columnsPane(page).getByText("The table and the TSV file have these columns.", { exact: true })).toBeVisible()
+  await openScreen(page, "/patients")
+  await expect(columnsPane(page).getByText("The table and the TSV file have these columns. A row has the values of all samples of the patient, not only of the matching samples.", { exact: true })).toBeVisible()
+  const legend = columnsSection(page, AVAILABILITY)
+  await expect(legend.getByText("Available", { exact: true })).toBeVisible()
+  await expect(legend.getByText("Not available", { exact: true })).toBeVisible()
 })

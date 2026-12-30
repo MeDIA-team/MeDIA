@@ -34,7 +34,7 @@ function queryOf(page: Page): string {
   return decodeURIComponent(new URL(page.url()).search)
 }
 
-const DATE_MESSAGE = "Enter a date from 0001-01-01 to 9999-12-31, or leave the limit empty."
+const DATE_MESSAGE = "Enter a date from 0001-01-01 to 9999-12-31, or leave the box empty."
 
 /** Whether the input has digits that are not a value of the input. */
 async function badInput(input: Locator): Promise<boolean> {
@@ -392,7 +392,7 @@ test("a limit that is not an integer shows a message and does not search", async
 
   await from.fill("2x")
   await from.press("Enter")
-  await expect(age.getByRole("alert")).toHaveText("Enter an integer, or leave the limit empty.")
+  await expect(age.getByRole("alert")).toHaveText("Enter a whole number, or leave the box empty.")
   await expect(from).toHaveAttribute("aria-invalid", "true")
   await expect(page.getByLabel("Age: to")).not.toHaveAttribute("aria-invalid")
   await expect(page).toHaveURL(/\/samples\?v\.sex=Male$/)
@@ -620,18 +620,18 @@ test("the chips of the conditions are in the Conditions pane and not above the t
   const maleFrom20: Conditions = { ...MALE, ranges: [{ field: "age", min: 20, max: null }] }
   await openScreen(page, "/samples")
   // Without a condition, the pane has no chip, no "Clear all", and no number next to its title.
-  await expect(page.getByRole("list", { name: "Conditions of the result" })).toHaveCount(0)
+  await expect(page.getByRole("list", { name: "Applied conditions" })).toHaveCount(0)
   await expect(clearAll(page)).toHaveCount(0)
   await expect(conditionCount(page)).toHaveCount(0)
 
   await openScreen(page, "/samples?dt=genome&v.sex=Male&min.age=20&s.sort=f%3Aage&s.size=10")
   await expect.poll(() => chipTexts(page)).toEqual(["Data type: Genome", "Sex: Male", "Age: from 20"])
-  await expect(page.getByRole("list", { name: "Conditions of the result" })).toHaveCount(1)
+  await expect(page.getByRole("list", { name: "Applied conditions" })).toHaveCount(1)
   await expect(conditionCount(page)).toHaveText("3 conditions")
   // The chips are above the first choice of the pane, and "Clear all" is in the line above the chips.
   const y = async (part: ReturnType<typeof clearAll>): Promise<number> => (await part.boundingBox())?.y ?? Number.NaN
-  expect(await y(conditionsPane(page).getByRole("list", { name: "Conditions of the result" }))).toBeLessThan(await y(condition(page, "Selected patients")))
-  expect(await y(clearAll(page))).toBeLessThan(await y(conditionsPane(page).getByRole("list", { name: "Conditions of the result" })))
+  expect(await y(conditionsPane(page).getByRole("list", { name: "Applied conditions" }))).toBeLessThan(await y(condition(page, "Selected patients")))
+  expect(await y(clearAll(page))).toBeLessThan(await y(conditionsPane(page).getByRole("list", { name: "Applied conditions" })))
 
   // The whole chip is the link that removes its condition.
   await chip(page, "Data type").click()
@@ -642,7 +642,7 @@ test("the chips of the conditions are in the Conditions pane and not above the t
   await clearAll(page).click()
   await expect(page).toHaveURL(/\/samples\?s\.sort=f%3Aage&s\.size=10$/)
   await expectCounts(page, conditions())
-  await expect(page.getByRole("list", { name: "Conditions of the result" })).toHaveCount(0)
+  await expect(page.getByRole("list", { name: "Applied conditions" })).toHaveCount(0)
   // The pane follows the URL.
   await expect(page.getByLabel("Age: from")).toHaveValue("")
   await expect(condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true })).not.toBeChecked()
@@ -664,7 +664,7 @@ test("a press on a choice right after a person enters a limit applies the limit 
 
 test("a press on a chip right after a person enters a limit removes the condition of the chip, and keeps the limit", async ({ page }) => {
   // The chip and the input are in sight together without a scroll.
-  await page.setViewportSize({ width: 1920, height: 950 })
+  await page.setViewportSize({ width: 1920, height: 1080 })
   await openScreen(page, "/patients?v.sex=Male")
   await page.getByLabel("Age: from").fill("30")
   expect(await scrolledDown(paneScroller(page, "Conditions"))).toBe(0)
@@ -781,10 +781,10 @@ test("a field with many values lists no value at first, and finds the values tha
   await expect(aid.getByRole("status")).toHaveText("Searching…")
   await expect(list.getByRole("checkbox")).toHaveCount(LISTED)
   await expect.poll(() => choicesOf(list)).toEqual(asChoices(many.values))
-  await expect(aid.getByRole("status")).toHaveText(`The first ${LISTED} of ${count(many.total)} values. Enter more text for fewer values.`)
+  await expect(aid.getByRole("status")).toHaveText(`The list shows the first ${LISTED} of ${count(many.total)} values. Enter more text to find a value.`)
 
   await input.fill("no such id")
-  await expect(aid.getByRole("status")).toHaveText("No value contains the text.")
+  await expect(aid.getByRole("status")).toHaveText("No value contains \"no such id\".")
   await expect.poll(() => choicesOf(aid)).toEqual([])
 
   // A found value joins the condition, and stays in the pane after the text is gone.
@@ -813,9 +813,10 @@ test("the Conditions pane tells that the values are not available if the web ser
     answer = kind
     await openScreen(page, "/samples")
     const aid = condition(page, "AID")
-    await expect(aid.getByRole("status")).toHaveCount(0)
+    // The text is in the page also while it is empty.
+    await expect(aid.getByRole("status")).toHaveText("")
     await page.getByRole("searchbox", { name: "Find a value of AID" }).fill("abc")
-    await expect(aid.getByRole("status")).toHaveText("The values are not available. Open the page again.")
+    await expect(aid.getByRole("status")).toHaveText("The web server did not return the values. Reload the page.")
     await expect.poll(() => choicesOf(aid)).toEqual([])
   }
 })
@@ -836,7 +837,7 @@ test("the text about values that are not available leaves the pane after a perso
   const aid = condition(page, "AID")
   const input = page.getByRole("searchbox", { name: "Find a value of AID" })
   await input.fill("abc")
-  await expect(aid.getByRole("status")).toHaveText("The values are not available. Open the page again.")
+  await expect(aid.getByRole("status")).toHaveText("The web server did not return the values. Reload the page.")
 
   await input.fill("ab")
   await expect(aid.getByRole("status")).toHaveText("Searching…")
@@ -862,7 +863,7 @@ test("the pane does not keep the found values of the conditions before if the we
   // The counts of the found values belong to the conditions before the change.
   await condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true }).click()
   await expect(page).toHaveURL(/\/samples\?v\.sex=Male$/)
-  await expect(aid.getByRole("status")).toHaveText("The values are not available. Open the page again.")
+  await expect(aid.getByRole("status")).toHaveText("The web server did not return the values. Reload the page.")
   await expect(list).toHaveCount(0)
 })
 
@@ -901,4 +902,58 @@ test("a second change before the result of the first change arrives keeps the fi
   await expect(page).toHaveURL(/\/samples\?v\.sex=Male&min\.age=20$/)
   await expectCounts(page, both)
   await expect.poll(() => chipTexts(page)).toEqual(["Sex: Male", "Age: from 20"])
+})
+
+test("a lower limit after the upper limit shows a message and does not search", async ({ page }) => {
+  await openScreen(page, "/patients?v.sex=Male")
+  const age = condition(page, "Age")
+  await page.getByLabel("Age: from").fill("60")
+  await page.getByLabel("Age: from").press("Enter")
+  await expect.poll(() => queryOf(page)).toBe("?v.sex=Male&min.age=60")
+  const to = page.getByLabel("Age: to")
+  await to.fill("30")
+  await to.press("Enter")
+  await expect(age.getByRole("alert")).toHaveText("The number in \"from\" is larger than the number in \"to\".")
+  await expect(to).toHaveAttribute("aria-invalid", "true")
+  await expect(page.getByLabel("Age: from")).toHaveAttribute("aria-invalid", "true")
+  // Longer than a search.
+  await page.waitForTimeout(500)
+  expect(queryOf(page)).toBe("?v.sex=Male&min.age=60")
+  await expect.poll(() => chipTexts(page)).toEqual(["Sex: Male", "Age: from 60"])
+
+  // A range in the order of its limits removes the message, and searches.
+  await to.fill("70")
+  await to.press("Enter")
+  await expect.poll(() => queryOf(page)).toBe("?v.sex=Male&min.age=60&max.age=70")
+  await expect(age.getByRole("alert")).toHaveCount(0)
+
+  // Two whole days in the wrong order show the message without a key, because a person chooses a day in the calendar of the browser.
+  const date = condition(page, "Sampling date")
+  await page.getByLabel("Sampling date: from").fill("2024-01-01")
+  await expect.poll(() => queryOf(page)).toBe("?v.sex=Male&min.age=60&max.age=70&min.samplingDate=2024-01-01")
+  await page.getByLabel("Sampling date: to").fill("2020-01-01")
+  await expect(date.getByRole("alert")).toHaveText("The date in \"from\" is after the date in \"to\".")
+  // Longer than the wait of a date.
+  await page.waitForTimeout(1000)
+  expect(queryOf(page)).toBe("?v.sex=Male&min.age=60&max.age=70&min.samplingDate=2024-01-01")
+})
+
+test("the Enter key in the input that finds values chooses the only found value", async ({ page }) => {
+  const [first] = SAMPLES
+  const id = first?.patientId ?? ""
+  await openScreen(page, "/samples")
+  const input = page.getByRole("searchbox", { name: "Find a value of AID" })
+  const list = page.getByRole("list", { name: "Values of AID that contain the text" })
+  // More than one value has the text, so the Enter key chooses no value.
+  await input.fill("a")
+  await expect(list.getByRole("checkbox")).toHaveCount(LISTED)
+  await input.press("Enter")
+  await page.waitForTimeout(300)
+  expect(queryOf(page)).toBe("")
+
+  await input.fill(id)
+  await expect(list.getByRole("checkbox")).toHaveCount(1)
+  await input.press("Enter")
+  await expect.poll(() => queryOf(page)).toBe(`?v.patientId=${id}`)
+  await expectCounts(page, conditions({ values: [{ field: "patientId", values: [id], noValue: false }] }))
 })

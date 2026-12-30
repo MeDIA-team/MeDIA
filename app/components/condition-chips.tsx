@@ -6,6 +6,7 @@ import { hrefOf, withSelectedPatients, withoutCondition, type UrlState } from "~
 
 import { formatCount } from "./counts"
 import { Icon } from "./icon"
+import { pressWithSpace } from "./keys"
 import { MODE_NAMES, NO_VALUE, dataTypeLabel, fieldLabel, valueText } from "./labels"
 
 /** The largest number of values that a chip shows. The title of the chip has every value. */
@@ -67,12 +68,6 @@ export function chipsOf(view: View, config: Config, state: UrlState, selectedPat
   })]
 }
 
-/** The text of the values of a chip: the first values, and the number of the other values. */
-function valuesText(chip: Chip): string {
-  const more = chip.values.length - CHIP_VALUES
-  return more > 0 ? `${chip.values.slice(0, CHIP_VALUES).join(", ")} +${more}` : chip.values.join(", ")
-}
-
 /**
  * The conditions of a view at the top of the Conditions pane, one chip for each field
  * with a condition. Without a condition, the pane has no chips.
@@ -83,33 +78,54 @@ function valuesText(chip: Chip): string {
  *
  * The whole chip is the link that removes its condition, so the place for a press is
  * the chip and not a small mark. A chip has two parts: the name of the field in a gray
- * part, and the values. The names are then a column that a person reads down. A long
- * value continues on the next line and is not cut, because a person cannot read a
- * condition that is cut.
+ * part, and the values. The gray parts have the same width, so the names are a column
+ * that a person reads down, and the values start at the same place. A long value
+ * continues on the next line and is not cut, because a person cannot read a condition
+ * that is cut.
+ *
+ * A gray line is between two values of a chip. A value can have a comma, so commas
+ * between the values do not tell how many values the condition has. The commas between
+ * the values are only for a reader who does not see the page.
  */
 export function ConditionChips({ chips }: { chips: readonly Chip[] }) {
   if (chips.length === 0) return null
   return (
-    <ul aria-label="Conditions of the result" className="flex flex-col gap-1">
-      {chips.map((chip) => (
-        <li key={chip.field === null ? "selected" : `field:${chip.field}`}>
-          <Link
-            to={chip.href}
-            aria-label={`Remove the condition of ${chip.name}`}
-            title={`${chip.name}: ${chip.note === null ? "" : `${chip.note}: `}${chip.values.join(", ")}`}
-            className="group/chip flex items-stretch overflow-hidden rounded border border-gray-400 bg-white text-fs-tiny transition-colors duration-150 hover:border-view hover:bg-view-tint focus-visible:-outline-offset-1 active:bg-view-line"
-          >
-            <span data-chip="field" className="max-w-[45%] flex-none border-r border-gray-400 bg-gray-100 px-2 py-1 font-semibold [overflow-wrap:anywhere] text-gray-600 transition-colors duration-150 group-hover/chip:border-view">{chip.name}</span>
-            <span className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1">
-              <span data-chip="value" className="min-w-0 [overflow-wrap:anywhere]">
-                {chip.note !== null && <span className="text-gray-500">{`${chip.note}: `}</span>}
-                {valuesText(chip)}
+    <ul aria-label="Applied conditions" className="flex flex-col gap-1">
+      {chips.map((chip) => {
+        const shown = chip.values.slice(0, CHIP_VALUES)
+        const more = chip.values.length - shown.length
+        return (
+          <li key={chip.field === null ? "selected" : `field:${chip.field}`}>
+            <Link
+              to={chip.href}
+              aria-label={`Remove the condition of ${chip.name}`}
+              title={`${chip.name}: ${chip.note === null ? "" : `${chip.note}: `}${chip.values.join(", ")}`}
+              onKeyDown={pressWithSpace}
+              className="group/chip flex items-stretch overflow-hidden rounded border border-gray-500/80 bg-white text-fs-tiny transition-colors duration-150 hover:border-view hover:bg-view-tint focus-visible:-outline-offset-1 active:bg-view-line"
+            >
+              <span data-chip="field" className="w-28 flex-none border-r border-gray-500/80 bg-gray-100 px-2 py-1 font-semibold [overflow-wrap:anywhere] text-gray-600 transition-colors duration-150 group-hover/chip:border-view">{chip.name}</span>
+              <span className="flex min-w-0 flex-1 items-start gap-2 px-2 py-1">
+                <span data-chip="value" className="min-w-0 [overflow-wrap:anywhere]">
+                  {chip.note !== null && <span className="text-gray-500">{`${chip.note}: `}</span>}
+                  {shown.map((value, index) => (
+                    <span key={index}>
+                      {value}
+                      {index < shown.length - 1 && (
+                        <>
+                          <span className="sr-only">, </span>
+                          <span aria-hidden="true" className="mx-1.5 inline-block h-[0.9em] border-l border-gray-400 align-[-0.1em]" />
+                        </>
+                      )}
+                    </span>
+                  ))}
+                  {more > 0 && <span className="text-gray-500">{` +${String(more)}`}</span>}
+                </span>
+                <Icon name="x" className="mt-px ml-auto text-gray-500 transition-colors duration-150 group-hover/chip:text-view" />
               </span>
-              <Icon name="x" className="ml-auto text-gray-500 transition-colors duration-150 group-hover/chip:text-view" />
-            </span>
-          </Link>
-        </li>
-      ))}
+            </Link>
+          </li>
+        )
+      })}
     </ul>
   )
 }

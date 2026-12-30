@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest"
 
 import { exampleConfig } from "~/data-files/_config"
 import { emptyState, withTable, withValue, type UrlState } from "~/search/state"
+import { ResponseError } from "~/search/view-request"
 import type { ViewData, ViewResult } from "~/search/view.server"
 
-import { checkButtonsIn, checkboxesIn, groupOf, hrefOfLink, linksIn, render, textOf } from "./_render"
-import { ViewLoading, ViewScreen, linkState } from "./view-screen"
+import { buttonsIn, checkButtonsIn, checkboxesIn, groupOf, hrefOfLink, linksIn, reasonIn, render, textOf } from "./_render"
+import { ViewFailed, ViewLoading, ViewScreen, linkState } from "./view-screen"
 
 const STATE: UrlState = { ...withTable(emptyState(), "samples", { pageSize: 10 }), values: [{ field: "sex", values: ["male"], noValue: false }] }
 
@@ -57,9 +58,9 @@ function formsIn(html: string): { action: string, method: string, target: string
 describe("ViewScreen", () => {
   it("shows the counts, the table, and the pages of a result", () => {
     const text = textOf(screen(ready(RESULT)))
-    expect(text).toContain("2 / 7 samples 1 / 4 patients")
+    expect(text).toContain("1 / 4 patients 2 / 7 samples")
     // The counts are in the Conditions pane, and not above the table.
-    expect(textOf(conditionsPaneOf(screen(ready(RESULT))))).toContain("2 / 7 samples 1 / 4 patients")
+    expect(textOf(conditionsPaneOf(screen(ready(RESULT))))).toContain("1 / 4 patients 2 / 7 samples")
     expect(textOf(tablePartOf(screen(ready(RESULT))))).not.toContain("/ 7 samples")
     expect(text).toContain("Sample ID S3 S4")
     expect(text).toContain("1–2 / 2")
@@ -71,7 +72,7 @@ describe("ViewScreen", () => {
       { text: "female", href: "/samples?v.sex=female&v.sex=male&s.size=10", checked: false, count: "5" },
       { text: "male", href: "/samples?s.size=10", checked: true, count: "2" },
     ])
-    expect(textOf(conditionsPaneOf(html))).toContain("Conditions 1 condition 2 / 7 samples 1 / 4 patients Export TSV (2 matching samples) Applied Clear all Sex male Selected patients")
+    expect(textOf(conditionsPaneOf(html))).toContain("Conditions 1 condition 1 / 4 patients 2 / 7 samples 1 of 4 patients and 2 of 7 samples match the conditions. Export TSV (2 matching samples) Applied conditions Clear all Sex male Selected patients")
     expect(textOf(tablePartOf(html))).not.toContain("Sex: male")
     expect(hrefOfLink(html, "Clear all")).toBe("/samples?s.size=10")
     // The pane is before the table, so that a reader meets the conditions first.
@@ -163,7 +164,7 @@ describe("ViewScreen", () => {
     const active: UrlState = { ...STATE, selectedPatients: true }
     const html = screen(ready({ ...RESULT, counts: { ...RESULT.counts, patients: 0, samples: 0 }, rows: [] }, active))
     expect(checkboxesIn(groupOf(html, "Selected patients"))).toEqual([{ text: "Only the samples of the selected patients", href: "/samples?v.sex=male&s.size=10", checked: true, count: "" }])
-    expect(textOf(conditionsPaneOf(html))).toContain("Conditions 2 conditions 0 / 7 samples 0 / 4 patients Export TSV (0 matching samples) Applied Clear all Selected patients 0 Sex male Selected patients 0 Only the samples of the selected patients")
+    expect(textOf(conditionsPaneOf(html))).toContain("Conditions 2 conditions 0 / 4 patients 0 / 7 samples 0 of 4 patients and 0 of 7 samples match the conditions. Export TSV (0 matching samples) No sample matches the conditions, so a TSV file would have no row. Applied conditions Clear all Selected patients 0 Sex male Selected patients 0 Only the samples of the selected patients")
     expect(textOf(html)).toContain("No patient is selected, so no sample matches the condition on the selected patients.")
     // A table without a row for another reason has the text for no matching row.
     expect(textOf(screen(ready({ ...RESULT, rows: [] })))).toContain("No sample matches the conditions.")
@@ -176,11 +177,9 @@ describe("ViewScreen", () => {
     expect(textOf(html)).toContain("No patient matches the conditions.")
   })
 
-  it("shows the problems of a URL and no result, with a link to the view without conditions", () => {
+  it("shows the problems of a URL, then why the view has no result, and then a link to the view without conditions", () => {
     const html = screen({ status: "invalidUrl", view: "samples", problems: ["The data have no field \"height\".", "\"0\" is not the number of a page."] })
-    expect(textOf(html)).toContain("The URL does not fit the loaded data.")
-    expect(textOf(html)).toContain("The data have no field \"height\".")
-    expect(textOf(html)).toContain("\"0\" is not the number of a page.")
+    expect(textOf(html)).toContain("The URL does not fit the loaded data. The data have no field \"height\". \"0\" is not the number of a page. The view shows no result, because the URL asks for another result than the data can give. Open the view without conditions")
     expect(html).not.toContain("<table")
     expect(hrefOfLink(html, "Open the view without conditions")).toBe("/samples")
     expect(linksIn(html).map((link) => link.href)).toEqual(["/patients", "/samples", "/samples"])
@@ -197,6 +196,31 @@ describe("ViewScreen", () => {
     const text = textOf(screen({ status: "otherFormat", view: "samples" }))
     expect(text).toContain("The app cannot read the database file.")
     expect(text).toContain("data:load")
+  })
+
+  it("does not offer the TSV export of all matching rows without a matching row, and tells why", () => {
+    const html = conditionsPaneOf(screen(ready({ ...RESULT, counts: { ...RESULT.counts, patients: 0, samples: 0 }, rows: [] })))
+    expect(formsIn(`${html}</aside>`).map((form) => form.enabled)).toEqual([false])
+    expect(reasonIn(html)).toBe("No sample matches the conditions, so a TSV file would have no row.")
+    expect(reasonIn(conditionsPaneOf(screen(ready(RESULT))))).toBeNull()
+  })
+
+  it("has the number of matching rows in the export button in a part that is pale while the view waits for another result", () => {
+    expect(screen(ready(RESULT))).toMatch(/Export TSV (<!-- -->)?<span class="[^"]*group-aria-busy\/view:opacity-60[^"]*">\(2 matching samples\)<\/span>/)
+  })
+
+  it("starts a view with a result with the buttons that skip to the table and to the Columns pane, and has the two parts with the ids of the buttons", () => {
+    const html = screen(ready(RESULT))
+    expect(buttonsIn(html.slice(0, html.indexOf("<header"))).map((button) => button.text)).toEqual(["Skip to the table", "Skip to the Columns pane"])
+    expect(html).toMatch(/<section id="view-table" tabindex="-1" aria-label="Table of samples"/)
+    expect(html).toMatch(/<aside id="view-columns" tabindex="-1"/)
+    expect(screen(ready(PATIENTS))).toContain("aria-label=\"Table of patients\"")
+  })
+
+  it("has no button that skips to a part for a view without a result", () => {
+    for (const html of [screen({ status: "missing", view: "patients" }), render(<ViewLoading view="samples" />, "/samples")]) {
+      expect(html).not.toContain("Skip to")
+    }
   })
 })
 
@@ -239,5 +263,29 @@ describe("linkState", () => {
     expect(linkState(data, { pathname: "/", search: "?v.sex=female" })).toEqual(STATE)
     expect(linkState(data, { pathname: "/values", search: "?v.sex=female" })).toEqual(STATE)
     expect(linkState(data, { pathname: "/samples", search: "?v.height=170" })).toEqual(STATE)
+  })
+})
+
+describe("ViewFailed", () => {
+  const failed = (error: unknown): string => render(<ViewFailed view="samples" error={error} />, "/samples?v.sex=male")
+  const notice = (html: string): string => textOf(/<main\b.*<\/main>/s.exec(html)?.[0] ?? "")
+
+  it("offers first to try again, with a filled button, and then to reset the columns", () => {
+    const html = failed(new ResponseError("the result", 500))
+    expect(notice(html)).toBe("The view failed to load. Try again. If the view fails again, then reset the columns of this view. Try again Reset the columns")
+    expect(buttonsIn(html).map((button) => button.text)).toEqual(["Try again", "Reset the columns"])
+    const [first = "", second = ""] = [...html.matchAll(/<button\b[^>]*class="([^"]*)"/g)].map(([, classes = ""]) => classes)
+    expect(first.split(" ")).toContain("bg-view")
+    expect(second.split(" ")).not.toContain("bg-view")
+  })
+
+  it("offers only to go back for a URL that is too long for the web server", () => {
+    const html = failed(new ResponseError("the result", 431))
+    expect(notice(html)).toBe("The view failed to load. The conditions have too many values, so the URL is too long for the web server. Go back, and select fewer values. Go back")
+    expect(buttonsIn(html).map((button) => button.text)).toEqual(["Go back"])
+  })
+
+  it("offers to try again for a failure that is not an answer of the web server", () => {
+    expect(buttonsIn(failed(new TypeError("Failed to fetch"))).map((button) => button.text)).toEqual(["Try again", "Reset the columns"])
   })
 })

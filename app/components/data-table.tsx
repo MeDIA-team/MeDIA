@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import type { Config, FieldType } from "~/data-files/config"
 import { columnToken } from "~/search/columns"
@@ -18,6 +18,10 @@ import { SHADE, useScrollReach } from "./use-scroll-reach"
 
 /** The largest number of values that a cell shows without a step of the reader. */
 const SHOWN_VALUES = 3
+
+/** The names of the two marks of a data availability cell. */
+export const AVAILABLE = "Available"
+export const NOT_AVAILABLE = "Not available"
 
 /** The sort key of the number of matching samples of a patient. */
 export const MATCHING_SAMPLES: SortKey = { kind: "matchingSamples" }
@@ -49,7 +53,7 @@ function typeOf(config: Config, column: Column): FieldType {
 }
 
 function NoValue() {
-  return <span className="text-gray-400" aria-label="No value">—</span>
+  return <span className="text-gray-500" aria-label="No value">—</span>
 }
 
 /** One text of a cell, in a line of its own. A person presses a text that is not empty to copy the text. */
@@ -59,18 +63,48 @@ function Text({ value }: { value: string }) {
 }
 
 /**
+ * The values of a cell after the first values, which a reader opens and closes.
+ *
+ * The control is after the last value in both states. A control between the first values
+ * and the other values would cut the open list into two lists.
+ */
+function OtherValues({ values }: { values: readonly string[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      {open && values.map((value, index) => <Text key={index} value={value} />)}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open)
+        }}
+        className={MORE}
+      >
+        {open ? "Show less" : `${String(values.length)} more`}
+        {/* The arrow of an open list points back to the place where the list was cut. */}
+        <Icon name="chevron-right" className={`transition-transform duration-150 ${open ? "-rotate-90" : ""}`} />
+      </button>
+    </>
+  )
+}
+
+/**
  * The content of a cell.
  *
  * A cell with more than `SHOWN_VALUES` values is shortened, so that a row of a patient
  * with many samples stays low. Numbers and dates have an order that a reader knows, so
  * the cell shows the smallest value and the largest value. For text, the cell shows the
  * first values, and the reader opens the other values.
+ *
+ * A data availability cell is a filled circle or an empty circle. A circle is not the
+ * shape of a checkbox, so a reader does not take the cell for a choice.
  */
 export function CellContent({ cell, type }: { cell: Cell, type: FieldType }) {
   if (typeof cell === "boolean") {
     return cell
-      ? <span className="inline-block size-3 rounded-[3px] bg-view align-[-2px]" role="img" aria-label="Available" />
-      : <span className="inline-block size-3 rounded-[3px] bg-gray-200 align-[-2px]" role="img" aria-label="Not available" />
+      ? <span className="inline-block size-3 rounded-full bg-view align-[-2px]" role="img" aria-label={AVAILABLE} title={AVAILABLE} />
+      : <span className="inline-block size-3 rounded-full border-[1.5px] border-gray-400 bg-white align-[-2px]" role="img" aria-label={NOT_AVAILABLE} title={NOT_AVAILABLE} />
   }
   if (cell.length === 0) return <NoValue />
   const values = cell.map(String)
@@ -84,18 +118,7 @@ export function CellContent({ cell, type }: { cell: Cell, type: FieldType }) {
   return (
     <>
       {values.slice(0, SHOWN_VALUES).map((value, index) => <Text key={index} value={value} />)}
-      {rest.length > 0 && (
-        <details className="group/more">
-          {/* A summary that is not a list item has no mark of the browser. */}
-          <summary className={`${MORE} [&::-webkit-details-marker]:hidden`}>
-            <span className="group-open/more:hidden">{`${rest.length} more`}</span>
-            <span className="hidden group-open/more:inline">Show less</span>
-            {/* The arrow of an open list points back to the place where the list was cut. */}
-            <Icon name="chevron-right" className="transition-transform duration-150 group-open/more:-rotate-90" />
-          </summary>
-          {rest.map((value, index) => <Text key={index} value={value} />)}
-        </details>
-      )}
+      {rest.length > 0 && <OtherValues values={rest} />}
     </>
   )
 }
@@ -113,8 +136,13 @@ const CHECK_COLUMN = "w-8 max-w-8 min-w-8"
  */
 const STAYS = ["left-0", "left-8"] as const
 
-/** The shadow at the right edge of the last column that stays, while columns are out of sight behind the column. */
-const STAYS_EDGE = "shadow-[6px_0_6px_-6px_rgb(0_0_0/0.3)] [clip-path:inset(0_-8px_0_0)]"
+/**
+ * The line and the shadow at the right edge of the last column that stays, while columns
+ * are out of sight behind the column. Each cell draws its part over its whole height, so
+ * the parts of the rows are one line from the header to the last row. The line separates
+ * the header that stays from the header that is cut behind it.
+ */
+const STAYS_EDGE = "after:pointer-events-none after:absolute after:top-0 after:-bottom-px after:left-full after:w-2 after:border-l after:border-gray-300 after:bg-linear-to-r after:from-gray-900/15 after:to-transparent after:content-['']"
 
 /**
  * The header of a column. The header of the column of the sort order has an arrow in the
@@ -134,6 +162,7 @@ function Header({ sort, by, title, center, stays = "", children }: { sort: Sort 
   return (
     <th
       scope="col"
+      data-stays={stays === "" ? undefined : true}
       title={title}
       aria-sort={current === null ? undefined : current.descending ? "descending" : "ascending"}
       className={`${HEADER_CELL} ${stays === "" ? "z-10" : `z-20 ${stays}`} px-2.5 font-semibold text-gray-600 ${center ? "min-w-16 border-l border-l-gray-100 text-center font-medium" : "text-left whitespace-nowrap"}`}
@@ -144,6 +173,50 @@ function Header({ sort, by, title, center, stays = "", children }: { sort: Sort 
       </span>
     </th>
   )
+}
+
+/**
+ * The places, in the columns of a table, of the columns that the table did not have before.
+ *
+ * @param before The columns of the table before, or `null` for a table that had no columns before, which has no new column.
+ */
+export function addedColumns(before: readonly string[] | null, columns: readonly string[]): number[] {
+  if (before === null) return []
+  const had = new Set(before)
+  return columns.flatMap((column, index) => (had.has(column) ? [] : [index]))
+}
+
+/** The time that the header of a new column shows the color of the view, in milliseconds. */
+const NEW_COLUMN_MS = 1600
+
+/**
+ * Brings new columns of a table into sight, and shows the color of the view in their
+ * headers for a moment.
+ *
+ * A new column is often after the right edge of the part, because the columns have the
+ * order of the Columns pane. Without the scroll, the table looks the same after a person
+ * chooses a column, and the person does not know whether the press worked.
+ *
+ * The part scrolls only to the right or to the left, and only as far as the columns need.
+ * If the new columns are wider than the part, then the first new column is at the left.
+ *
+ * @param part The part in which the table scrolls.
+ * @param cells The places of the new columns among the cells of the header.
+ */
+function showColumns(part: HTMLElement, cells: readonly number[]): void {
+  const headers = [...part.querySelectorAll<HTMLElement>("thead th")]
+  const added = cells.flatMap((index) => headers[index] ?? [])
+  const first = added[0]
+  const last = added.at(-1)
+  if (first === undefined || last === undefined) return
+  const stays = headers.filter((cell) => cell.hasAttribute("data-stays")).reduce((width, cell) => width + cell.offsetWidth, 0)
+  const left = first.offsetLeft - stays
+  const right = last.offsetLeft + last.offsetWidth
+  if (right - left > part.clientWidth - stays || left < part.scrollLeft) part.scrollLeft = left
+  else if (right > part.scrollLeft + part.clientWidth) part.scrollLeft = right - part.clientWidth
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+  const color = getComputedStyle(part).getPropertyValue("--view-line")
+  for (const cell of added) cell.animate([{ backgroundColor: color }, { backgroundColor: color, offset: 0.4 }, {}], { duration: NEW_COLUMN_MS })
 }
 
 /** The selected rows of a view, and the change that a checkbox of the table makes. */
@@ -173,6 +246,9 @@ export interface RowSelection {
  * a row while the person reads a column at the right end of a wide table. The two columns
  * are the columns that every table of the view has, so their place does not depend on the
  * chosen columns.
+ *
+ * After a person chooses a column, the table scrolls to the right or to the left until
+ * the new column is in sight (`showColumns`).
  *
  * The table shows a shadow at an edge only while rows or columns are out of sight at the
  * edge: below the header, at the bottom, at the right edge, and at the right edge of the
@@ -205,6 +281,17 @@ function ScrollingTable({ config, state, result, rowsOf, selection, noSelectedPa
   useLayoutEffect(() => {
     if (scroller.current !== null) scroller.current.scrollTop = 0
   }, [rowsOf])
+  // The columns of the table before this render, or `null` for the first render.
+  const before = useRef<readonly string[] | null>(null)
+  // One text for the columns, because the list of the columns is another list in each render.
+  const shown = JSON.stringify(columns.map(columnToken))
+  useLayoutEffect(() => {
+    const tokens = JSON.parse(shown) as string[]
+    const added = addedColumns(before.current, tokens)
+    before.current = tokens
+    // The cells of the header before the first column: the checkbox, and the number of matching samples in the Patients view.
+    if (scroller.current !== null && added.length > 0) showColumns(scroller.current, added.map((index) => index + (view === "patients" ? 2 : 1)))
+  }, [shown, view])
   const unit = view === "patients" ? "patient" : "sample"
   const rowIds = result.view === "patients" ? result.rows.map((row) => row.patientId) : result.rows.map((row) => row.sampleId)
   // The last column that stays has the shadow.
@@ -212,10 +299,11 @@ function ScrollingTable({ config, state, result, rowsOf, selection, noSelectedPa
   // A cell that stays covers the cells behind it, so the cell has the color of its row.
   const staysCell = (id: string, index: number): string => `sticky z-1 ${STAYS[index] ?? ""} ${edge(index)} ${selection.ids.has(id) ? "bg-view-tint" : "bg-white group-hover/row:bg-gray-50"}`
   const checkCell = (id: string): ReactNode => (
-    <td className={`${CHECK_COLUMN} ${staysCell(id, 0)} border-b border-gray-100 py-1.5 pr-1 pl-2.5 align-top`}>
+    <td className={`${CHECK_COLUMN} ${staysCell(id, 0)} border-b border-gray-100 p-0`}>
       <CheckButton
         state={selection.ids.has(id) ? "on" : "off"}
         label={`Select the ${unit} ${id}`}
+        fill="top"
         onPress={() => {
           selection.press([id])
         }}
@@ -224,7 +312,7 @@ function ScrollingTable({ config, state, result, rowsOf, selection, noSelectedPa
   )
   const rowClass = (id: string): string => `group/row transition-colors duration-150 ${selection.ids.has(id) ? "bg-view-tint" : "hover:bg-gray-50"}`
   const cellClass = (column: Column): string => (column.kind === "availability" ? "border-l border-l-gray-100 text-center" : "text-left")
-  const idClass = (column: Column): string => (column.kind === "field" && (column.field === "patientId" || column.field === "sampleId") ? " font-mono text-fs-tiny" : "")
+  const idClass = (column: Column): string => (column.kind === "field" && (column.field === "patientId" || column.field === "sampleId") ? " font-mono text-fs-tiny leading-5" : "")
   // The icon of a text that a person copies is after the text, in the space between two columns. The cell of a text has a wider space at its right, so that the icon does not touch the next column. The last column has no next column, so its cell has the whole space.
   const copyClass = (column: Column): string => (column.kind !== "availability" && typeOf(config, column) === "string" ? " pr-4 last:pr-7" : "")
   const cells = (row: { cells: Cell[] }): ReactNode => columns.map((column, index) => (
@@ -234,16 +322,19 @@ function ScrollingTable({ config, state, result, rowsOf, selection, noSelectedPa
   ))
   return (
     <div className="relative flex min-h-0 flex-auto flex-col">
-      <div ref={scroller} onScroll={measure} data-table-scroller className={`min-h-0 flex-auto overflow-auto ${STALE}`}>
+      {/* The part is the place of the cells that are outside the flow, for example a text for a reader who does not see the page. Without this, such a cell is not cut at the edge of the part, and the view around the part scrolls. */}
+      <div ref={scroller} onScroll={measure} data-table-scroller className={`relative min-h-0 flex-auto overflow-auto ${STALE}`} style={{ scrollPaddingTop: reach.head, scrollPaddingLeft: reach.stays }}>
         {/* The borders of a table with collapsed borders do not stay with a header that stays at the top, and a cell of such a table shows no shadow. */}
-        <table className="w-full border-separate border-spacing-0 text-fs-small">
+        <table aria-label={view === "patients" ? "Patients" : "Samples"} className="w-full border-separate border-spacing-0 text-fs-small">
           <thead>
             <tr>
-              <th scope="col" className={`${HEADER_CELL} ${CHECK_COLUMN} z-20 ${STAYS[0]} ${edge(0)} pr-1 pl-2.5`}>
+              <th scope="col" data-stays className={`${HEADER_CELL} ${CHECK_COLUMN} z-20 ${STAYS[0]} ${edge(0)} p-0`}>
                 {rowIds.length > 0 && (
                   <CheckButton
                     state={selectionState(selection.ids, rowIds)}
                     label={`Select the ${unit}s of this page`}
+                    title={`Select the ${unit}s of this page`}
+                    fill="bottom"
                     onPress={() => {
                       selection.press(rowIds)
                     }}
@@ -264,7 +355,7 @@ function ScrollingTable({ config, state, result, rowsOf, selection, noSelectedPa
                   <tr key={row.patientId} className={rowClass(row.patientId)}>
                     {checkCell(row.patientId)}
                     <td className={`${staysCell(row.patientId, 1)} border-b border-gray-100 px-2.5 py-1.5 align-top whitespace-nowrap tabular-nums`}>
-                      <b className="font-semibold">{row.matchingSamples}</b>
+                      <b className="inline-block min-w-[2ch] text-right font-semibold">{row.matchingSamples}</b>
                       {` of ${row.samples}`}
                     </td>
                     {cells(row)}
@@ -282,7 +373,7 @@ function ScrollingTable({ config, state, result, rowsOf, selection, noSelectedPa
           <p className="sticky left-0 px-3 py-6 text-center text-gray-500">
             {noSelectedPatient
               ? "No patient is selected, so no sample matches the condition on the selected patients. Select patients in the Patients view, or remove the condition."
-              : `No ${unit} matches the conditions.`}
+              : `No ${unit} matches the conditions. Remove a condition in the Conditions pane.`}
           </p>
         )}
       </div>

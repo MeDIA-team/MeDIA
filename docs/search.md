@@ -27,6 +27,7 @@ A sample matches the conditions if the sample matches the condition of every fie
 - A sample can have more than one value of a field ([data-files.md](data-files.md)). The sample matches if one of the values matches.
 - If at least one sample in the database file has no value of a `string` field, then you can also select "no value" for the field. "No value" matches the samples that have no value of the field.
 - A sample that has no value of a field does not match a range of the field.
+- A range whose lower limit is after its upper limit matches no sample. A view does not search with such a range from its inputs, and tells the reason, because a result without rows does not tell which input is wrong.
 - A date that the calendar does not have, for example February 31, is not a limit, and the condition from before does not change.
 - For a `date` field, a view also offers periods that end today, for example the last month. A period sets the lower limit to the first day of the period, and leaves the upper limit empty. The URL has the date and not the period. Therefore, the same URL shows the same rows on a later day.
 - The condition of the field `dataType` also has a mode ([Condition on data types](#condition-on-data-types)).

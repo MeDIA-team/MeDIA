@@ -53,12 +53,14 @@ export function fileTime(date: Date): string {
 }
 
 /**
- * The name of the file of a TSV export.
+ * The name of the file of a TSV export. The name of an export of only the selected rows
+ * has `selected`, so that a person tells the file from an export of all matching rows.
  *
+ * @param rows The rows of the export.
  * @param time A text in the form of `fileTime`. The name is a part of a header of the response, and such a text has only digits, `-`, and `T`.
  */
-export function tsvFileName(view: View, time: string): string {
-  return `MeDIA_${view}_${time}.tsv`
+export function tsvFileName(view: View, rows: TsvRows, time: string): string {
+  return `MeDIA_${view}_${rows === "selected" ? "selected_" : ""}${time}.tsv`
 }
 
 /** The body of a request for a TSV export, or `null` for a value that the app does not send. */
@@ -115,23 +117,26 @@ export function storedTsvBody(view: View, rows: TsvRows, onlySelectedPatients: b
   }
 }
 
-const problemListeners = new Set<() => void>()
+const problemListeners = new Set<(view: View, rows: TsvRows) => void>()
 
 /**
  * Calls the listener each time the web server answers a request for a TSV export with
  * something other than a file. The answer goes to a frame of the page and not to the code
  * that sent the request, so a view listens here.
  *
+ * The listener gets the view and the rows of the export button of the request, so that a
+ * view tells the problem next to that button.
+ *
  * @returns The function that stops the calls.
  */
-export function onTsvProblem(listener: () => void): () => void {
+export function onTsvProblem(listener: (view: View, rows: TsvRows) => void): () => void {
   problemListeners.add(listener)
   return () => {
     problemListeners.delete(listener)
   }
 }
 
-/** Tells the listeners that the web server answered a request for a TSV export with something other than a file. */
-export function reportTsvProblem(): void {
-  for (const listener of problemListeners) listener()
+/** Tells the listeners that the web server answered a request of an export button with something other than a file. */
+export function reportTsvProblem(view: View, rows: TsvRows): void {
+  for (const listener of problemListeners) listener(view, rows)
 }

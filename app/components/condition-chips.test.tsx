@@ -127,4 +127,29 @@ describe("ConditionChips", () => {
     expect(chipTextsIn(html)).toEqual(["Sex: <b>&"])
     expect(html).not.toContain("<b>")
   })
+
+  it("has a line that a person sees and a comma that only a reader who does not see the page hears between two values, and none for one value", () => {
+    const html = chips("v.sex=male&v.sex=female")
+    expect(html.match(/<span class="sr-only">, <\/span>/g)).toHaveLength(1)
+    expect(html.match(/<span aria-hidden="true" class="[^"]*\bborder-l\b[^"]*"><\/span>/g)).toHaveLength(1)
+    const one = chips("v.sex=male")
+    expect(one).not.toContain("sr-only")
+    expect(one).not.toContain("border-l ")
+  })
+
+  it("has no line and no comma after the last value that the chip shows, and the number of the other values in gray", () => {
+    const html = chips("v.patientId=P1&v.patientId=P2&v.patientId=P3&v.patientId=P4")
+    expect(html.match(/<span class="sr-only">, <\/span>/g)).toHaveLength(2)
+    expect(html).toContain("<span class=\"text-gray-500\"> +1</span>")
+  })
+
+  it("gives the name of the field the same width in each chip, so that the values start at the same place", () => {
+    const names = [...chips("v.sex=male&min.age=20").matchAll(/<span data-chip="field" class="([^"]*)"/g)].map(([, classes = ""]) => classes.split(" "))
+    expect(names).toHaveLength(2)
+    for (const classes of names) expect(classes).toEqual(expect.arrayContaining(["w-28", "flex-none"]))
+  })
+
+  it("has a list with the name of the applied conditions", () => {
+    expect(chips("v.sex=male")).toContain("<ul aria-label=\"Applied conditions\"")
+  })
 })

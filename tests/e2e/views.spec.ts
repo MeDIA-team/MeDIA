@@ -95,7 +95,8 @@ test("a press on the number of the other values of a cell shows every value of t
   const values = rows[index] ?? []
   expect(index).toBeGreaterThanOrEqual(0)
   expect(rows.filter((one) => one.length > 3).length).toBeGreaterThan(1)
-  const open = [...values.slice(0, 3), "Show less", ...values.slice(3)].join("\n")
+  // The control that shows less is after the last value, so that it does not cut the values into two lists.
+  const open = [...values, "Show less"].join("\n")
 
   await openScreen(page, "/patients")
   await storeColumns(page, "patients", ["f:patientId", "f:sampleId"])
@@ -584,7 +585,8 @@ test("the column of the checkboxes and the column of the matching samples stay a
   const research = page.locator("thead th").nth(2)
   const x = async (part: typeof box): Promise<number> => Math.round((await part.boundingBox())?.x ?? Number.NaN)
   const right = async (part: typeof box): Promise<number> => Math.round(await part.evaluate((element) => element.getBoundingClientRect().right))
-  const shadow = (part: typeof box): Promise<string> => part.evaluate((element) => getComputedStyle(element).boxShadow)
+  // The line and the shadow at the right edge of a cell are a part that the cell draws after its content: "none" for a cell without the part.
+  const shadow = (part: typeof box): Promise<string> => part.evaluate((element) => getComputedStyle(element, "::after").content)
   const before = { box: await x(box), matching: await x(matching), firstCell: await x(firstCell), research: await x(research) }
   // The two columns are next to each other, and the next column starts at their right edge.
   expect(await right(page.locator("thead th").first())).toBe(before.matching)
@@ -801,7 +803,7 @@ test("while a view waits for a result, the counts and the rows of the result bef
     // The count next to a choice.
     male.locator("xpath=following-sibling::span"),
   ]
-  const current = [male, page.getByRole("list", { name: "Conditions of the result" }), columnBox(page, "Sex")]
+  const current = [male, page.getByRole("list", { name: "Applied conditions" }), columnBox(page, "Sex")]
   for (const part of stale) expect(await shownOpacity(part)).toBe(1)
 
   await male.click()
@@ -864,7 +866,7 @@ test("a page whose request for the result fails shows a text, and a view without
   await openScreen(page, "/patients")
   await viewLink(page, "Samples").click()
   await expect(page.getByRole("heading", { name: "The view failed to load.", exact: true })).toBeVisible()
-  await expect(page.getByText("Open this page again. If the view fails again, then return to the default columns.", { exact: true })).toBeVisible()
+  await expect(page.getByText("Try again. If the view fails again, then reset the columns of this view.", { exact: true })).toBeVisible()
   await page.goBack()
   await expectCounts(page, conditions())
 })
@@ -894,10 +896,11 @@ test("after a press on a value makes the URL too long for the web server, the vi
   }
   expect(status).toBe(431)
 
-  await expect(page.getByText("The URL is too long for the web server. Go back to the page before, and remove conditions.", { exact: true })).toBeVisible()
-  // The columns are not the reason, so the view does not offer to remove them.
+  await expect(page.getByText("The conditions have too many values, so the URL is too long for the web server. Go back, and select fewer values.", { exact: true })).toBeVisible()
+  // The columns are not the reason, so the view does not offer to remove them, and does not offer the same request again.
   await expect(page.getByRole("button", { name: "Reset the columns" })).toHaveCount(0)
-  await page.goBack()
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Go back" }).click()
   await expect(page.getByRole("complementary", { name: "Conditions" })).toBeVisible()
 })
 
@@ -927,4 +930,46 @@ test("the table has its shadows after a view without a column gets its first col
   await expect.poll(() => tableScroller(page).evaluate((part) => part.scrollHeight > part.clientHeight)).toBe(true)
   await expect(tableShade(page, "bottom")).toBeVisible()
   await expect(tableShade(page, "top")).toHaveCount(0)
+})
+
+test("the view does not scroll after the table reaches its last row", async ({ page }) => {
+  for (const path of ["/patients", "/samples"]) {
+    await openScreen(page, path)
+    const scroller = tableScroller(page)
+    await scroller.hover()
+    // More turns of the wheel than the table has rows to scroll.
+    for (let turn = 0; turn < 12; turn++) await page.mouse.wheel(0, 400)
+    await expect.poll(() => scroller.evaluate((part) => part.scrollTop + part.clientHeight >= part.scrollHeight - 1)).toBe(true)
+    const main = await page.locator("main").evaluate((element) => ({ scrolled: element.scrollTop, content: element.scrollHeight, height: element.clientHeight }))
+    expect(main.scrolled).toBe(0)
+    // Nothing of the view is below the place of the view.
+    expect(main.content).toBe(main.height)
+  }
+})
+
+test("a press anywhere in the cell of the checkbox of a row selects the row", async ({ page }) => {
+  await openScreen(page, "/patients")
+  // A patient with more than one value in a cell has a high row.
+  const cell = page.locator("tbody tr").nth(3).locator("td").first()
+  const box = await cell.boundingBox()
+  expect(box?.height).toBeGreaterThan(40)
+  // The lower left corner of the cell, away from the box of the checkbox.
+  await cell.click({ position: { x: 3, y: (box?.height ?? 0) - 4 } })
+  await expect(page.getByText("1 patient selected", { exact: true })).toBeVisible()
+  await expect(cell.getByRole("checkbox")).toBeChecked()
+  // The cell of the header selects the rows of the page.
+  await page.locator("thead th").first().click({ position: { x: 28, y: 4 } })
+  await expect(page.getByText("30 patients selected", { exact: true })).toBeVisible()
+})
+
+test("in a low and narrow window, the table keeps rows that a person can press, and the view scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 470 })
+  await openScreen(page, "/patients?v.sex=Male")
+  const boxes = page.locator("tbody").getByRole("checkbox")
+  for (const index of [0, 1, 2]) await boxes.nth(index).click()
+  await expect(page.getByText("3 patients selected", { exact: true })).toBeVisible()
+  // The line of the selected rows is higher with its buttons, and the table still has a height.
+  expect(await tableScroller(page).evaluate((part) => part.clientHeight)).toBeGreaterThan(80)
+  const main = await page.locator("main").evaluate((element) => ({ content: element.scrollHeight, height: element.clientHeight }))
+  expect(main.content).toBeGreaterThan(main.height)
 })

@@ -13,14 +13,15 @@ interface Shown {
   canUndo?: boolean
   problem?: SelectionProblem | null
   samplesHref?: string | null
+  exportProblem?: string | null
 }
 
 /** The text of the button that exports the selected rows, in the tests. */
 const EXPORT = "Export the selected rows"
 
-function bar({ view = "patients", count = 0, matching = 83, selectingAll = false, canUndo = false, problem = null, samplesHref = null }: Shown = {}): string {
+function bar({ view = "patients", count = 0, matching = 83, selectingAll = false, canUndo = false, problem = null, samplesHref = null, exportProblem = null }: Shown = {}): string {
   const nothing = (): void => undefined
-  return render(<SelectionBar view={view} count={count} matching={matching} selectingAll={selectingAll} canUndo={canUndo} problem={problem} samplesHref={samplesHref} exportSelected={<button type="submit">{EXPORT}</button>} onSelectAll={nothing} onClear={nothing} onUndo={nothing} />)
+  return render(<SelectionBar view={view} count={count} matching={matching} selectingAll={selectingAll} canUndo={canUndo} problem={problem} samplesHref={samplesHref} exportSelected={<button type="submit">{EXPORT}</button>} exportProblem={exportProblem} onSelectAll={nothing} onClear={nothing} onUndo={nothing} />)
 }
 
 /** The buttons of the HTML: the text, and whether a person can press the button. */
@@ -53,10 +54,11 @@ describe("selectAllText", () => {
 })
 
 describe("problemText", () => {
-  it("tells that the selection did not change, and why", () => {
-    expect(problemText("patients", "refused")).toBe("The browser did not store the selection, so the selection did not change. The selection can be too large for the storage of the browser.")
-    expect(problemText("patients", "failed")).toBe("The web server did not return the matching patients, so the selection did not change. Open the page again.")
-    expect(problemText("samples", "failed")).toBe("The web server did not return the matching samples, so the selection did not change. Open the page again.")
+  it("tells that the selection did not change, why, and what a person does next", () => {
+    expect(problemText("patients", "refused")).toBe("The browser did not store the selection, so the selection did not change. The selection can be too large for the storage of the browser. Select fewer patients, or allow this site to store data in the browser.")
+    expect(problemText("samples", "refused")).toBe("The browser did not store the selection, so the selection did not change. The selection can be too large for the storage of the browser. Select fewer samples, or allow this site to store data in the browser.")
+    expect(problemText("patients", "failed")).toBe("The web server did not return the matching patients, so the selection did not change. Reload the page.")
+    expect(problemText("samples", "failed")).toBe("The web server did not return the matching samples, so the selection did not change. Reload the page.")
   })
 })
 
@@ -98,11 +100,11 @@ describe("SelectionBar", () => {
     expect(linksIn(bar({ view: "samples", count: 2, samplesHref: null }))).toEqual([])
   })
 
-  it("does not offer to select all rows again while the view waits for the matching rows", () => {
+  it("keeps the button that selects all rows enabled while the view waits for the matching rows, so that the button keeps the focus", () => {
     const html = bar({ count: 1, selectingAll: true })
-    expect(buttonsIn(html)).toEqual([{ text: "Select all 83", enabled: false }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
+    expect(buttonsIn(html)).toEqual([{ text: "Select all 83", enabled: true }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
     expect(html).toContain("aria-busy=\"true\"")
-    expect(bar({ count: 1 })).not.toContain("aria-busy")
+    expect(bar({ count: 1 })).not.toContain(" aria-busy=\"")
   })
 
   it("has the number of matching rows of the view in the button that selects all rows, and not the number of selected rows", () => {
@@ -114,15 +116,15 @@ describe("SelectionBar", () => {
     const html = bar({ count: 2, matching: 0 })
     expect(buttonsIn(html)).toEqual([{ text: "Select all 0", enabled: false }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
     // The view does not wait for the matching rows.
-    expect(html).not.toContain("aria-busy")
+    expect(html).not.toContain(" aria-busy=\"")
     // One matching row is a row to add.
     expect(buttonsIn(bar({ count: 2, matching: 1 }))[0]).toEqual({ text: "Select all 1", enabled: true })
   })
 
   it("tells why a person cannot select all rows only without a matching row, with the kind of row of the view", () => {
-    expect(reasonIn(bar({ matching: 0 }))).toBe("No patient matches the conditions, so the button has no row to select.")
+    expect(reasonIn(bar({ matching: 0 }))).toBe("No patient matches the conditions, so there is no patient to select.")
     expect(reasonIn(bar({ view: "samples", matching: 0 }))).toBe(noMatchText("samples"))
-    expect(noMatchText("samples")).toBe("No sample matches the conditions, so the button has no row to select.")
+    expect(noMatchText("samples")).toBe("No sample matches the conditions, so there is no sample to select.")
     // The wait for the matching rows ends without a step of the person, so the button has no reason.
     expect(reasonIn(bar({ matching: 5, selectingAll: true }))).toBeNull()
     expect(reasonIn(bar({ matching: 5 }))).toBeNull()
@@ -132,8 +134,7 @@ describe("SelectionBar", () => {
     const html = bar({ count: 2, samplesHref: "/samples?selected=1" })
     expect(labelOf(html, "button", "Clear")).toBe("Clear the selection")
     expect(labelOf(html, "a", "Show samples")).toBe("Show samples of the selected patients")
-    // The text of this button already tells everything.
-    expect(labelOf(html, "button", "Select all 83")).toBeUndefined()
+    expect(labelOf(html, "button", "Select all 83")).toBe("Select all 83 matching patients")
   })
 
   it("has the look of a button for each control, and fills only the link to the other view", () => {
@@ -152,11 +153,31 @@ describe("SelectionBar", () => {
 
   it.each(["refused", "failed"] as const)("tells the problem %s of the last change", (problem) => {
     const html = bar({ view: "samples", count: 3, problem })
-    expect(/<p role="alert"[^>]*>(.*?)<\/p>/.exec(html)?.[1]).toBe(problemText("samples", problem))
+    expect(textOf(/<p[^>]*role="alert"[^>]*>(.*?)<\/p>/.exec(html)?.[1] ?? "")).toBe(problemText("samples", problem))
   })
 
   it("has a name for a reader who does not see the page, with the kind of row of the view", () => {
     expect(bar()).toContain("aria-label=\"Selected patients\"")
     expect(bar({ view: "samples" })).toContain("aria-label=\"Selected samples\"")
+  })
+
+  it("has the whole name of the button that selects all rows in the label and in the title, with the kind of row of the view, in the singular for one row", () => {
+    const names = (html: string): (string | undefined)[] => {
+      const attributes = /<button\b([^>]*)>/.exec(html)?.[1] ?? ""
+      return [/\baria-label="([^"]*)"/.exec(attributes)?.[1], /\btitle="([^"]*)"/.exec(attributes)?.[1]]
+    }
+    expect(names(bar())).toEqual(["Select all 83 matching patients", "Select all 83 matching patients"])
+    expect(names(bar({ matching: 1 }))).toEqual(["Select all 1 matching patient", "Select all 1 matching patient"])
+    expect(names(bar({ view: "samples", matching: 5881 }))).toEqual(["Select all 5,881 matching samples", "Select all 5,881 matching samples"])
+  })
+
+  it("has the number of matching rows in a part that is pale while the view waits for another result", () => {
+    expect(bar()).toMatch(/Select all (<!-- -->)?<span class="[^"]*group-aria-busy\/view:opacity-60[^"]*">83<\/span>/)
+  })
+
+  it("tells a problem of the export of the selected rows as an alert, also without a problem of the selection", () => {
+    const html = bar({ count: 2, exportProblem: "The export failed." })
+    expect([...html.matchAll(/<p[^>]*role="alert"[^>]*>(.*?)<\/p>/g)].map(([, text = ""]) => textOf(text))).toEqual(["The export failed."])
+    expect(bar({ count: 2 })).not.toContain("role=\"alert\"")
   })
 })

@@ -294,7 +294,7 @@ test("the condition on the selected patients matches no sample without a selecte
   await expect(reason).toBeHidden()
   await reason.locator("xpath=..").hover()
   await expect(reason).toBeVisible()
-  await expect(reason).toHaveText("No sample matches the conditions, so the button has no row to select.")
+  await expect(reason).toHaveText("No sample matches the conditions, so there is no sample to select.")
   await page.getByRole("heading", { name: "Conditions" }).hover()
   await expect(reason).toBeHidden()
 
@@ -302,7 +302,7 @@ test("the condition on the selected patients matches no sample without a selecte
   await viewLink(page, "Patients").click()
   await expect(page).toHaveURL(/\/patients\?selected=1$/)
   await expect(page.getByText(`${count(ALL_PATIENTS)} / ${count(ALL_PATIENTS)} patients`)).toBeVisible()
-  await expect(page.getByRole("list", { name: "Conditions of the result" })).toHaveCount(0)
+  await expect(page.getByRole("list", { name: "Applied conditions" })).toHaveCount(0)
   await expect(page.getByRole("complementary", { name: "Conditions" })).not.toContainText("Only the samples of the selected patients")
 
   // A selected patient gives the samples of the patient, after the view opens again.
@@ -456,7 +456,7 @@ test("the selected rows do not change, and the view shows a message, if the brow
     }
   })
   const [first = ""] = FIRST_PAGE
-  const message = "The browser did not store the selection, so the selection did not change. The selection can be too large for the storage of the browser."
+  const message = "The browser did not store the selection, so the selection did not change. The selection can be too large for the storage of the browser. Select fewer patients, or allow this site to store data in the browser."
   await openScreen(page, "/patients")
   const bar = selectionBar(page, "patients")
   await expect(bar.getByRole("alert")).toHaveCount(0)
@@ -497,7 +497,7 @@ test("Select all waits for the matching rows, keeps a change of the selected row
   await rowBox(page, "patients", first).click()
 
   await selectAll.click()
-  await expect(bar.getByRole("alert")).toHaveText("The web server did not return the matching patients, so the selection did not change. Open the page again.")
+  await expect(bar.getByRole("alert")).toHaveText("The web server did not return the matching patients, so the selection did not change. Reload the page.")
   await expectSelected(page, "patients", 1)
   await expect(selectAll).toBeEnabled()
   await expect(bar.getByRole("button", { name: "Undo" })).toHaveCount(0)
@@ -508,18 +508,18 @@ test("Select all waits for the matching rows, keeps a change of the selected row
   await rowBox(page, "patients", first).click()
   answer = "noData"
   await selectAll.click()
-  await expect(bar.getByRole("alert")).toHaveText("The web server did not return the matching patients, so the selection did not change. Open the page again.")
+  await expect(bar.getByRole("alert")).toHaveText("The web server did not return the matching patients, so the selection did not change. Reload the page.")
   await expectSelected(page, "patients", 1)
   await expect(bar.getByRole("button", { name: "Undo" })).toHaveCount(0)
 
   answer = "late"
   await selectAll.click()
-  await expect(selectAll).toBeDisabled()
+  await expect(selectAll).toHaveAttribute("aria-busy", "true")
   // Another tab changes the selected patients during the wait.
   await storeSelection(page, "patients", [other])
   await expectSelected(page, "patients", MALE_PATIENTS.length + 1)
   await expect.poll(() => storedSelection(page, "patients")).toEqual([other, ...MALE_PATIENTS])
-  await expect(selectAll).toBeEnabled()
+  await expect(selectAll).not.toHaveAttribute("aria-busy")
   await expect(bar.getByRole("alert")).toHaveCount(0)
   // Undo returns to the selected patients from the time of the answer.
   await bar.getByRole("button", { name: "Undo" }).click()
@@ -568,10 +568,10 @@ test("Clear the selection during the wait of Select all ends the wait, and the a
   await rowBox(page, "patients", first).click()
 
   await selectAll.click()
-  await expect(selectAll).toBeDisabled()
+  await expect(selectAll).toHaveAttribute("aria-busy", "true")
   await bar.getByRole("button", { name: "Clear the selection" }).click()
   await expectSelected(page, "patients", 0)
-  await expect(selectAll).toBeEnabled()
+  await expect(selectAll).not.toHaveAttribute("aria-busy")
   await expect.poll(() => answered).toBe(1)
   // An answer that adds the rows changes the storage a short time after the route continues.
   await page.waitForTimeout(500)

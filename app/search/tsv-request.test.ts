@@ -55,9 +55,14 @@ describe("fileTime", () => {
 })
 
 describe("tsvFileName", () => {
-  it("has the view and the time", () => {
-    expect(tsvFileName("patients", TIME)).toBe("MeDIA_patients_2026-12-30T093005.tsv")
-    expect(tsvFileName("samples", TIME)).toBe("MeDIA_samples_2026-12-30T093005.tsv")
+  it("has the view and the time for an export of all matching rows", () => {
+    expect(tsvFileName("patients", "matching", TIME)).toBe("MeDIA_patients_2026-12-30T093005.tsv")
+    expect(tsvFileName("samples", "matching", TIME)).toBe("MeDIA_samples_2026-12-30T093005.tsv")
+  })
+
+  it("also has \"selected\" for an export of the selected rows, so that a person tells the two files apart", () => {
+    expect(tsvFileName("patients", "selected", TIME)).toBe("MeDIA_patients_selected_2026-12-30T093005.tsv")
+    expect(tsvFileName("samples", "selected", TIME)).toBe("MeDIA_samples_selected_2026-12-30T093005.tsv")
   })
 })
 
@@ -250,13 +255,22 @@ describe("onTsvProblem", () => {
     const calls: string[] = []
     const stopFirst = onTsvProblem(() => calls.push("first"))
     const stopSecond = onTsvProblem(() => calls.push("second"))
-    reportTsvProblem()
+    reportTsvProblem("samples", "matching")
     expect(calls).toEqual(["first", "second"])
     stopFirst()
-    reportTsvProblem()
+    reportTsvProblem("samples", "matching")
     expect(calls).toEqual(["first", "second", "second"])
     stopSecond()
-    reportTsvProblem()
+    reportTsvProblem("samples", "matching")
     expect(calls).toHaveLength(3)
+  })
+
+  it("gives the listener the view and the rows of the export button of the request", () => {
+    const calls: [string, string][] = []
+    const stop = onTsvProblem((view, rows) => calls.push([view, rows]))
+    reportTsvProblem("patients", "selected")
+    reportTsvProblem("samples", "matching")
+    stop()
+    expect(calls).toEqual([["patients", "selected"], ["samples", "matching"]])
   })
 })

@@ -43,6 +43,8 @@ const COUNTS = { patients: 12, samples: 34, allPatients: 56, allSamples: 78 }
 /** The text of the button that exports every matching row, in the tests. */
 const EXPORT = "Export the matching rows"
 
+const SENTENCE = "12 of 56 patients and 34 of 78 samples match the conditions."
+
 function pane(query = "", valueCounts: ValueCounts = VALUE_COUNTS, view: View = "samples", config: Config = CONFIG, selectedPatients = 0, today = TODAY): string {
   return render(<ConditionsPane view={view} config={config} state={stateOf(query, config)} counts={COUNTS} valueCounts={valueCounts} selectedPatients={selectedPatients} today={today} exportMatching={<button type="submit">{EXPORT}</button>} />, `/${view}`)
 }
@@ -91,10 +93,10 @@ describe("ConditionsPane", () => {
 })
 
 describe("the counts of the result", () => {
-  it("are below the title of the pane, with the rows of the view first, and the button that exports every matching row is below the counts", () => {
-    expect(textOf(resultOf(pane()))).toBe(`34 / 78 samples 12 / 56 patients ${EXPORT}`)
-    expect(textOf(resultOf(pane("", VALUE_COUNTS, "patients")))).toBe(`12 / 56 patients 34 / 78 samples ${EXPORT}`)
-    expect(textOf(resultOf(pane("v.sex=male&min.age=20")))).toBe(`34 / 78 samples 12 / 56 patients ${EXPORT}`)
+  it("are below the title of the pane, with the patients first in both views, and the button that exports every matching row is below the counts", () => {
+    for (const html of [pane(), pane("", VALUE_COUNTS, "patients"), pane("v.sex=male&min.age=20")]) {
+      expect(textOf(resultOf(html))).toBe(`12 / 56 patients 34 / 78 samples ${SENTENCE} ${EXPORT}`)
+    }
   })
 
   it("are not in the part of the pane that scrolls, so that they stay in sight, and the chips and the conditions are in that part", () => {
@@ -103,7 +105,7 @@ describe("the counts of the result", () => {
     expect(html.indexOf("aria-label=\"Result\"")).toBeGreaterThan(0)
     expect(html.indexOf("aria-label=\"Result\"")).toBeLessThan(scroller)
     expect(html.indexOf(EXPORT)).toBeLessThan(scroller)
-    expect(html.indexOf("Conditions of the result")).toBeGreaterThan(scroller)
+    expect(html.indexOf("aria-label=\"Applied conditions\"")).toBeGreaterThan(scroller)
     expect(html.indexOf("Only the samples of the selected patients")).toBeGreaterThan(scroller)
   })
 })
@@ -123,7 +125,7 @@ describe("the chips of the conditions", () => {
 
   it("are not in the pane without a condition, and the pane then has no link that removes every condition and no number next to its title", () => {
     const html = pane("mode=any&s.page=2&s.sort=f%3Aage")
-    expect(html).not.toContain("Conditions of the result")
+    expect(html).not.toContain("Applied conditions")
     expect(linksIn(topOf(html))).toEqual([])
     expect(textOf(topOf(html))).not.toContain("Applied")
     expect(textOf(titleOf(html))).toBe("Conditions")
@@ -132,7 +134,7 @@ describe("the chips of the conditions", () => {
   it("have a name and the link that removes every condition in the line above them, and the link keeps the tables", () => {
     const html = pane("v.sex=male&dt=bloodTest&mode=any&s.sort=f%3Aage&p.page=5&s.size=100")
     expect(hrefOfLink(topOf(html), "Clear all")).toBe("/samples?mode=any&s.sort=f%3Aage&s.size=100")
-    expect(textOf(topOf(html))).toBe(`Conditions 2 conditions 34 / 78 samples 12 / 56 patients ${EXPORT} Applied Clear all Data type Blood test Sex male`)
+    expect(textOf(topOf(html))).toBe(`Conditions 2 conditions 12 / 56 patients 34 / 78 samples ${SENTENCE} ${EXPORT} Applied conditions Clear all Data type Blood test Sex male`)
     expect(linksIn(titleOf(html))).toEqual([])
   })
 
@@ -172,7 +174,7 @@ describe("the condition on the selected patients", () => {
     const html = selected("", 1234)
     expect(textOf(html)).toBe("Selected patients 1,234 Only the samples of the selected patients")
     expect(html.indexOf("1,234")).toBeLessThan(html.indexOf("role=\"checkbox\""))
-    expect(textOf(selected("", 0))).toBe("Selected patients 0 Only the samples of the selected patients")
+    expect(textOf(selected("", 0))).toBe("Selected patients 0 Only the samples of the selected patients No patient is selected. Select patients in the Patients view.")
   })
 
   it("has the light color of the view only while the condition is active, so that a person does not miss the condition", () => {
@@ -182,11 +184,19 @@ describe("the condition on the selected patients", () => {
     expect(tinted(groupOf(pane("selected=1", VALUE_COUNTS, "samples", CONFIG, 5), "Sex"))).toBe(false)
   })
 
-  it("offers the choice also without a selected patient, in a light color like a choice that matches no row", () => {
-    expect(selected("", 0)).toContain("text-gray-400")
-    expect(selected("", 5)).not.toContain("text-gray-400")
-    // The active choice is not light, so that a person sees the condition that gives no sample.
-    expect(selected("selected=1", 0)).not.toContain("text-gray-400")
+  it("offers the choice also without a selected patient, in gray like a choice that matches no row", () => {
+    const gray = (html: string): boolean => /<a\b[^>]*role="checkbox".*?<span class="[^"]*text-gray-500[^"]*">Only the samples/s.test(html)
+    expect(gray(selected("", 0))).toBe(true)
+    expect(gray(selected("", 5))).toBe(false)
+    // The active choice is not gray, so that a person sees the condition that gives no sample.
+    expect(gray(selected("selected=1", 0))).toBe(false)
+  })
+
+  it("tells where a person selects patients only without a selected patient, also for the active condition", () => {
+    const note = "No patient is selected. Select patients in the Patients view."
+    expect(textOf(selected("", 0))).toContain(note)
+    expect(textOf(selected("selected=1", 0))).toContain(note)
+    expect(textOf(selected("", 1))).not.toContain(note)
   })
 })
 
@@ -402,5 +412,89 @@ describe("the periods of a date field", () => {
   it("are not in the condition of an integer field", () => {
     expect(groupOf(pane(), "Age")).not.toContain("period until today")
     expect(groupOf(pane(), "Sampling date")).toContain("period until today")
+  })
+})
+
+describe("the parts of a choice", () => {
+  /** For each count of the group: the number, the title, and whether the number has the gray of a count. */
+  const counts = (html: string): [string, string, boolean][] => [...html.matchAll(/<span title="([^"]*)" class="([^"]*)">([^<]*)<\/span>/g)].map(([, title = "", classes = "", count = ""]) => [count, title, classes.split(" ").includes("text-gray-500")])
+
+  it("have a count in the same gray for every number, with a title that tells the kind of row of the view, in the singular for one row", () => {
+    const one = withField({ ...SEX, noValue: 1 })
+    expect(counts(groupOf(pane("", one, "patients"), "Sex"))).toEqual([["1,234", "1,234 patients", true], ["0", "0 patients", true], ["1", "1 patient", true]])
+    expect(counts(groupOf(pane("", one), "Sex"))).toEqual([["1,234", "1,234 samples", true], ["0", "0 samples", true], ["1", "1 sample", true]])
+  })
+
+  it("has a gray text only for a choice that matches no row", () => {
+    const texts = [...groupOf(pane(), "Sex").matchAll(/<span class="(min-w-0 [^"]*)">([^<]*)<\/span>/g)].map(([, classes = "", text = ""]) => [text, classes.includes("text-gray-500")])
+    expect(texts).toEqual([["female", false], ["male", true], ["(no value)", false]])
+  })
+
+  it("continues a long text on the next line in place of cutting it", () => {
+    const long = "a long value of a field ".repeat(10).trim()
+    const html = groupOf(pane("", withField({ ...SEX, values: [{ value: long, count: 1 }] })), "Sex")
+    expect(html).toContain(`[overflow-wrap:anywhere] ">${long}</span>`)
+    expect(html).not.toContain("truncate")
+  })
+})
+
+describe("the short sentence of the mode of the condition on data types", () => {
+  const group = (query: string): string => groupOf(pane(query), "Data type")
+
+  it.each([
+    ["dt=bloodTest", "One sample has all selected data types."],
+    ["mode=patient", "One patient has all selected data types, in one sample or in different samples."],
+    ["mode=any", "A sample has at least one selected data type."],
+  ])("is below the modes and describes the radio group, for the query %s", (query, hint) => {
+    const html = group(query)
+    const described = /<div role="radiogroup"[^>]*aria-describedby="([^"]*)"/.exec(html)?.[1]
+    expect(described).toBeDefined()
+    expect(textOf(new RegExp(`<p id="${described ?? ""}"[^>]*>(.*?)</p>`).exec(html)?.[1] ?? "")).toBe(hint)
+    expect(html.indexOf(hint)).toBeGreaterThan(html.lastIndexOf("role=\"radio\""))
+  })
+
+  it("leaves one stop of the Tab key in the modes, at the selected mode", () => {
+    const stops = (query: string): (string | undefined)[] => [...group(query).matchAll(/<a\b([^>]*role="radio"[^>]*)>/g)].map(([, attributes = ""]) => /\btabindex="([^"]*)"/.exec(attributes)?.[1])
+    expect(stops("")).toEqual(["0", "-1", "-1"])
+    expect(stops("mode=patient")).toEqual(["-1", "0", "-1"])
+    expect(stops("mode=any")).toEqual(["-1", "-1", "0"])
+  })
+})
+
+describe("the inputs of a range and of a search", () => {
+  const inputs = (html: string): string[][] => [...html.matchAll(/<input\b[^>]*class="([^"]*)"/g)].map(([, classes = ""]) => classes.split(" "))
+
+  it("have a gray line that a person sees on white, and no mark of a problem before a search", () => {
+    for (const classes of inputs(pane())) expect(classes).toContain("border-gray-500/80")
+    expect(pane()).not.toContain("aria-invalid")
+    expect(pane()).not.toContain("aria-describedby=\"\"")
+  })
+
+  it("have a gray text for an empty date, and not for a date with a value or for a number", () => {
+    const gray = (heading: string, query: string): boolean[] => inputs(groupOf(pane(query), heading)).map((classes) => classes.includes("text-gray-500"))
+    expect(gray("Sampling date", "")).toEqual([true, true])
+    expect(gray("Sampling date", "min.samplingDate=2020-01-01")).toEqual([false, true])
+    expect(gray("Age", "")).toEqual([false, false])
+  })
+
+  it("have the status of the search below the input and before the values of the condition, without a text before a person enters a text", () => {
+    const counts = withField({ field: "patientId", values: null, selected: [{ value: "P7", count: 2 }], noValue: null })
+    const html = groupOf(pane("v.patientId=P7", counts), "Patient ID")
+    const status = html.indexOf("role=\"status\"")
+    expect(status).toBeGreaterThan(html.indexOf("<input"))
+    expect(status).toBeLessThan(html.indexOf("<ul"))
+    expect(/<p\b[^>]*role="status"[^>]*>([^<]*)<\/p>/.exec(html)?.[1]).toBe("")
+  })
+})
+
+describe("the parts around the chips and the export", () => {
+  it("keeps the focus in the pane on the link that removes every condition after a chip leaves", () => {
+    expect(/<a\b[^>]*data-keeps-focus="true"[^>]*>(.*?)<\/a>/s.exec(pane("v.sex=male"))?.[1]).toContain("Clear all")
+    expect(pane("v.sex=male").match(/data-keeps-focus/g)).toHaveLength(1)
+  })
+
+  it("shows the problem of the export below the button that exports every matching row", () => {
+    const html = render(<ConditionsPane view="samples" config={CONFIG} state={stateOf("")} counts={COUNTS} valueCounts={VALUE_COUNTS} selectedPatients={0} today={TODAY} exportMatching={<button type="submit">{EXPORT}</button>} exportProblem={<p role="alert">The export failed.</p>} />, "/samples")
+    expect(textOf(resultOf(html))).toBe(`12 / 56 patients 34 / 78 samples ${SENTENCE} ${EXPORT} The export failed.`)
   })
 })

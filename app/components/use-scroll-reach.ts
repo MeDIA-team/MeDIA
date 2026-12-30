@@ -12,9 +12,11 @@ export interface ScrollReach {
   barBottom: number
   /** The height of the header of a table in the part, in pixels, or 0 for a part without a table. */
   head: number
+  /** The width of the columns of a table in the part that stay at the left edge, in pixels, or 0 for a part without such a column. The header cells of these columns have the attribute `data-stays`. */
+  stays: number
 }
 
-const NOTHING: ScrollReach = { left: false, right: false, up: false, down: false, barRight: 0, barBottom: 0, head: 0 }
+const NOTHING: ScrollReach = { left: false, right: false, up: false, down: false, barRight: 0, barBottom: 0, head: 0, stays: 0 }
 
 function reachOf(part: HTMLElement): ScrollReach {
   const head = part.querySelector("thead")
@@ -26,11 +28,12 @@ function reachOf(part: HTMLElement): ScrollReach {
     barRight: part.offsetWidth - part.clientWidth,
     barBottom: part.offsetHeight - part.clientHeight,
     head: head === null ? 0 : head.offsetHeight,
+    stays: [...part.querySelectorAll<HTMLElement>("thead [data-stays]")].reduce((width, cell) => width + cell.offsetWidth, 0),
   }
 }
 
 function same(a: ScrollReach, b: ScrollReach): boolean {
-  return a.left === b.left && a.right === b.right && a.up === b.up && a.down === b.down && a.barRight === b.barRight && a.barBottom === b.barBottom && a.head === b.head
+  return a.left === b.left && a.right === b.right && a.up === b.up && a.down === b.down && a.barRight === b.barRight && a.barBottom === b.barBottom && a.head === b.head && a.stays === b.stays
 }
 
 /**

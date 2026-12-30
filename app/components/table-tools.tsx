@@ -7,6 +7,7 @@ import { PAGE_SIZES, hrefOf, withTable, type UrlState } from "~/search/state"
 
 import { MATCHING_SAMPLES, MATCHING_SAMPLES_LABEL, columnLabel } from "./data-table"
 import { Icon } from "./icon"
+import { pressWithSpace } from "./keys"
 import { CHOOSER_SIDE, Chooser, menuItemClass } from "./menu"
 import { Pager } from "./pager"
 
@@ -39,13 +40,13 @@ export function SortChooser({ view, config, state, columns }: { view: View, conf
   const icon = <Icon name={sort?.descending === true ? "arrow-down-wide-narrow" : "arrow-up-narrow-wide"} />
   const direction = sort === null
     ? <span role="link" aria-disabled="true" aria-label={turn} className={`${CHOOSER_SIDE} cursor-not-allowed text-gray-400`}>{icon}</span>
-    : <Link to={sorted({ by: sort.by, descending: !sort.descending })} aria-label={turn} title={turn} className={`${CHOOSER_SIDE} hover:bg-view-tint active:bg-view-line`}>{icon}</Link>
+    : <Link to={sorted({ by: sort.by, descending: !sort.descending })} aria-label={turn} title={turn} onKeyDown={pressWithSpace} className={`${CHOOSER_SIDE} hover:bg-view-tint active:bg-view-line`}>{icon}</Link>
   return (
     <Chooser label="Sort by" value={sort === null ? DEFAULT_ORDER : sortName(config, sort.by)} beside={direction}>
-      <Link to={sorted(null)} aria-current={sort === null ? "true" : undefined} className={menuItemClass(sort === null)}>{DEFAULT_ORDER}</Link>
+      <Link to={sorted(null)} aria-current={sort === null ? "true" : undefined} onKeyDown={pressWithSpace} className={menuItemClass(sort === null)}>{DEFAULT_ORDER}</Link>
       {keys.map((by) => {
         const selected = sort !== null && columnToken(sort.by) === columnToken(by)
-        return <Link key={columnToken(by)} to={sorted({ by, descending: false })} aria-current={selected ? "true" : undefined} className={menuItemClass(selected)}>{sortName(config, by)}</Link>
+        return <Link key={columnToken(by)} to={sorted({ by, descending: false })} aria-current={selected ? "true" : undefined} onKeyDown={pressWithSpace} className={menuItemClass(selected)}>{sortName(config, by)}</Link>
       })}
     </Chooser>
   )
@@ -57,7 +58,7 @@ export function PageSizeChooser({ view, state }: { view: View, state: UrlState }
   return (
     <Chooser label="Rows per page" value={String(pageSize)}>
       {PAGE_SIZES.map((size) => (
-        <Link key={size} to={hrefOf(view, withTable(state, view, { pageSize: size, page: 1 }))} aria-current={size === pageSize ? "true" : undefined} className={`text-right tabular-nums ${menuItemClass(size === pageSize)}`}>{size}</Link>
+        <Link key={size} to={hrefOf(view, withTable(state, view, { pageSize: size, page: 1 }))} aria-current={size === pageSize ? "true" : undefined} onKeyDown={pressWithSpace} className={`text-right tabular-nums ${menuItemClass(size === pageSize)}`}>{size}</Link>
       ))}
     </Chooser>
   )

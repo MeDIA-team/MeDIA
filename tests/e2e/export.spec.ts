@@ -7,7 +7,7 @@ import { expectedCounts, expectedMatchingIds, expectedTsv } from "../../app/sear
 import type { Column, Conditions } from "../../app/search/conditions"
 
 import { ALL_COLUMNS, ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count, expectSameLines, tokenOf } from "./_data"
-import { chipTexts, columnBox, condition, exportButton, headerTexts, openScreen, rowBox, selectionBar, storeColumns, storeSelection, viewLink } from "./_screen"
+import { chipTexts, columnBox, condition, conditionsPane, exportButton, headerTexts, openScreen, rowBox, selectionBar, storeColumns, storeSelection, viewLink } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
 
@@ -21,7 +21,7 @@ const CHOSEN = ALL_COLUMNS.filter((column) => (column.kind === "field" ? ["patie
 
 const field = (id: string): Column => ({ kind: "field", field: id })
 
-const PROBLEM = "The web server did not create the TSV file. Open the page again."
+const PROBLEM = "The web server did not create the TSV file. Reload the page, and export again."
 
 /** The file that the browser saves after a press on the button. */
 async function saved(page: Page, button: Locator): Promise<Download> {
@@ -177,9 +177,12 @@ test("the Samples view saves a file with the selected samples, in the default or
   const text = await textOf(await saved(page, button))
   expect(text).toBe(expectedTsv(CONFIG, SAMPLES, "samples", conditions({ selectedPatients: ["no such patient"] }), selected, FIRST_OF_SAMPLES, null))
   expect(text.split("\n").slice(1, -1).map((line) => line.split("\t")[7])).toEqual([all[3], all[40], all[2000]])
-  // No sample matches the condition, so the file of the matching samples has only the first line.
-  await expect(exportButton(page, "matching")).toHaveText("Export TSV (0 matching samples)")
-  expect((await textOf(await saved(page, exportButton(page, "matching")))).split("\n")).toEqual([`\uFEFF${FIRST_OF_SAMPLES.map((column) => column.field).join("\t")}`, ""])
+  // No sample matches the condition, so a file of the matching samples would have no row, and the button tells why a person cannot press it.
+  const matching = exportButton(page, "matching")
+  await expect(matching).toHaveText("Export TSV (0 matching samples)")
+  await expect(matching).toBeDisabled()
+  await matching.locator("xpath=..").hover()
+  await expect(conditionsPane(page).getByRole("tooltip")).toHaveText("No sample matches the conditions, so a TSV file would have no row.")
 
   // Without the condition, the request has no id of a selected patient, because the web server does not use the ids.
   await openScreen(page, "/samples")

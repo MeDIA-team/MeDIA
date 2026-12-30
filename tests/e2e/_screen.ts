@@ -188,7 +188,7 @@ export function conditionsPane(page: Page): Locator {
 
 /** The texts of the chips of the conditions, at the top of the Conditions pane: the name of the field, and the values. */
 export async function chipTexts(page: Page): Promise<string[]> {
-  return conditionsPane(page).getByRole("list", { name: "Conditions of the result" }).getByRole("listitem").evaluateAll((chips) => chips.map((chip) => {
+  return conditionsPane(page).getByRole("list", { name: "Applied conditions" }).getByRole("listitem").evaluateAll((chips) => chips.map((chip) => {
     const part = (name: string): string => chip.querySelector(`[data-chip=${name}]`)?.textContent.trim() ?? ""
     return `${part("field")}: ${part("value")}`
   }))
