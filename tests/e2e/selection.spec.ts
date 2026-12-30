@@ -552,3 +552,33 @@ test("the addresses of the values and of the matching rows answer a request with
   expect(valuesOfBody.status()).toBe(400)
   expect(await valuesOfBody.text()).toBe("The body of the request is not a request for the values of a field.")
 })
+
+test("Clear the selection during the wait of Select all ends the wait, and the answer adds no row", async ({ page }) => {
+  let answered = 0
+  await page.route((url) => url.pathname === "/matching-ids/patients", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    // The view ends the request, so the route can have no request to continue.
+    await route.continue().catch(() => undefined)
+    answered += 1
+  })
+  const [first = ""] = ALL
+  await openScreen(page, "/patients")
+  const bar = selectionBar(page, "patients")
+  const selectAll = bar.getByRole("button", { name: "Select all" })
+  await rowBox(page, "patients", first).click()
+
+  await selectAll.click()
+  await expect(selectAll).toBeDisabled()
+  await bar.getByRole("button", { name: "Clear the selection" }).click()
+  await expectSelected(page, "patients", 0)
+  await expect(selectAll).toBeEnabled()
+  await expect.poll(() => answered).toBe(1)
+  // An answer that adds the rows changes the storage a short time after the route continues.
+  await page.waitForTimeout(500)
+  expect((await storedSelection(page, "patients")).length).toBe(0)
+  await expect(bar.getByRole("alert")).toHaveCount(0)
+
+  // Undo returns to the selected patients from before the press on "Clear the selection".
+  await bar.getByRole("button", { name: "Undo" }).click()
+  await expect.poll(() => storedSelection(page, "patients")).toEqual([first])
+})

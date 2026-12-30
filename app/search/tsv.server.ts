@@ -4,7 +4,7 @@ import type { Database } from "../database/open.server"
 import type { Column, Conditions, Sort, View } from "./conditions"
 import { tableColumn } from "./matched.server"
 import { createParameters, type Parameters } from "./parameters.server"
-import { ROW_ID, availability, shownRows } from "./rows.server"
+import { ROW_ID, availability, metaColumns, shownRows } from "./rows.server"
 
 /** The rows and the columns of one TSV export. */
 export interface TsvRequest {
@@ -29,11 +29,36 @@ export interface TsvRequest {
 const BYTE_ORDER_MARK = "\uFEFF"
 
 /**
- * TSV has no way to quote a cell. A tab character in a cell would start another column,
- * and a line feed or a carriage return would start another row. Therefore, each of the
- * three characters becomes one space, in the first line and in every other line.
+ * A tab character in a cell would start another column, and a line feed or a carriage
+ * return would start another row. Therefore, each of the three characters becomes one
+ * space. Quotation marks around the cell are not enough, because a program that only
+ * splits the file at tab characters and line feeds does not read quotation marks.
  */
 const NOT_IN_A_CELL = ["\t", "\n", "\r"] as const
+
+/**
+ * The characters that start a formula in a spreadsheet program, with their full-width
+ * forms, as the content of a character class of a regular expression.
+ */
+const FORMULA_STARTS = "=+\\-@\uFF1D\uFF0B\uFF0D\uFF20"
+
+/**
+ * A text that a spreadsheet program can read as a formula. The two patterns are the same
+ * rule, one for JavaScript and one for DuckDB, and must match the same white space
+ * before the first character. `\s` of DuckDB matches only a part of the white space
+ * that `\s` of JavaScript matches.
+ */
+const FORMULA_IN_JS = new RegExp(`^\\s*[${FORMULA_STARTS}]`)
+const FORMULA_IN_SQL = `^[\\s\\x0B\\p{Z}\\x{FEFF}]*[${FORMULA_STARTS}]`
+
+/**
+ * One number, or numbers that are joined as the values of a cell. Such a text stays as
+ * it is, also if the text starts with `-` or `+`: the text cannot call a function or
+ * refer to a cell, and a program that reads the file must get the number.
+ */
+const NUMBER = "[+\\-]?([0-9]+(\\.[0-9]+)?|\\.[0-9]+)([eE][+\\-]?[0-9]+)?"
+const NUMBERS = `^${NUMBER}(, ${NUMBER})*$`
+const NUMBERS_IN_JS = new RegExp(NUMBERS)
 
 /** The name of a column in the first line. */
 function columnName(column: Column): string {
@@ -47,14 +72,39 @@ function columnName(column: Column): string {
   }
 }
 
-/** The first line of the export: the names of the columns. */
-function firstLine(columns: readonly Column[]): string {
-  return columns.map((column) => NOT_IN_A_CELL.reduce((name, character) => name.replaceAll(character, " "), columnName(column))).join("\t") + "\n"
+/** The text of a name in the first line, with the same rules as `cellTexts`. */
+function nameText(name: string): string {
+  const oneLine = NOT_IN_A_CELL.reduce((replaced, character) => replaced.replaceAll(character, " "), name)
+  const shown = FORMULA_IN_JS.test(oneLine) && !NUMBERS_IN_JS.test(oneLine) ? `'${oneLine}` : oneLine
+  return shown.includes("\"") ? `"${shown.replaceAll("\"", "\"\"")}"` : shown
 }
 
-/** The text of a query that returns a text without the characters that a cell cannot have. */
-function cellText(text: string): string {
-  return NOT_IN_A_CELL.reduce((replaced, character) => `replace(${replaced}, chr(${character.charCodeAt(0)}), ' ')`, text)
+/** The first line of the export: the names of the columns. */
+function firstLine(columns: readonly Column[]): string {
+  return columns.map((column) => nameText(columnName(column))).join("\t") + "\n"
+}
+
+/**
+ * The text of a query that returns the texts of the cells of a line, from a list of the
+ * values of the cells as texts. The rules apply in this order:
+ *
+ * 1. Each character of `NOT_IN_A_CELL` becomes one space.
+ * 2. A text that a spreadsheet program can read as a formula gets `'` at the start, so
+ *    that the program does not run the text.
+ * 3. A text with a quotation mark is put in quotation marks, with each quotation mark
+ *    two times. Without this rule, many programs read a quotation mark as the start of a
+ *    cell with more than one line, and rows disappear.
+ *
+ * The rules apply to the list and not to each column, so that the text of the query does
+ * not repeat the rules for each column.
+ */
+function cellTexts(values: string): string {
+  const rules = [
+    NOT_IN_A_CELL.reduce((replaced, character) => `replace(${replaced}, chr(${character.charCodeAt(0)}), ' ')`, "c"),
+    `CASE WHEN regexp_matches(c, '${FORMULA_IN_SQL}') AND NOT regexp_matches(c, '${NUMBERS}') THEN '''' || c ELSE c END`,
+    `CASE WHEN contains(c, '"') THEN '"' || replace(c, '"', '""') || '"' ELSE c END`,
+  ]
+  return rules.reduce((list, rule) => `list_transform(${list}, lambda c: ${rule})`, values)
 }
 
 /**
@@ -68,32 +118,36 @@ function linesQuery(config: Config, request: TsvRequest, parameters: Parameters)
   const { view, columns } = request
   const shown = shownRows(config, { ...request, page: null }, parameters)
   const id = ROW_ID[view]
-  const joins: string[] = []
   const cells = columns.map((column, index) => {
     switch (column.kind) {
       case "field": {
         const { name, list } = tableColumn(config, view, column.field)
         // The values of a cell are in ascending order in the table, each different value one time.
-        return list ? `array_to_string(r.${name}, ', ')` : `r.${name}`
+        return `coalesce(${list ? `array_to_string(r.${name}, ', ')` : `CAST(r.${name} AS VARCHAR)`}, '')`
       }
       case "availability":
         return `CASE WHEN ${availability(config, column.dataType, "r", parameters)} THEN 'true' ELSE 'false' END`
       case "meta":
-        joins.push(`
-          LEFT JOIN (
-            SELECT x.${id} AS id, string_agg(DISTINCT x.value, ', ' ORDER BY x.value) AS cell FROM meta x
-            WHERE x.data_type = ${parameters.text(column.dataType)} AND x.key = ${parameters.text(column.key)}
-            GROUP BY x.${id}
-          ) m${index} ON m${index}.id = r.${id}`)
-        return `coalesce(m${index}.cell, '')`
+        return `coalesce(m.cells[${index}], '')`
     }
   })
-  // No cell is NULL: `concat_ws` would leave out a cell that is NULL, and the cells after the cell would move to the left.
-  const line = cells.length === 0 ? "''" : `concat_ws(chr(9), ${cells.map(cellText).join(", ")})`
+  // `cells` of a row has the cell of each column of a meta field that has a value, by the index of the column.
+  const join = columns.some((column) => column.kind === "meta")
+    ? `
+    LEFT JOIN (
+      SELECT id, map_from_entries(list({ 'k': i, 'v': cell })) AS cells FROM (
+        SELECT x.${id} AS id, w.i, string_agg(DISTINCT x.value, ', ' ORDER BY x.value) AS cell
+        FROM meta x JOIN (${metaColumns(columns, parameters)}) w ON w.data_type = x.data_type AND w.key = x.key
+        GROUP BY x.${id}, w.i
+      ) GROUP BY id
+    ) m ON m.id = r.${id}`
+    : ""
+  // No cell is NULL: `array_to_string` would leave out a cell that is NULL, and the cells after the cell would move to the left.
+  const line = cells.length === 0 ? "''" : `array_to_string(${cellTexts(`[${cells.join(", ")}]`)}, chr(9))`
   return `
     ${shown.with}
     SELECT ${line} AS line
-    FROM shown r${joins.join("")}
+    FROM shown r${join}
     ORDER BY ${shown.order}`
 }
 

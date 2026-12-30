@@ -414,7 +414,7 @@ describe("a change of the conditions", () => {
 
   it("makes the condition on the selected patients active or not active, and keeps the other conditions", () => {
     const active = withSelectedPatients(start, true)
-    expect(active).toEqual({ ...start, selectedPatients: true, patients: { ...start.patients, page: 1 }, samples: { ...start.samples, page: 1 } })
+    expect(active).toEqual({ ...start, selectedPatients: true, samples: { ...start.samples, page: 1 } })
     expect(withSelectedPatients(active, true)).toEqual(active)
     expect(withSelectedPatients(active, false)).toEqual({ ...active, selectedPatients: false })
     expect(hrefOf("samples", withSelectedPatients(stateOf("v.sex=male"), true))).toBe("/samples?v.sex=male&selected=1")
@@ -426,11 +426,18 @@ describe("a change of the conditions", () => {
     ["a data type", (state: UrlState) => withDataType(CONFIG, state, "16sSequencing", true)],
     ["the mode", (state: UrlState) => withMode(state, "sample")],
     ["a removed condition", (state: UrlState) => withoutCondition(state, "sex")],
-    ["the condition on the selected patients", (state: UrlState) => withSelectedPatients(state, true)],
   ])("starts the tables of both views at the first page after a change of %s, because other conditions give other rows", (_, change) => {
     const changed = change(start)
     expect(changed.patients).toEqual({ ...start.patients, page: 1 })
     expect(changed.samples).toEqual({ ...start.samples, page: 1 })
+  })
+
+  it("keeps the table of the Patients view after a change of the condition on the selected patients, because the Patients view does not have the condition", () => {
+    const active = withSelectedPatients(start, true)
+    expect(active.patients).toEqual(start.patients)
+    expect(active.samples).toEqual({ ...start.samples, page: 1 })
+    const other = { ...active, patients: { ...active.patients, page: 4 } }
+    expect(withSelectedPatients(other, false).patients).toEqual(other.patients)
   })
 })
 

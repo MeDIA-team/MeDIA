@@ -90,6 +90,12 @@ describe("columnLabel", () => {
     expect(columnLabel(config, BLOOD_TEST)).toEqual({ label: "bloodTest", title: "bloodTest: Available" })
     expect(columnLabel(config, { kind: "meta", dataType: "bloodTest", key: "IgE" }).label).toBe("bloodTest: IgE")
   })
+
+  it("has the names of the Columns pane for an empty name of the data availability columns and for an empty name of a meta field", () => {
+    const unnamed: Config = { ...CONFIG, selector: { ...CONFIG.selector, dataAvailabilityLabel: "" } }
+    expect(columnLabel(unnamed, BLOOD_TEST)).toEqual({ label: "Blood test", title: "Blood test: Data availability" })
+    expect(columnLabel(CONFIG, { kind: "meta", dataType: "bloodTest", key: "" })).toEqual({ label: "Blood test: (empty text)", title: "Blood test: (empty text)" })
+  })
 })
 
 describe("CellContent", () => {

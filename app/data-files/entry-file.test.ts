@@ -32,7 +32,7 @@ describe("checkEntryFile", () => {
     const file = `${line({})}\n\n${line({ age: "x" })}\n \t\r\n\n`
     expect((await check(file)).errors).toEqual([
       { line: 2, reason: "The line is empty." },
-      { line: 3, reason: "\"age\" is not an integer." },
+      { line: 3, reason: "\"age\" is not an integer from -9007199254740991 to 9007199254740991." },
       { line: 4, reason: "The line is empty." },
       { line: 5, reason: "The line is empty." },
     ])
@@ -57,7 +57,7 @@ describe("checkEntryFile", () => {
     const file = [bytes(`${line({})}\n`), second, bytes(`${line({ age: 1.5 })}\n`)]
     expect((await check(file)).errors).toEqual([
       { line: 2, reason: "The line is not valid UTF-8." },
-      { line: 3, reason: "\"age\" is not an integer." },
+      { line: 3, reason: "\"age\" is not an integer from -9007199254740991 to 9007199254740991." },
     ])
   })
 
@@ -88,7 +88,7 @@ describe("checkEntryFile", () => {
     expect(await check(file)).toEqual({
       errors: [
         { line: 3, reason: "The sample \"S1\" has the patientId \"P2\", but line 1 has the patientId \"P1\" for the same sample." },
-        { line: 5, reason: "\"age\" is not an integer." },
+        { line: 5, reason: "\"age\" is not an integer from -9007199254740991 to 9007199254740991." },
         { line: 5, reason: "The sample \"S1\" has the patientId \"P3\", but line 1 has the patientId \"P1\" for the same sample." },
       ],
       summary: { lines: 5, errors: 3, samples: 2, patients: 3 },

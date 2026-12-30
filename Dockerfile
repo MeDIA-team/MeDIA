@@ -27,8 +27,10 @@ RUN npm ci --omit=dev --no-audit --no-fund
 # The image that a deployment runs: the build output, the production dependencies, and
 # the sources of the web server and of the commands. tsx runs the web server and the
 # commands from the sources, so the image has the sources that the commands import. The
-# command of the image starts the web server without npm, because npm does not pass the
-# stop signal to the web server.
+# command of the image starts the web server with node, and tsx only loads the sources.
+# npm does not pass the stop signal to the web server. The command tsx runs the web
+# server in a child process, and ends the child process if the web server is busy when
+# the stop signal arrives.
 FROM node AS runtime
 ENV NODE_ENV=production \
     PORT=8080 \
@@ -41,4 +43,4 @@ COPY app ./app
 COPY scripts ./scripts
 COPY server ./server
 EXPOSE 8080
-CMD ["tsx", "server/main.ts"]
+CMD ["node", "--import", "tsx", "server/main.ts"]

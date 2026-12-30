@@ -58,7 +58,7 @@ describe("validateFiles", () => {
       result: null,
       lines: [
         `${entryPath}:2: The data type "genome" is not in the config file.`,
-        `${entryPath}:2: "age" is not an integer.`,
+        `${entryPath}:2: "age" is not an integer from -9007199254740991 to 9007199254740991.`,
         `${entryPath}:3: The line is empty.`,
         `3 errors in ${entryPath}.`,
       ],

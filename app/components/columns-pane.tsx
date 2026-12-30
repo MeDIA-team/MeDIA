@@ -6,13 +6,10 @@ import type { Column, View } from "~/search/conditions"
 
 import { Button } from "./button"
 import { CheckButton } from "./check-button"
-import { EMPTY_TEXT, labelOf } from "./labels"
+import { EMPTY_TEXT, availabilityLabel, labelOf } from "./labels"
 import { Pane, PaneSection } from "./pane"
 import { TreeMark } from "./tree-mark"
 import { TreeItems, useTreeButtons, useTreeOpen } from "./tree-open"
-
-/** The name of the data availability columns, for a config file with an empty name. */
-const DATA_AVAILABILITY = "Data availability"
 
 const META_FIELDS = "Meta fields"
 
@@ -155,10 +152,9 @@ export function ColumnsPane({ view, config, metaFields, chosen, refused, onChoos
   refused: boolean
   onChoose: (columns: Column[]) => void
 }) {
-  const { dataAvailabilityLabel } = config.selector
   const tree: Tree = {
     metaFields,
-    availability: dataAvailabilityLabel === "" ? DATA_AVAILABILITY : dataAvailabilityLabel,
+    availability: availabilityLabel(config),
     all: allColumns(config, metaFields),
     chosen,
     onChoose,

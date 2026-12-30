@@ -86,7 +86,15 @@ describe("checkEntry", () => {
   })
 
   it.each([["34"], [1.5], [2 ** 53], [-(2 ** 53)], [true], [[34]]])("reports %j as the value of an integer field", (age) => {
-    expect(check({ ...KEYS, age })).toEqual(["\"age\" is not an integer."])
+    expect(check({ ...KEYS, age })).toEqual(["\"age\" is not an integer from -9007199254740991 to 9007199254740991."])
+  })
+
+  it.each([2 ** 53, -(2 ** 53), 1e23, Infinity, -Infinity])("reports the number %d as the value of a meta field, because JSON.parse can change a number of this size", (barcode) => {
+    expect(check({ ...KEYS, barcode })).toEqual(["The meta field \"barcode\" is a number that is not from -9007199254740991 to 9007199254740991. Write the value as a string."])
+  })
+
+  it.each([Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, 0.1, 1e-7, String(2 ** 53)])("accepts %j as the value of a meta field", (barcode) => {
+    expect(check({ ...KEYS, barcode })).toEqual([])
   })
 
   it.each([
@@ -135,7 +143,7 @@ describe("checkEntry", () => {
       "\"microbiome\" is a group of data types. \"dataType\" must be a data type.",
       "\"samplingDate\" is not a date in the form YYYY-MM-DD.",
       "The meta field \"filepath\" is not a string, a number, or a boolean.",
-      "\"age\" is not an integer.",
+      "\"age\" is not an integer from -9007199254740991 to 9007199254740991.",
     ])
   })
 })

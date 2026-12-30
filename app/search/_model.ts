@@ -239,9 +239,25 @@ export function expectedMatchingIds(samples: readonly ModelSample[], view: View,
   return [...matched].sort((a, b) => byCodePoints(a.patientId, b.patientId) || byCodePoints(a.sampleId, b.sampleId)).map((sample) => sample.sampleId)
 }
 
-/** The text of a cell of the TSV, or of a name in the first line: each tab character, line feed, and carriage return is one space. */
+/** Whether a text is a number: a sign, digits with a decimal point, and an exponent, of which only the digits are necessary. */
+function isNumber(text: string): boolean {
+  return /^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/.test(text)
+}
+
+/**
+ * The text of a cell of the TSV, or of a name in the first line.
+ *
+ * - Each tab character, line feed, and carriage return is one space.
+ * - A text that a spreadsheet program reads as a formula has `'` at the start. A number,
+ *   and numbers that are joined with `, `, are not formulas.
+ * - A text with a quotation mark is in quotation marks, with each quotation mark two times.
+ */
 function tsvText(text: string): string {
-  return Array.from(text, (character) => (["\t", "\n", "\r"].includes(character) ? " " : character)).join("")
+  const line = Array.from(text, (character) => (["\t", "\n", "\r"].includes(character) ? " " : character)).join("")
+  const first = line.trimStart().charAt(0)
+  const formula = first !== "" && "=+-@\uFF1D\uFF0B\uFF0D\uFF20".includes(first) && !line.split(", ").every(isNumber)
+  const safe = formula ? `'${line}` : line
+  return safe.includes("\"") ? `"${safe.split("\"").join("\"\"")}"` : safe
 }
 
 /**

@@ -1,7 +1,14 @@
-import type { ReactNode } from "react"
+import type { KeyboardEvent, ReactNode } from "react"
 import { Link } from "react-router"
 
 import { CheckMark } from "./check-mark"
+
+/** Presses the link after the Space key. A link follows only the Enter key, and a checkbox or a radio button changes with the Space key. */
+export function pressWithSpace(event: KeyboardEvent<HTMLAnchorElement>): void {
+  if (event.key !== " ") return
+  event.preventDefault()
+  event.currentTarget.click()
+}
 
 /**
  * A choice that is on or off, as a link to the view with the choice changed.
@@ -20,12 +27,7 @@ export function CheckLink({ to, checked, title, muted = false, wrap = false, chi
       role="checkbox"
       aria-checked={checked}
       title={title}
-      onKeyDown={(event) => {
-        // A link follows only the Enter key, and a checkbox changes with the Space key.
-        if (event.key !== " ") return
-        event.preventDefault()
-        event.currentTarget.click()
-      }}
+      onKeyDown={pressWithSpace}
       className={`group -mx-1 flex min-w-0 flex-1 gap-1.5 rounded-sm px-1 py-px transition-colors duration-150 hover:bg-view-tint active:bg-view-line ${wrap ? "items-start" : "items-center"}`}
     >
       <span className={wrap ? "flex h-[1lh] flex-none items-center" : "contents"}><CheckMark state={checked ? "on" : "off"} /></span>

@@ -4,8 +4,11 @@ import { KEY_FIELD_IDS, dataTypeNodes, type Config, type DataTypeNode, type Fiel
 
 const KEYS: readonly string[] = KEY_FIELD_IDS
 
-/** The characters that have a meaning in a URL, in JSON, in a TSV file, or in the text of a cell, and a few letters and digits. */
-const SEPARATORS = ["%", "&", "=", "+", "#", "?", ":", ";", ",", "'", "\"", "\\", "/", "[", "]", "{", "}", ".", " ", "\t", "\n", "\r", "a", "A", "0", "1"]
+/**
+ * The characters that have a meaning in a URL, in JSON, in a TSV file, in the text of a
+ * cell, or at the start of a cell that a spreadsheet program reads, and a few letters and digits.
+ */
+const SEPARATORS = ["%", "&", "=", "+", "-", "@", "\uFF1D", "#", "?", ":", ";", ",", "'", "\"", "\\", "/", "[", "]", "{", "}", ".", " ", "\t", "\n", "\r", "a", "A", "0", "1"]
 
 /**
  * One character of a text. The unit `binary` takes a character from all of Unicode, so a
@@ -57,7 +60,7 @@ function entryValues(config: Config): fc.Arbitrary<[string, unknown][]> {
   const fieldIds = new Set(config.filter.fields.map((field) => field.id))
   const known = fc.tuple(...fields.map((field) => fc.oneof(fc.constant(ABSENT), fc.constant(null), valueOf[field.type])))
   const meta = fc.uniqueArray(
-    fc.tuple(text().filter((key) => !fieldIds.has(key) && !KEYS.includes(key)), fc.oneof(text(), fc.double({ noNaN: true, noDefaultInfinity: true }), fc.boolean(), fc.constant(null))),
+    fc.tuple(text().filter((key) => !fieldIds.has(key) && !KEYS.includes(key)), fc.oneof(text(), fc.double({ noNaN: true, min: Number.MIN_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER }), fc.boolean(), fc.constant(null))),
     { maxLength: 4, selector: ([key]) => key },
   )
   return fc.tuple(known, meta).map(([values, metaFields]) => [

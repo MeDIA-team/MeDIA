@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react"
 
-import type { View } from "~/search/conditions"
-import { TSV_FIELD, TSV_FRAME, reportTsvProblem, type TsvBody, type TsvRows } from "~/search/tsv-request"
+import { VIEWS, type View } from "~/search/conditions"
+import { TSV_FIELD, reportTsvProblem, tsvFrameName, type TsvBody, type TsvRows } from "~/search/tsv-request"
 
 import { Button } from "./button"
 import { formatCount } from "./counts"
@@ -26,16 +26,20 @@ export const NO_COLUMN_TEXT = "The table has no column for a TSV file. Choose a 
  * export of every row does not have to fit in the memory of the page. A request of a
  * script gets the whole response in the memory of the page before the script can save a file.
  *
- * The response goes to the frame of `ExportFrame`, so that a response that is not a file
- * does not replace the page.
+ * The response goes to the frame of the button in `ExportFrame`, so that a response that
+ * is not a file does not replace the page.
  *
+ * @param view The view of the button.
+ * @param rows The rows that the button exports.
  * @param href The address of the export of the view.
  * @param body Returns the body of the request. The button calls the function at a press, so the body has the state of the browser at that time, and the page does not keep the ids of the selected rows as a text.
  * @param noColumn Whether the table has no column that a TSV file can have. A person cannot press the button then, because each line of the file would be empty, and the button tells why.
  * @param onPress Runs at a press, before the browser sends the request.
  * @param label A longer name of the button for a reader who does not see the page, for a button with a short text next to the number of its rows.
  */
-export function ExportTsv({ href, body, noColumn, onPress, label, children }: {
+export function ExportTsv({ view, rows, href, body, noColumn, onPress, label, children }: {
+  view: View
+  rows: TsvRows
   href: string
   body: () => TsvBody
   noColumn: boolean
@@ -56,7 +60,7 @@ export function ExportTsv({ href, body, noColumn, onPress, label, children }: {
     }, 0)
   }
   return (
-    <form method="post" action={href} target={TSV_FRAME} onSubmit={fill} className="flex flex-none">
+    <form method="post" action={href} target={tsvFrameName(view, rows)} onSubmit={fill} className="flex flex-none">
       <input ref={field} type="hidden" name={TSV_FIELD} />
       <Button type="submit" icon="download" label={label} disabled={noColumn ? NO_COLUMN_TEXT : false} reasonAt={label === undefined ? "left" : "right"}>{children}</Button>
     </form>
@@ -77,22 +81,23 @@ function showsResponse(frame: HTMLIFrameElement): boolean {
 }
 
 /**
- * The frame that receives the response to each request for a TSV export. A person does
- * not see the frame.
+ * The frames that receive the responses to the requests for a TSV export, one frame for
+ * each export button. A person does not see the frames.
  *
- * The frame is a part of every page of the app, and not of a view. A frame of a view
+ * The frames are a part of every page of the app, and not of a view. A frame of a view
  * leaves the page when a person moves to the other view, and the browser then ends a
  * request that has no response yet.
  */
 export function ExportFrame() {
-  return (
+  return VIEWS.flatMap((view) => (["matching", "selected"] as const).map((rows) => (
     <iframe
-      name={TSV_FRAME}
+      key={tsvFrameName(view, rows)}
+      name={tsvFrameName(view, rows)}
       title="TSV export"
       hidden
       onLoad={(event) => {
         if (showsResponse(event.currentTarget)) reportTsvProblem()
       }}
     />
-  )
+  )))
 }

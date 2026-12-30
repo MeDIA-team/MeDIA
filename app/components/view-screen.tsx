@@ -8,10 +8,10 @@ import { localDate } from "~/search/periods"
 import { hrefAfterColumns, hrefOf, matchingIdsHref, readState, tsvHref, withSelectedPatients, type UrlState } from "~/search/state"
 import { COLUMNS_KEY, parseColumns, writeColumns } from "~/search/stored-columns"
 import { onTsvProblem, storedTsvBody, type TsvRows } from "~/search/tsv-request"
-import { requestMatchingIds } from "~/search/view-request"
+import { ResponseError, requestMatchingIds } from "~/search/view-request"
 import type { ViewData, ViewResult } from "~/search/view.server"
 
-import { ButtonLink } from "./button"
+import { Button, ButtonLink } from "./button"
 import { ColumnsPane } from "./columns-pane"
 import { ConditionsPane } from "./conditions-pane"
 import { DataTable } from "./data-table"
@@ -134,6 +134,8 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
     const text = exportText(view, rows, rows === "matching" ? matching : selection.ids.size)
     return (
       <ExportTsv
+        view={view}
+        rows={rows}
         href={tsvHref(view, state)}
         body={() => storedTsvBody(view, rows, state.selectedPatients, new Date())}
         noColumn={chosen.length === 0}
@@ -258,6 +260,46 @@ export function ViewLoading({ view }: { view: View }) {
   return (
     <Frame view={view} hrefs={{ patients: `/patients${search}`, samples: `/samples${search}` }} busy>
       <Waiting>{view === "patients" ? "Loading the patients…" : "Loading the samples…"}</Waiting>
+    </Frame>
+  )
+}
+
+/**
+ * A view whose request for the result failed.
+ *
+ * A person cannot correct the columns in the storage of the browser, and the same request
+ * fails again if the columns are the reason for the failure, so the view offers the
+ * default columns. A URL that is too long for the web server is not such a reason: the
+ * columns are in the body of the request.
+ *
+ * @param error The failure of the request.
+ */
+export function ViewFailed({ view, error }: { view: View, error: unknown }) {
+  const { search } = useLocation()
+  const { revalidate, state } = useRevalidator()
+  const longUrl = error instanceof ResponseError && error.status === 431
+  return (
+    <Frame view={view} hrefs={{ patients: `/patients${search}`, samples: `/samples${search}` }} busy={state === "loading"}>
+      <Notice title="The view failed to load.">
+        {longUrl
+          ? <p>The URL is too long for the web server. Go back to the page before, and remove conditions.</p>
+          : (
+              <>
+                <p>Open this page again. If the view fails again, then return to the default columns.</p>
+                <p>
+                  <Button
+                    icon="rotate-ccw"
+                    onPress={() => {
+                      writeColumns(browserTexts, view, null)
+                      void revalidate()
+                    }}
+                  >
+                    Reset the columns
+                  </Button>
+                </p>
+              </>
+            )}
+      </Notice>
     </Frame>
   )
 }

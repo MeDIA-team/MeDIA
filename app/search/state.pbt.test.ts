@@ -234,14 +234,15 @@ describe("a change of the conditions", () => {
     }), { numRuns: 500 })
   })
 
-  it("changes only the part of the conditions of the change, and starts the two tables at the first page", async () => {
+  it("changes only the part of the conditions of the change, and starts at the first page each table that has other rows", async () => {
     await fc.assert(fc.property(changes, ({ one: { config, state }, change }) => {
       const after = changed(config, state, change)
       expect(parts(after)).toEqual(expectedParts(parts(state), change))
       expect(after.dataTypes.mode).toBe(change.kind === "mode" ? change.mode : state.dataTypes.mode)
       // Only the change of the condition itself and the removal of every condition change the condition on the selected patients.
       expect(after.selectedPatients).toBe(change.kind === "selectedPatients" ? change.active : change.kind === "withoutAll" ? false : state.selectedPatients)
-      expect(after.patients).toEqual({ ...state.patients, page: 1 })
+      // The Patients view does not have the condition on the selected patients, so its table keeps its page.
+      expect(after.patients).toEqual(change.kind === "selectedPatients" ? state.patients : { ...state.patients, page: 1 })
       expect(after.samples).toEqual({ ...state.samples, page: 1 })
     }), { numRuns: 500 })
   })

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { fakeStorage } from "../_storage"
 import { storedTexts } from "../browser-storage"
 
-import { bodyOf, readSelectionBody, readViewBody, requestMatchingIds, requestStoredView, requestValues, requestView, resultPath } from "./view-request"
+import { BODY_LIMIT, bodyOf, readSelectionBody, readViewBody, requestMatchingIds, requestStoredView, requestValues, requestView, resultPath } from "./view-request"
 
 const NO_PATIENTS = { selectedPatients: [] }
 
@@ -91,6 +91,43 @@ describe("bodyOf", () => {
     expect(await bodyOf(request(""))).toBeUndefined()
     expect(await bodyOf(request(null))).toBeUndefined()
   })
+
+  it("reads a body that has exactly the largest size", async () => {
+    const value = await bodyOf(request(`"${"x".repeat(BODY_LIMIT - 2)}"`))
+    expect((value as string).length).toBe(BODY_LIMIT - 2)
+  })
+
+  it("refuses a body that is one byte larger than the largest size with the status 413 and the reason", async () => {
+    const refusal = await bodyOf(request(`"${"x".repeat(BODY_LIMIT - 1)}"`)).catch((error: unknown) => error)
+    expect(refusal).toBeInstanceOf(Response)
+    expect((refusal as Response).status).toBe(413)
+    expect(await (refusal as Response).text()).toBe("The body of the request is larger than 64 MiB.")
+  })
+
+  // A cancel of the body closes the connection, and then the client does not get the answer.
+  it("stops the read of a much larger body, and does not cancel the body", async () => {
+    const chunk = new Uint8Array(2 ** 20).fill(0x20)
+    let sent = 0
+    let canceled = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 200) {
+          controller.close()
+          return
+        }
+        sent++
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        canceled = true
+      },
+    })
+    const large = new Request("http://localhost/result/samples", { method: "POST", body, duplex: "half" } as RequestInit)
+    await expect(bodyOf(large)).rejects.toMatchObject({ status: 413 })
+    // The unit is MiB. The stream can have a few chunks in its queue.
+    expect(sent).toBeLessThan(70)
+    expect(canceled).toBe(false)
+  })
 })
 
 /** The origin of the page that sends the requests. The origin of a page never has a user name and a password. */
@@ -143,6 +180,11 @@ describe("a request to the web server", () => {
     await expect(requestMatchingIds("/matching-ids/samples", NO_PATIENTS, new AbortController().signal)).rejects.toThrow("502")
     answer(() => new Response(null, { status: 500 }))
     await expect(requestView("patients", "", { columns: null, ...NO_PATIENTS }, new AbortController().signal)).rejects.toThrow("500")
+  })
+
+  it("fails with the status of an answer that is not of the app, so that a view can tell the reason", async () => {
+    answer(() => new Response(null, { status: 431 }))
+    await expect(requestView("patients", "", { columns: null, ...NO_PATIENTS }, new AbortController().signal)).rejects.toMatchObject({ status: 431 })
   })
 
   it("sends the selected patients in the body of a request for the values of a field, to the given address", async () => {

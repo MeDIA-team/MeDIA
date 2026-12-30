@@ -27,6 +27,7 @@ A sample matches the conditions if the sample matches the condition of every fie
 - A sample can have more than one value of a field ([data-files.md](data-files.md)). The sample matches if one of the values matches.
 - If at least one sample in the database file has no value of a `string` field, then you can also select "no value" for the field. "No value" matches the samples that have no value of the field.
 - A sample that has no value of a field does not match a range of the field.
+- A date that the calendar does not have, for example February 31, is not a limit, and the condition from before does not change.
 - For a `date` field, a view also offers periods that end today, for example the last month. A period sets the lower limit to the first day of the period, and leaves the upper limit empty. The URL has the date and not the period. Therefore, the same URL shows the same rows on a later day.
 - The condition of the field `dataType` also has a mode ([Condition on data types](#condition-on-data-types)).
 
@@ -59,7 +60,8 @@ The Samples view has one more condition: only the samples of the selected patien
 
 - The browser stores the IDs of the selected patients and the IDs of the selected samples in the local storage. The web server does not store the IDs. Therefore, the two selections are the same in every tab of the browser, and the two selections stay after you close the browser.
 - The browser sends the IDs in the body of a request. While the condition on the selected patients is active, each request has the IDs of the selected patients. A request for a TSV export of the selected rows has the IDs of the selected rows.
-- The IDs are in the body and not in the URL, because the maximum length of a URL would limit the number of selected rows. The app sets no limit on the number of selected rows.
+- The IDs are in the body and not in the URL, because the maximum length of a URL would limit the number of selected rows.
+- The web server reads at most 64 MiB of the body of a request, and answers a larger body with the status 413. Without this limit, one large request can use all the memory of the web server. The limit does not decide the number of selected rows, because the local storage of a browser holds much less than 64 MiB.
 
 ## Counts
 
@@ -68,7 +70,7 @@ Each view shows the number of matching patients and the number of matching sampl
 Next to each value of a condition, each view shows a count. The Patients view counts patients, and the Samples view counts samples.
 
 - The count of a value is the number of rows that match if the value is the only value in the condition of the field. The conditions of the other fields do not change. The count does not use the current condition of the field itself. If the count used the current condition of the field, then, after you select one value, every other value of the field would have the count 0, and you could not compare the values.
-- For a `string` field, a view lists the values that the field has in the database file. If the field has more values than a fixed number, then the view lists no value at first. You enter text, and the web server returns the values that contain the text, up to the fixed number. The web server does not send every value of a field to the browser, because a field such as `patientId` has one value for each patient.
+- For a `string` field, a view lists the values that the field has in the database file. If the field has more values than a fixed number, then the view lists no value at first. You enter text, and the web server returns the values that contain the text, up to the fixed number. The search does not compare the case of the letters `A` to `Z`, and the view removes the spaces at the start and at the end of the text. The web server does not send every value of a field to the browser, because a field such as `patientId` has one value for each patient.
 - In the modes "All in one sample" and "All in one patient", the count of a data type follows another rule. The Samples view counts the matching samples that have the data type, and the Patients view counts the patients of these samples. In these two modes, each selected data type makes the result smaller, so the count shows how much of the current result has the data type.
 
 ## Rows and columns
@@ -109,6 +111,9 @@ Therefore, if you open the URL of a view again, then you see the same conditions
 - The URL of a view has the sort order, the page, and the number of rows of a page of both views. Therefore, if you move to the other view and then come back, then the table of the first view is the same as before.
 - The columns are not in the URL, because a view can show hundreds of columns, and a web server refuses a request that has a very long URL.
 - The browser sends the columns in the body of each request for the result of a view. Therefore, the first response of a view has no result, and the view shows the result after the scripts of the page run.
+- A web server refuses a request that has a very long URL, so the length of the URL limits the number of values in the conditions.
+- If the request for the result of a view fails, then the view shows the failure. Unless the URL is too long, the view also offers to remove the stored columns of the view and to ask for the result again, because a column can make the request fail each time, and you cannot correct the local storage as you correct a URL.
+- If a URL has a page after the last page, then the view shows the last page. The number of rows changes with the data and with the selected patients, so a saved URL can have such a page.
 - If a URL has a condition or a sort order that the data in the database file do not have, then the view shows an error and does not show a result. For example, a load command with another config file removes a field after you saved the URL. If the view ignored the condition, then the counts would belong to other conditions than the conditions in the URL.
 - If the local storage has a column that the data in the database file do not have, then the view does not show the column, and the view shows no error. You cannot correct the local storage as you correct a URL.
 - The local storage of a browser has a maximum size. If the columns or the IDs do not fit, then the stored state does not change, and the view shows a message.
@@ -128,4 +133,7 @@ The browser asks for the TSV with a form, and the browser saves the response as 
 - A cell of a data availability column is `true` or `false`.
 - If a cell has no value, then the cell is empty.
 - If a cell has more than one value, then the cell has each different value one time, in ascending order, joined with `, `.
-- The web server replaces each tab character, each line feed, and each carriage return in a cell with one space, also in the first line. TSV has no way to quote a cell, so a tab character would add a column, and a line feed or a carriage return would add a row.
+- The web server replaces each tab character, each line feed, and each carriage return in a cell with one space. Therefore, one line of the file is one row, and a tab character always starts a new column. Quotation marks around the cell are not enough, because a program that only splits the file at these characters does not read quotation marks.
+- If a cell starts with `=`, `+`, `-`, or `@`, or with the full-width form of one of these characters, also after white space, then the web server puts `'` before the cell. Without the `'`, a spreadsheet program can run the cell as a formula. A cell that is a number, or numbers joined with `, `, does not change, because a program that reads the file needs the numbers.
+- If a cell has a quotation mark (`"`), then the web server puts the cell in quotation marks, and writes each quotation mark of the cell two times. Without this rule, many programs read a quotation mark as the start of a cell with more than one line, and rows disappear.
+- The web server applies the last three rules in this order, also to the first line.

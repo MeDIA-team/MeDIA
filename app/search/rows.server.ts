@@ -106,20 +106,39 @@ function cell(config: Config, view: View, column: Exclude<Column, { kind: "meta"
 }
 
 /**
- * The join that gives the cells of a column of a meta field to the rows `r` of a page.
+ * The text of a query that returns one row for each column of a meta field in `columns`:
+ * `i`, the index of the column in `columns`, `data_type`, and `key`.
  *
- * The join reads the meta fields of only the rows of the page. A subquery for each row
- * would have the same result, but DuckDB would collect the values of all rows of the
- * table `meta` for the meta field before DuckDB picks the rows of the page.
+ * A query joins the table `meta` to these rows one time for all columns. With one join
+ * for each column, the time and the memory of the query grow much faster than the
+ * number of columns.
  */
-function metaCells(view: View, column: Extract<Column, { kind: "meta" }>, name: string, parameters: Parameters): string {
+export function metaColumns(columns: readonly Column[], parameters: Parameters): string {
+  // The database has no meta field with a text that is not valid Unicode text.
+  const found = columns.flatMap((column, index) => (column.kind === "meta" && column.dataType.isWellFormed() && column.key.isWellFormed() ? [{ ...column, index }] : []))
+  return `SELECT unnest(CAST([${found.map((column) => column.index).join(", ")}] AS INTEGER[])) AS i, unnest(${parameters.texts(found.map((column) => column.dataType))}) AS data_type, unnest(${parameters.texts(found.map((column) => column.key))}) AS key`
+}
+
+/**
+ * Adds the cells of the columns of meta fields to the rows of a page.
+ *
+ * The query reads the meta fields of only the rows of the page. Therefore, the time does
+ * not grow with the number of matching rows.
+ */
+async function addMetaCells(database: Database, view: View, columns: readonly Column[], rows: Row[]): Promise<void> {
+  const indexes = columns.flatMap((column, index) => (column.kind === "meta" ? [index] : []))
+  if (indexes.length === 0 || rows.length === 0) return
   const id = ROW_ID[view]
-  return `
-    LEFT JOIN (
-      SELECT x.${id} AS id, list(DISTINCT x.value ORDER BY x.value) AS cell FROM meta x
-      WHERE x.data_type = ${parameters.text(column.dataType)} AND x.key = ${parameters.text(column.key)} AND x.${id} IN (SELECT ${id} FROM shown)
-      GROUP BY x.${id}
-    ) ${name} ON ${name}.id = r.${id}`
+  const parameters = createParameters()
+  const found = await parameters.run(database, `
+    SELECT x.${id} AS id, w.i, list(DISTINCT x.value ORDER BY x.value) AS cell
+    FROM meta x JOIN (${metaColumns(columns, parameters)}) w ON w.data_type = x.data_type AND w.key = x.key
+    WHERE x.${id} IN ${parameters.ids(rows.map((row) => row[id] as string))}
+    GROUP BY x.${id}, w.i`)
+  const cells = new Map(found.map((row) => [JSON.stringify([row.id, Number(row.i)]), row.cell]))
+  for (const row of rows) {
+    for (const index of indexes) row[`c${index}`] = cells.get(JSON.stringify([row[id], index])) ?? []
+  }
 }
 
 function decodeCell(config: Config, column: Column, value: unknown): Cell {
@@ -190,17 +209,14 @@ async function pageRows(database: Database, view: View, conditions: Conditions, 
   const { config } = database
   const parameters = createParameters()
   const shown = shownRows(config, { view, conditions, selected: null, sort: page.sort, page }, parameters)
-  const joins: string[] = []
-  const cells = page.columns.map((column, index) => {
-    if (column.kind !== "meta") return `, ${cell(config, view, column, "r", parameters)} AS c${index}`
-    joins.push(metaCells(view, column, `m${index}`, parameters))
-    return `, coalesce(m${index}.cell, CAST([] AS VARCHAR[])) AS c${index}`
-  }).join("")
-  return parameters.run(database, `
+  const cells = page.columns.map((column, index) => (column.kind === "meta" ? "" : `, ${cell(config, view, column, "r", parameters)} AS c${index}`)).join("")
+  const rows = await parameters.run(database, `
     ${shown.with}
     SELECT r.patient_id${view === "patients" ? ", r.matching, r.samples" : ", r.sample_id"}${cells}
-    FROM shown r${joins.join("")}
+    FROM shown r
     ORDER BY ${shown.order}`)
+  await addMetaCells(database, view, page.columns, rows)
+  return rows
 }
 
 function cellsOf(config: Config, page: Page, row: Row): Cell[] {

@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { once } from "node:events"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -53,6 +54,21 @@ describe("npm run data:validate", () => {
     expect(written[0]).toBe(`${entryPath}:1: The data type "genome" is not in the config file.`)
     expect(written[lines - 1]).toBe(`${entryPath}:${lines}: The data type "genome" is not in the config file.`)
     expect(written[lines]).toBe(`${lines} errors in ${entryPath}.`)
+  })
+
+  it.each([
+    ["0", "no error", "bloodTest", 0],
+    ["1", "errors", "genome", 1],
+  ])("ends with the status %s and writes nothing to the standard error if the output is closed and the files have %s", async (_status, _name, dataType, status) => {
+    writeFileSync(entryPath, `${JSON.stringify({ patientId: "P1", sampleId: "S1", dataType })}\n`.repeat(20000))
+    const child = spawn(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "scripts/data-validate.ts"), configPath, entryPath], { stdio: ["ignore", "pipe", "pipe"] })
+    child.stdout.destroy()
+    let stderr = ""
+    child.stderr.setEncoding("utf8").on("data", (text: string) => {
+      stderr += text
+    })
+    await once(child, "close")
+    expect({ status: child.exitCode, stderr }).toEqual({ status, stderr: "" })
   })
 
   it.each([

@@ -170,6 +170,25 @@ describe("sampleRows", () => {
   ])("rejects %s", async (_name, request, message) => {
     await expect(sampleRows(opened.database, conditions(), request)).rejects.toThrow(message)
   })
+
+  it("returns an empty cell for a meta field whose name is not valid Unicode text, if the request has no other column of a meta field", async () => {
+    const columns = [meta("bloodTest", "\uD800"), meta("\uD800", "IgE")]
+    const rows = await sampleRows(opened.database, conditions(), page({ columns }))
+    expect(rows.map((row) => row.cells)).toEqual(Array.from({ length: 7 }, () => [[], []]))
+  })
+
+  it("returns the values of 400 meta fields for each row", async () => {
+    const keys = Array.from({ length: 400 }, (_, index) => `item ${String(index)}`)
+    // Each sample has a value for each second meta field, so the page also has cells without a value.
+    const entries = ["S1", "S2"].map((sampleId, sample) => ({ patientId: "P1", sampleId, dataType: "bloodTest", ...Object.fromEntries(keys.flatMap((key, index) => (index % 2 === sample ? [[key, `${sampleId} ${key}`]] : []))) }))
+    const columns = keys.map((key) => meta("bloodTest", key))
+    await withDatabase(exampleConfig(), entries, async (database) => {
+      const samples = await sampleRows(database, conditions(), page({ columns }))
+      expect(samples.map((row) => row.cells)).toEqual([0, 1].map((sample) => keys.map((key, index) => (index % 2 === sample ? [`S${String(sample + 1)} ${key}`] : []))))
+      const patients = await patientRows(database, conditions(), page({ columns }))
+      expect(patients.map((row) => row.cells)).toEqual([keys.map((key, index) => [`S${String(index % 2 + 1)} ${key}`])])
+    })
+  })
 })
 
 describe("patientRows", () => {

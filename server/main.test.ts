@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 const ROOT = join(import.meta.dirname, "..")
 
+/** The arguments of node that run the script as the image does, from any directory. */
+const SCRIPT = ["--import", import.meta.resolve("tsx"), join(ROOT, "server/main.ts")]
+
 let dir: string
 
 beforeEach(() => {
@@ -26,7 +29,7 @@ afterEach(() => {
  */
 function run(env: Record<string, string>): Promise<{ status: number, stdout: string, stderr: string }> {
   return new Promise((resolve) => {
-    execFile(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "server/main.ts")], { cwd: dir, env: { PATH: process.env.PATH, ...env }, timeout: 30_000 }, (error, stdout, stderr) => {
+    execFile(process.execPath, SCRIPT, { cwd: dir, env: { PATH: process.env.PATH, ...env }, timeout: 30_000 }, (error, stdout, stderr) => {
       resolve({ status: error === null ? 0 : Number(error.code), stdout, stderr })
     })
   })
@@ -35,9 +38,9 @@ function run(env: Record<string, string>): Promise<{ status: number, stdout: str
 describe("the script of the web server", () => {
   it("is the script that npm start and the production image run", () => {
     const scripts = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts
-    expect(scripts.start).toBe("tsx server/main.ts")
+    expect(scripts.start).toBe("node --import tsx server/main.ts")
     const runtimeStage = readFileSync(join(ROOT, "Dockerfile"), "utf8").split(/^FROM node AS runtime$/m)[1] ?? ""
-    expect(/^CMD (.+)$/m.exec(runtimeStage)?.[1]).toBe("[\"tsx\", \"server/main.ts\"]")
+    expect(/^CMD (.+)$/m.exec(runtimeStage)?.[1]).toBe("[\"node\", \"--import\", \"tsx\", \"server/main.ts\"]")
   })
 
   it.each([
@@ -115,7 +118,7 @@ describe("the script of the web server with a build", () => {
 
   /** Starts the script, and collects the output while the script runs. */
   function start(port: number): { child: ChildProcess, output: { stdout: string, stderr: string }, ended: Promise<unknown[]> } {
-    const child = spawn(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "server/main.ts")], { cwd: dir, env: { PATH: process.env.PATH, PORT: String(port) } })
+    const child = spawn(process.execPath, SCRIPT, { cwd: dir, env: { PATH: process.env.PATH, PORT: String(port) } })
     running.push(child)
     const output = { stdout: "", stderr: "" }
     child.stdout.on("data", (text: Buffer) => output.stdout += text.toString())
@@ -140,6 +143,28 @@ describe("the script of the web server with a build", () => {
     expect(await ended).toEqual([0, null])
     expect(output.stdout).toMatch(/\nGET \/\?a=1 200 - - [0-9.]+ ms\n$/)
     expect(output.stderr).toBe("")
+  }, 30_000)
+
+  it("completes the answer on its way after the signal SIGTERM, also while the web server is busy", async () => {
+    // Between the two parts of the answer, the web server does not reach its event loop for 600 ms, as for a large JSON.
+    writeFileSync(join(dir, "build/server/index.js"), SMALL_BUILD.replace("setTimeout(resolve, 700))", "setTimeout(resolve, 50))\n  for (const end = Date.now() + 600; Date.now() < end;);"))
+    const { port, server } = await takePort()
+    server.close()
+    await once(server, "close")
+    const { child, output, ended } = start(port)
+    await expect.poll(() => output.stdout, { timeout: 20_000 }).toContain("The web server listens on the port")
+    const response = await fetch(`http://127.0.0.1:${port}/`)
+    const parts: string[] = []
+    for await (const part of response.body ?? []) {
+      if (parts.length === 0) {
+        setTimeout(() => {
+          child.kill("SIGTERM")
+        }, 200)
+      }
+      parts.push(new TextDecoder().decode(part))
+    }
+    expect(parts.join("")).toBe("production end")
+    expect(await ended).toEqual([0, null])
   }, 30_000)
 
   it("ends with another status than 0 and writes the reason, if another program has the port", async () => {

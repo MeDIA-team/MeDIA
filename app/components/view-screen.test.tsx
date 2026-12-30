@@ -135,11 +135,11 @@ describe("ViewScreen", () => {
   it("offers the TSV export of all matching rows below the counts in the Conditions pane, with the number of matching rows of the view, at the address of the conditions and the sort order of the view", () => {
     const sorted: UrlState = withTable(withTable(STATE, "samples", { sort: { by: { kind: "field", field: "age" }, descending: true }, page: 2 }), "patients", { sort: { by: { kind: "matchingSamples" }, descending: false } })
     const samples = screen(ready(RESULT, sorted))
-    expect(formsIn(samples)).toEqual([{ action: "/tsv/samples?v.sex=male&s.sort=f%3Aage&s.desc=1", method: "post", target: "tsv-export", text: "Export TSV (2 matching samples)", enabled: true }])
+    expect(formsIn(samples)).toEqual([{ action: "/tsv/samples?v.sex=male&s.sort=f%3Aage&s.desc=1", method: "post", target: "tsv-export-samples-matching", text: "Export TSV (2 matching samples)", enabled: true }])
     expect(formsIn(conditionsPaneOf(samples))).toHaveLength(1)
     expect(formsIn(tablePartOf(samples))).toEqual([])
     const patients = screen(ready(PATIENTS, sorted))
-    expect(formsIn(patients)).toEqual([{ action: "/tsv/patients?v.sex=male&p.sort=n", method: "post", target: "tsv-export", text: "Export TSV (1 matching patient)", enabled: true }])
+    expect(formsIn(patients)).toEqual([{ action: "/tsv/patients?v.sex=male&p.sort=n", method: "post", target: "tsv-export-patients-matching", text: "Export TSV (1 matching patient)", enabled: true }])
     expect(samples).not.toContain("role=\"alert\"")
   })
 

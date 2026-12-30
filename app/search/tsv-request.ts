@@ -3,7 +3,7 @@ import { browserTexts, type StoredTexts } from "../browser-storage"
 import type { View } from "./conditions"
 import { readColumns } from "./stored-columns"
 import { readSelected } from "./stored-selection"
-import { isTexts, readViewBody, type ViewBody } from "./view-request"
+import { isTexts, readBody, readViewBody, type ViewBody } from "./view-request"
 
 /**
  * The name of the field of the form that has the body of a request for a TSV export, as
@@ -12,9 +12,6 @@ import { isTexts, readViewBody, type ViewBody } from "./view-request"
  */
 export const TSV_FIELD = "body"
 
-/** The name of the frame that receives the answer to a request for a TSV export. */
-export const TSV_FRAME = "tsv-export"
-
 /**
  * The rows of a TSV export.
  *
@@ -22,6 +19,15 @@ export const TSV_FRAME = "tsv-export"
  * - `selected`: Only the selected rows of the view, also the selected rows that do not match the conditions.
  */
 export type TsvRows = "matching" | "selected"
+
+/**
+ * The name of the frame that receives the answer to a request of one export button. A
+ * request ends an earlier request to the same frame that has no answer yet, so each button
+ * has a frame of its own.
+ */
+export function tsvFrameName(view: View, rows: TsvRows): string {
+  return `tsv-export-${view}-${rows}`
+}
 
 /** The state of the browser that a request for a TSV export has in its body. */
 export interface TsvBody extends ViewBody {
@@ -65,12 +71,28 @@ export function readTsvBody(value: unknown): TsvBody | null {
   return { ...body, rows, time }
 }
 
-/** The value of the JSON in the field `TSV_FIELD` of the form of a request, or `undefined` for a request without such a field. */
+/**
+ * The value of the JSON in the field `TSV_FIELD` of the form of a request, or `undefined`
+ * for a body that is not a form with this one field.
+ *
+ * The function does not use `formData()`. `formData()` creates objects for each field of
+ * a body, so a body with very many fields would use all the memory of the web server.
+ *
+ * @throws The response of `readBody` for a body that is too large.
+ */
 export async function formBodyOf(request: Request): Promise<unknown> {
   try {
-    const text = (await request.formData()).get(TSV_FIELD)
-    return typeof text === "string" ? JSON.parse(text) as unknown : undefined
-  } catch {
+    const bytes = new Uint8Array(await (await readBody(request)).arrayBuffer())
+    // A form writes a space as `+`, and `+` as `%2B`. The bytes are changed in place,
+    // because a replacement in a text with very many `+` uses much more memory than the text.
+    for (let at = bytes.indexOf(0x2B); at !== -1; at = bytes.indexOf(0x2B, at + 1)) bytes[at] = 0x20
+    const text = new TextDecoder().decode(bytes)
+    const start = `${TSV_FIELD}=`
+    if (!text.startsWith(start) || text.includes("&")) return undefined
+    // `decodeURIComponent` throws for a `%` without two hexadecimal digits, and for bytes that are not UTF-8.
+    return JSON.parse(decodeURIComponent(text.slice(start.length))) as unknown
+  } catch (error) {
+    if (error instanceof Response) throw error
     return undefined
   }
 }

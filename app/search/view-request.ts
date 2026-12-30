@@ -55,11 +55,40 @@ export function readViewBody(value: unknown): ViewBody | null {
   return isTexts(columns) ? { ...selection, columns } : null
 }
 
-/** The value of the body of a request, or `undefined` for a body that is not JSON. */
+/** The largest body of a request that the web server reads, in bytes. */
+export const BODY_LIMIT = 64 * 2 ** 20
+
+/**
+ * The whole body of a request, as a response that has the headers of the request.
+ *
+ * At the limit, the read stops and does not cancel the body, because a cancel closes the
+ * connection before the client gets the answer.
+ *
+ * @throws A response with the status 413 for a body that is larger than `BODY_LIMIT`. The
+ * router answers the request with a response that an action throws.
+ */
+export async function readBody(request: Request): Promise<Response> {
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  let size = 0
+  for await (const chunk of request.body?.values({ preventCancel: true }) ?? []) {
+    size += chunk.byteLength
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- The router answers the request with a thrown response.
+    if (size > BODY_LIMIT) throw new Response(`The body of the request is larger than ${BODY_LIMIT / 2 ** 20} MiB.`, { status: 413 })
+    chunks.push(chunk)
+  }
+  return new Response(new Blob(chunks), { headers: request.headers })
+}
+
+/**
+ * The value of the body of a request, or `undefined` for a body that is not JSON.
+ *
+ * @throws The response of `readBody` for a body that is too large.
+ */
 export async function bodyOf(request: Request): Promise<unknown> {
   try {
-    return await request.json() as unknown
-  } catch {
+    return await (await readBody(request)).json() as unknown
+  } catch (error) {
+    if (error instanceof Response) throw error
     return undefined
   }
 }
@@ -74,6 +103,17 @@ export async function bodyOf(request: Request): Promise<unknown> {
  */
 function requestAddress(href: string): string {
   return new URL(href, window.location.origin).href
+}
+
+/** The failure of a request that the web server answered with something other than an answer of the app. */
+export class ResponseError extends Error {
+  readonly status: number
+
+  /** @param what What the request asked for. */
+  constructor(what: string, status: number) {
+    super(`The web server answered the request for ${what} with the status ${String(status)}.`)
+    this.status = status
+  }
 }
 
 /**
@@ -91,7 +131,7 @@ async function post<T>(href: string, body: unknown, signal: AbortSignal, what: s
   })
   // The web server answers a request of the app with JSON, also for a URL with a problem and for an app without data.
   if (!(response.headers.get("Content-Type") ?? "").includes("application/json")) {
-    throw new Error(`The web server answered the request for ${what} with the status ${String(response.status)}.`)
+    throw new ResponseError(what, response.status)
   }
   return await response.json() as T
 }

@@ -12,7 +12,7 @@ import { MORE } from "./button"
 import { CheckButton } from "./check-button"
 import { CopyValue } from "./copy-value"
 import { Icon } from "./icon"
-import { EMPTY_TEXT, dataTypeLabel, fieldLabel } from "./labels"
+import { EMPTY_TEXT, availabilityLabel, dataTypeLabel, fieldLabel, valueText } from "./labels"
 import { STALE } from "./stale"
 import { SHADE, useScrollReach } from "./use-scroll-reach"
 
@@ -37,8 +37,8 @@ export function columnLabel(config: Config, column: Column): { label: string, ti
     return { label, title: label }
   }
   const dataType = dataTypeLabel(config, column.dataType)
-  if (column.kind === "availability") return { label: dataType, title: `${dataType}: ${config.selector.dataAvailabilityLabel}` }
-  const label = `${dataType}: ${column.key}`
+  if (column.kind === "availability") return { label: dataType, title: `${dataType}: ${availabilityLabel(config)}` }
+  const label = `${dataType}: ${valueText(column.key)}`
   return { label, title: label }
 }
 
@@ -182,7 +182,22 @@ export interface RowSelection {
  * @param rowsOf A text that stands for the request of the rows, for example the address of the result. The text of a request for the same rows in other columns is the same.
  * @param noSelectedPatient Whether no sample matches because the condition on the selected patients is active without a selected patient.
  */
-export function DataTable({ config, state, result, rowsOf, selection, noSelectedPatient = false }: { config: Config, state: UrlState, result: ViewResult, rowsOf: string, selection: RowSelection, noSelectedPatient?: boolean }) {
+export function DataTable(props: TableProps) {
+  if (props.result.view === "samples" && props.result.columns.length === 0) return <p className="px-3 py-6 text-center text-gray-500">The table has no column. Choose a column in the Columns pane.</p>
+  return <ScrollingTable {...props} />
+}
+
+interface TableProps {
+  config: Config
+  state: UrlState
+  result: ViewResult
+  rowsOf: string
+  selection: RowSelection
+  noSelectedPatient?: boolean
+}
+
+/** The table in the part that scrolls. The hook that measures the part starts with the component, so a view without a column does not have the component. */
+function ScrollingTable({ config, state, result, rowsOf, selection, noSelectedPatient = false }: TableProps) {
   const { view, columns } = result
   const { sort } = state[view]
   const scroller = useRef<HTMLDivElement>(null)
@@ -190,7 +205,6 @@ export function DataTable({ config, state, result, rowsOf, selection, noSelected
   useLayoutEffect(() => {
     if (scroller.current !== null) scroller.current.scrollTop = 0
   }, [rowsOf])
-  if (view === "samples" && columns.length === 0) return <p className="px-3 py-6 text-center text-gray-500">The table has no column. Choose a column in the Columns pane.</p>
   const unit = view === "patients" ? "patient" : "sample"
   const rowIds = result.view === "patients" ? result.rows.map((row) => row.patientId) : result.rows.map((row) => row.sampleId)
   // The last column that stays has the shadow.

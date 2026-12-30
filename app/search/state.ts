@@ -436,9 +436,12 @@ export function withMode(state: UrlState, mode: DataTypeMode): UrlState {
   return withConditions(state, { dataTypes: { ...state.dataTypes, mode } })
 }
 
-/** The state with the condition on the selected patients active or not active. */
+/**
+ * The state with the condition on the selected patients active or not active. Only the
+ * Samples view has this condition, so the table of the Patients view keeps its page.
+ */
 export function withSelectedPatients(state: UrlState, active: boolean): UrlState {
-  return withConditions(state, { selectedPatients: active })
+  return { ...state, selectedPatients: active, samples: { ...state.samples, page: 1 } }
 }
 
 /**

@@ -9,7 +9,7 @@ import type { Entry } from "../data-files/entry"
 import { validateFiles, type Write } from "../data-files/validate.server"
 
 import { DATABASE_FORMAT, fieldColumns } from "./schema"
-import { machineDuckdbOptions } from "./settings.server"
+import { machineLoadDuckdbOptions } from "./settings.server"
 
 /**
  * Replaces all data of the app with the content of a config file and an entry file.
@@ -24,15 +24,14 @@ import { machineDuckdbOptions } from "./settings.server"
  * has the file open for reading holds a lock, and a writer cannot open the file.
  *
  * Returns `true` if the function replaced the database file. Returns `false` if a file
- * has an error or another load started. Rejects for another failure.
+ * has an error, or if a load that started later and has no error in its two files stopped
+ * this load. Rejects for another failure.
  */
 export async function loadFiles(configPath: string, entryPath: string, databasePath: string, write: Write): Promise<boolean> {
   const directory = dirname(databasePath)
   mkdirSync(directory, { recursive: true })
-  // A load that starts removes the new file of a load that is running, so the load that
-  // starts last decides the data, and a load that did not finish leaves no file.
-  removeNewFilesOfOtherLoads(directory, basename(databasePath))
-  const newPath = join(directory, `${basename(databasePath)}.${randomUUID()}.tmp`)
+  const started = Date.now()
+  const newPath = join(directory, `${basename(databasePath)}.${started}-${randomUUID()}.tmp`)
 
   const opened: { staging?: Staging } = {}
   try {
@@ -44,6 +43,11 @@ export async function loadFiles(configPath: string, entryPath: string, databaseP
       await write(`The command did not change ${databasePath}.`)
       return false
     }
+    // The files are removed only after the check of the two files, so a load with an
+    // error does not stop another load. Of the loads without an error, the load that
+    // starts last decides the data. The call also removes the files that a load that did
+    // not finish left.
+    removeNewFilesOfLoadsBefore(started, directory, basename(databasePath))
     try {
       await opened.staging.finish()
       renameSync(newPath, databasePath)
@@ -72,10 +76,17 @@ function filesOf(newPath: string): string[] {
   return [newPath, `${newPath}.wal`, `${newPath}.tmp`]
 }
 
-function removeNewFilesOfOtherLoads(directory: string, name: string): void {
+/**
+ * Removes the files of the loads that started before the time `started`. The name of a
+ * new database file has the time at which the load started. A file without a time is a
+ * file of a load that started before.
+ */
+function removeNewFilesOfLoadsBefore(started: number, directory: string, name: string): void {
   const prefix = `${name}.`
   for (const file of readdirSync(directory)) {
-    if (file.startsWith(prefix) && /^[^.]+\.tmp(\.wal|\.tmp)?$/.test(file.slice(prefix.length))) {
+    if (!file.startsWith(prefix)) continue
+    const [, load] = /^([^.]+)\.tmp(?:\.wal|\.tmp)?$/.exec(file.slice(prefix.length)) ?? []
+    if (load !== undefined && Number(/^\d+(?=-)/.exec(load)?.[0] ?? 0) < started) {
       rmSync(join(directory, file), { recursive: true, force: true })
     }
   }
@@ -97,7 +108,7 @@ interface Staging {
 async function openStaging(path: string, config: Config): Promise<Staging> {
   const columns = fieldColumns(config)
   const fieldIds = new Set(config.filter.fields.map((field) => field.id))
-  const instance = await DuckDBInstance.create(path, machineDuckdbOptions())
+  const instance = await DuckDBInstance.create(path, machineLoadDuckdbOptions())
   const connection = await instance.connect()
   let closed = false
   const close = () => {

@@ -863,9 +863,42 @@ test("a page whose request for the result fails shows a text, and a view without
   })
   await openScreen(page, "/patients")
   await viewLink(page, "Samples").click()
-  await expect(page.getByRole("heading", { name: "The page failed to load.", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "The view failed to load.", exact: true })).toBeVisible()
+  await expect(page.getByText("Open this page again. If the view fails again, then return to the default columns.", { exact: true })).toBeVisible()
   await page.goBack()
   await expectCounts(page, conditions())
+})
+
+test("after a press on a value makes the URL too long for the web server, the view tells the reason, and the page before has the Conditions pane", async ({ page }) => {
+  // The web server refuses a request whose first line and headers have more than 16 KiB. The browser sends a few hundred bytes of headers.
+  const query = (length: number): string => `v.disease=${"a".repeat(length)}`
+  let accepted = 14_000
+  let refused = 17_000
+  while (refused - accepted > 20) {
+    const middle = Math.floor((accepted + refused) / 2)
+    if ((await page.goto(`/patients?${query(middle)}`).catch(() => null))?.status() === 200) accepted = middle
+    else refused = middle
+  }
+  await openScreen(page, `/patients?${query(accepted)}`)
+  const research = condition(page, "Research")
+  const more = research.getByRole("button", { name: /more$/ })
+  if (await more.count() > 0) await more.click()
+  let status = 200
+  for (let index = 0; index < 9 && status === 200; index++) {
+    const [response] = await Promise.all([
+      page.waitForResponse((one) => new URL(one.url()).pathname === "/result/patients"),
+      research.getByRole("checkbox").nth(index).click(),
+    ])
+    status = response.status()
+    await expect(page.locator("main:not([aria-busy=true])")).toBeAttached()
+  }
+  expect(status).toBe(431)
+
+  await expect(page.getByText("The URL is too long for the web server. Go back to the page before, and remove conditions.", { exact: true })).toBeVisible()
+  // The columns are not the reason, so the view does not offer to remove them.
+  await expect(page.getByRole("button", { name: "Reset the columns" })).toHaveCount(0)
+  await page.goBack()
+  await expect(page.getByRole("complementary", { name: "Conditions" })).toBeVisible()
 })
 
 test("the address of the result answers a request with a problem with the status of the problem", async ({ page }) => {
@@ -880,4 +913,18 @@ test("the address of the result answers a request with a problem with the status
 test("the page of an address without a route shows the status", async ({ page }) => {
   expect((await page.goto("/no-such-path"))?.status()).toBe(404)
   await expect(page.getByRole("heading", { name: "404 Not Found", exact: true })).toBeVisible()
+})
+
+test("the table has its shadows after a view without a column gets its first column", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await openScreen(page, "/samples")
+  await storeColumns(page, "samples", [])
+  await openScreen(page, "/samples")
+  await expect(page.locator("table")).toHaveCount(0)
+
+  await columnBox(page, "Sample ID").click()
+  await expect.poll(() => headerTexts(page)).toEqual(["Sample ID"])
+  await expect.poll(() => tableScroller(page).evaluate((part) => part.scrollHeight > part.clientHeight)).toBe(true)
+  await expect(tableShade(page, "bottom")).toBeVisible()
+  await expect(tableShade(page, "top")).toHaveCount(0)
 })

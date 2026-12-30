@@ -449,3 +449,25 @@ test("the columns do not change, and the pane shows a message, if the browser do
   await expect(columnBox(page, "AID")).toHaveAttribute("aria-checked", "true")
   await expect.poll(() => headerTexts(page)).toEqual(headersOf(FIRST_OF_SAMPLES))
 })
+
+test("after the request for the result fails for the chosen columns, the view has the button that returns to the default columns, also after the page opens again", async ({ page }) => {
+  // The web server fails for a request with a data availability column.
+  await page.route("**/result/samples*", async (route) => {
+    const { columns } = route.request().postDataJSON() as { columns: string[] | null }
+    if (columns?.some((token) => token.startsWith("a:")) === true) await route.fulfill({ status: 500, contentType: "text/plain", body: "Unexpected Server Error" })
+    else await route.continue()
+  })
+  await openScreen(page, "/samples")
+  await treeToggle(page, AVAILABILITY, "Category A").click()
+  await columnBox(page, "Skin image: Data availability").click()
+
+  const reset = page.getByRole("button", { name: "Reset the columns" })
+  await expect(page.getByRole("heading", { name: "The view failed to load.", exact: true })).toBeVisible()
+  await expect(viewLink(page, "Patients")).toBeVisible()
+  await expect(reset).toBeVisible()
+  await page.reload()
+  await expect(reset).toBeVisible()
+  await reset.click()
+  await expectHeaders(page, headersOf(FIRST_OF_SAMPLES))
+  await expect.poll(() => storedColumns(page, SAMPLES_KEY)).toBeNull()
+})

@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -97,6 +98,18 @@ describe("the es:export script", () => {
     })
     expect(read("data/export/config.json")).toBe(CONFIG_FILE)
     expect(read("data/export/data.jsonl")).toBe(ENTRY_FILE)
+  })
+
+  it("ends with the status 0 and writes nothing to the standard error if the output is closed when the script wrote the two files", async () => {
+    const child = spawn(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "scripts/es-export.ts"), elasticsearch.url, "export"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] })
+    child.stdout.destroy()
+    let stderr = ""
+    child.stderr.setEncoding("utf8").on("data", (text: string) => {
+      stderr += text
+    })
+    await once(child, "close")
+    expect(read("export/data.jsonl")).toBe(ENTRY_FILE)
+    expect({ status: child.exitCode, stderr }).toEqual({ status: 0, stderr: "" })
   })
 
   describe("with the two files in the output directory", () => {

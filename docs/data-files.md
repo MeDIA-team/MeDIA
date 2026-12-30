@@ -64,12 +64,14 @@ The entry file is a JSON Lines file in UTF-8. Each line is one JSON object, and 
 |---|---|
 | `patientId`, `sampleId` | A string that is not empty. The two keys are required. |
 | `dataType` | The `id` of a data type of the config file. The key is required. The `id` of a group of data types is not a valid value. |
-| The `id` of another field | A value of the type of the field: a string for `string`, an integer for `integer`, and a string in the form `YYYY-MM-DD` for `date` |
-| Any other key | A meta field of the data type of the data entry. The value is a string, a number, or a boolean. |
+| The `id` of another field | A value of the type of the field: a string for `string`, an integer from -9007199254740991 to 9007199254740991 for `integer`, and a string in the form `YYYY-MM-DD`, from `0001-01-01` to `9999-12-31`, for `date` |
+| Any other key | A meta field of the data type of the data entry. The value is a string, a boolean, or a number from -9007199254740991 to 9007199254740991. |
 
 The entry file follows these rules:
 
 - The entry file has no empty line, and the entry file does not start with a byte order mark (BOM).
+- Every key and every string is valid Unicode text, also in the config file. For example, the escape sequence `\ud800` without the other half of the surrogate pair is an error.
+- The app reads a number as a double-precision number and shows the shortest form, for example `1` for `1.0`. If a value has many digits, or if the form of the digits is important, then write the value as a string.
 - If a value is unknown, then write `null` or omit the key. Do not write a placeholder such as `999` or `NA`. The app handles a placeholder as a real value, so the placeholder appears in the lists of values, and the placeholder matches a range.
 - The data entries that have the same `sampleId` are one sample. These data entries must have the same `patientId`, because a sample belongs to one patient.
 - Write the same values of the fields in every data entry of one sample. If the values of a field differ, then the sample has all of the values.

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Link, useNavigate } from "react-router"
 
 import type { Config, DataTypeNode, Field } from "~/data-files/config"
@@ -11,8 +11,8 @@ import { requestValues } from "~/search/view-request"
 import type { FieldCounts, ValueCounts, ValuesData } from "~/search/view.server"
 
 import { ButtonLink, MORE, segmentClass } from "./button"
-import { CheckLink } from "./check-link"
-import { ConditionChips, chipsOf } from "./condition-chips"
+import { CheckLink, pressWithSpace } from "./check-link"
+import { ConditionChips, chipsOf, hrefWithout } from "./condition-chips"
 import { CountsSummary, formatCount } from "./counts"
 import { Icon } from "./icon"
 import { MODE_NAMES, NO_VALUE, fieldLabel, labelOf, valueText } from "./labels"
@@ -131,6 +131,7 @@ function DataTypes({ view, config, state, counts }: Shown & { counts: ValueCount
             role="radio"
             aria-checked={mode === state.dataTypes.mode}
             title={meaning}
+            onKeyDown={pressWithSpace}
             className={segmentClass(mode === state.dataTypes.mode)}
           >
             {name}
@@ -334,6 +335,16 @@ function Periods({ view, config, state, field, today }: Shown & { field: Field, 
   )
 }
 
+/** Whether an input has digits that are not a value of the input, for example February 31. The input then gives the empty text. */
+function hasBadInput(input: RefObject<HTMLInputElement | null>): boolean {
+  return input.current?.validity.badInput ?? false
+}
+
+/** Removes the digits that are not a value from an input. A new empty text of React does not remove the digits, because the input already gives the empty text. */
+function removeBadInput(input: RefObject<HTMLInputElement | null>): void {
+  if (input.current !== null && hasBadInput(input)) input.current.value = ""
+}
+
 /**
  * The condition of an `integer` field or a `date` field: the two limits of a range.
  *
@@ -344,6 +355,13 @@ function Periods({ view, config, state, field, today }: Shown & { field: Field, 
  * A `date` field also searches a short time after the two inputs have whole days, because
  * a person who chooses a day in the calendar of the browser presses no key. A `date`
  * field also has the periods that end today.
+ *
+ * Digits that are not a value, for example February 31 or a part of a date, are not an
+ * empty limit. The pane does not search with such an input.
+ *
+ * After a limit of the state changes, the input of the limit has the new limit. The other
+ * input keeps its text, because a person can enter the other limit while the page shows
+ * the search for the first limit.
  */
 function RangeField({ view, config, state, field, today }: Shown & { field: Field, today: string }) {
   const label = labelOf(field, field.id)
@@ -353,24 +371,51 @@ function RangeField({ view, config, state, field, today }: Shown & { field: Fiel
   const [texts, setTexts] = useState({ min, max })
   const [before, setBefore] = useState({ min, max })
   const [invalid, setInvalid] = useState({ min: false, max: false })
+  // Whether each input has digits that are not a value. The pane keeps this in its state, so that the wait of a date starts again after the digits change.
+  const [unreadable, setUnreadable] = useState({ min: false, max: false })
+  const minInput = useRef<HTMLInputElement>(null)
+  const maxInput = useRef<HTMLInputElement>(null)
+  const inputs = { min: minInput, max: maxInput }
   // The range of the state changed, for example after a person removed the condition at the top of the pane.
   if (before.min !== min || before.max !== max) {
+    const kept = { min: before.min === min, max: before.max === max }
     setBefore({ min, max })
-    setTexts({ min, max })
-    setInvalid({ min: false, max: false })
+    setTexts({ min: kept.min ? texts.min : min, max: kept.max ? texts.max : max })
+    setInvalid({ min: kept.min && invalid.min, max: kept.max && invalid.max })
+    setUnreadable({ min: kept.min && unreadable.min, max: kept.max && unreadable.max })
   }
+  useEffect(() => {
+    removeBadInput(minInput)
+  }, [min])
+  useEffect(() => {
+    removeBadInput(maxInput)
+  }, [max])
   const navigate = useNavigate()
 
-  const limits = { min: parseLimit(field.type, texts.min.trim()), max: parseLimit(field.type, texts.max.trim()) }
-  // The address of the view with the limits of the inputs, or `null` for a limit that is not a limit, and for the limits of the state.
-  const entered = limits.min === undefined || limits.max === undefined || (limitText(limits.min) === min && limitText(limits.max) === max)
+  const limitsOf = (bad: { min: boolean, max: boolean }) => ({
+    min: bad.min ? undefined : parseLimit(field.type, texts.min.trim()),
+    max: bad.max ? undefined : parseLimit(field.type, texts.max.trim()),
+  })
+  // The address of the view with the limits, or `null` for a limit that is not a limit, and for the limits of the state.
+  const addressOf = (limits: ReturnType<typeof limitsOf>): string | null => (limits.min === undefined || limits.max === undefined || (limitText(limits.min) === min && limitText(limits.max) === max)
     ? null
-    : hrefOf(view, withRange(config, state, field.id, limits.min, limits.max))
+    : hrefOf(view, withRange(config, state, field.id, limits.min, limits.max)))
+  const entered = addressOf(limitsOf(unreadable))
 
   const search = (): void => {
+    const bad = { min: hasBadInput(inputs.min), max: hasBadInput(inputs.max) }
+    const limits = limitsOf(bad)
+    setUnreadable(bad)
     setInvalid({ min: limits.min === undefined, max: limits.max === undefined })
     // The focus also leaves an input that a person did not change.
-    if (entered !== null) void navigate(entered)
+    const address = addressOf(limits)
+    if (address !== null) void navigate(address)
+  }
+
+  // The change event does not come for a part of a date, because the text stays empty. The key event comes.
+  const readBadInput = (side: "min" | "max"): void => {
+    const bad = hasBadInput(inputs[side])
+    setUnreadable((current) => (current[side] === bad ? current : { ...current, [side]: bad }))
   }
 
   // The address after a change of a date. The address is `null` while a person enters the digits of a year.
@@ -387,6 +432,7 @@ function RangeField({ view, config, state, field, today }: Shown & { field: Fiel
 
   const input = (side: "min" | "max", name: string): ReactNode => (
     <input
+      ref={inputs[side]}
       type={field.type === "date" ? "date" : "text"}
       inputMode={field.type === "integer" ? "numeric" : undefined}
       // A date of the data has a year of four digits.
@@ -398,6 +444,12 @@ function RangeField({ view, config, state, field, today }: Shown & { field: Fiel
       aria-invalid={invalid[side] ? true : undefined}
       onChange={(event) => {
         setTexts({ ...texts, [side]: event.target.value })
+      }}
+      onInput={() => {
+        readBadInput(side)
+      }}
+      onKeyUp={() => {
+        readBadInput(side)
       }}
       onBlur={search}
       onKeyDown={(event) => {
@@ -440,6 +492,55 @@ function SelectedPatients({ view, state, count }: Pick<Shown, "view" | "state"> 
   )
 }
 
+/** The longest wait for the click of a touch after the end of the touch, in milliseconds. */
+const TAP_CLICK_WAIT = 300
+
+/**
+ * The value from before a press while a person presses with the mouse, a finger, or a
+ * pen, and the value of now at every other time.
+ *
+ * A press also moves the focus, and the pane searches after the focus leaves an input of
+ * a range. A part above the choices that grows at this time moves the choice away from
+ * the pointer, and the click does not reach the choice. A key has no place on the page,
+ * so the value changes at once for a key.
+ */
+function useHeldDuringPress<T>(value: T): T {
+  const [held, setHeld] = useState<{ value: T } | null>(null)
+  const latest = useRef(value)
+  useEffect(() => {
+    latest.current = value
+  })
+  useEffect(() => {
+    let release: ReturnType<typeof setTimeout> | undefined
+    const releaseAfter = (wait: number): void => {
+      clearTimeout(release)
+      release = setTimeout(() => {
+        setHeld(null)
+      }, wait)
+    }
+    const down = (event: PointerEvent): void => {
+      if (event.button !== 0) return
+      clearTimeout(release)
+      setHeld({ value: latest.current })
+    }
+    // The click of a mouse comes in the task of the end of the press. The click of a touch can come later.
+    const up = (event: PointerEvent): void => {
+      releaseAfter(event.pointerType === "mouse" ? 0 : TAP_CLICK_WAIT)
+    }
+    const end = (): void => {
+      releaseAfter(0)
+    }
+    // The capture phase comes before the focus moves.
+    const listeners = [["pointerdown", down], ["pointerup", up], ["pointercancel", end], ["click", end]] as const
+    for (const [type, listener] of listeners) document.addEventListener(type, listener as EventListener, true)
+    return () => {
+      clearTimeout(release)
+      for (const [type, listener] of listeners) document.removeEventListener(type, listener as EventListener, true)
+    }
+  }, [])
+  return held === null ? value : held.value
+}
+
 /**
  * The Conditions pane of a view: the chips of the conditions of the state, the condition
  * on the selected patients in the Samples view, the condition on data types, and then the
@@ -453,7 +554,8 @@ function SelectedPatients({ view, state, count }: Pick<Shown, "view" | "state"> 
  * the conditions, and they stay in sight while the conditions scroll.
  *
  * The chips are in a part with the name "Applied", and "Clear all" is in the line of
- * this name. The title of the pane has the number of conditions.
+ * this name. The title of the pane has the number of conditions. During a press, the
+ * chips do not change.
  *
  * @param counts The counts of the result.
  * @param exportMatching The button that exports every matching row.
@@ -462,7 +564,11 @@ function SelectedPatients({ view, state, count }: Pick<Shown, "view" | "state"> 
  */
 export function ConditionsPane({ view, config, state, counts, valueCounts, selectedPatients, today, exportMatching }: Shown & { counts: Counts, valueCounts: ValueCounts, selectedPatients: number, today: string, exportMatching: ReactNode }) {
   const countsOf = new Map(valueCounts.fields.map((counts) => [counts.field, counts]))
-  const chips = chipsOf(view, config, state, selectedPatients)
+  // The chips that do not change during a press still have the addresses of the state of now, so that a press on a chip keeps a limit that the press itself applies.
+  const chips = useHeldDuringPress(chipsOf(view, config, state, selectedPatients))
+    .map((chip) => ({ ...chip, href: hrefWithout(view, state, chip.field) }))
+  // "Clear all" also empties an input with a text that is not a condition. The URL does not have such a text, so each range starts again with another key.
+  const [cleared, setCleared] = useState(0)
   return (
     <Pane
       title="Conditions"
@@ -480,7 +586,17 @@ export function ConditionsPane({ view, config, state, counts, valueCounts, selec
         <div className="border-b border-gray-100 px-3 pt-2 pb-2.5">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="text-fs-tiny font-semibold text-gray-500">Applied</span>
-            <ButtonLink to={hrefOf(view, withoutConditions(state))} size="xs" icon="x">Clear all</ButtonLink>
+            <ButtonLink
+              to={hrefOf(view, withoutConditions(state))}
+              size="xs"
+              icon="x"
+              onPress={(event) => {
+                // A press with such a key opens the address in another place, and the page stays.
+                if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) setCleared(cleared + 1)
+              }}
+            >
+              Clear all
+            </ButtonLink>
           </div>
           <ConditionChips chips={chips} />
         </div>
@@ -489,7 +605,7 @@ export function ConditionsPane({ view, config, state, counts, valueCounts, selec
       <DataTypes view={view} config={config} state={state} counts={valueCounts.dataTypes} />
       {config.filter.fields.map((field) => {
         if (field.id === "dataType") return null
-        if (field.type !== "string") return <RangeField key={field.id} view={view} config={config} state={state} field={field} today={today} />
+        if (field.type !== "string") return <RangeField key={`${field.id} ${String(cleared)}`} view={view} config={config} state={state} field={field} today={today} />
         const counts = countsOf.get(field.id)
         return counts === undefined ? null : <ValueField key={field.id} view={view} config={config} state={state} field={field} counts={counts} />
       })}

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest"
 
+import type { View } from "~/search/conditions"
+import type { TsvRows } from "~/search/tsv-request"
+
 import { attributeOf, reasonIn, render, textOf } from "./_render"
 import { EXPORT_PROBLEM_TEXT, ExportFrame, ExportTsv, NO_COLUMN_TEXT, exportText } from "./export-tsv"
 
 const BODY = { columns: null, selectedPatients: [], rows: null, time: "2026-12-30T093005" }
 
-function button(noColumn = false, label?: string): string {
-  return render(<ExportTsv href="/tsv/samples?v.sex=male&s.sort=f%3Aage" body={() => BODY} noColumn={noColumn} onPress={() => undefined} label={label}>{label === undefined ? "Export TSV (2 matching samples)" : "Export TSV"}</ExportTsv>)
+function button(noColumn = false, label?: string, view: View = "samples", rows: TsvRows = "matching"): string {
+  return render(<ExportTsv view={view} rows={rows} href="/tsv/samples?v.sex=male&s.sort=f%3Aage" body={() => BODY} noColumn={noColumn} onPress={() => undefined} label={label}>{label === undefined ? "Export TSV (2 matching samples)" : "Export TSV"}</ExportTsv>)
 }
 
 describe("exportText", () => {
@@ -32,10 +35,11 @@ describe("ExportTsv", () => {
     expect(reasonIn(html)).toBeNull()
   })
 
-  it("sends the response to the frame, so that a response that is not a file does not replace the page", () => {
-    const frame = attributeOf(render(<ExportFrame />), "iframe", "name")
-    expect(frame).toBe("tsv-export")
-    expect(attributeOf(button(), "form", "target")).toBe(frame)
+  it("sends the response of each button to a frame of its own, so that a request of one button does not end the request of another button", () => {
+    const frames = [...render(<ExportFrame />).matchAll(/<iframe\b[^>]*\bname="([^"]*)"/g)].map(([, name]) => name)
+    const buttons = (["patients", "samples"] as const).flatMap((view) => (["matching", "selected"] as const).map((rows) => attributeOf(button(false, undefined, view, rows), "form", "target")))
+    expect(new Set(buttons).size).toBe(4)
+    expect([...frames].sort()).toEqual([...buttons].sort())
   })
 
   it("has the body of the request in one field, which has no text before a press", () => {
@@ -74,8 +78,10 @@ describe("ExportTsv with a short text", () => {
 })
 
 describe("ExportFrame", () => {
-  it("is a frame that a person does not see", () => {
-    expect(/<iframe\b[^>]*>/.exec(render(<ExportFrame />))?.[0]).toContain(" hidden=\"\"")
+  it("has only frames that a person does not see", () => {
+    const frames = render(<ExportFrame />).match(/<iframe\b[^>]*>/g) ?? []
+    expect(frames).toHaveLength(4)
+    for (const frame of frames) expect(frame).toContain(" hidden=\"\"")
   })
 })
 

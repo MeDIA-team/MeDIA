@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import * as fc from "fast-check"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { exampleConfig } from "../data-files/_config"
@@ -11,6 +12,7 @@ import { databaseFile, type Database } from "../database/open.server"
 
 import { openTestDatabase, withDatabase, type TestDatabase } from "./_database"
 import { ENTRIES, conditions } from "./_example"
+import { expectedTsv, modelSamples } from "./_model"
 import { joined } from "./_text"
 import type { Column } from "./conditions"
 import { tsv, type TsvRequest } from "./tsv.server"
@@ -136,13 +138,114 @@ describe("tsv", () => {
   })
 
   it("keeps every other character of a value, and writes a value that is the empty text as the empty text", async () => {
-    const texts = ["", "a, b", "\"quoted\"", "=1+1", " space ", "\u3042\u{20BB7}", "\u2028\u0085\u000B", "\\t", "\u0000x\u0000"]
+    const texts = ["", "a, b", "\"quoted\"", "1+1=2", " space ", "\u3042\u{20BB7}", "\u2028\u0085\u000B", "\\t", "\u0000x\u0000"]
     const entries = texts.map((sex, index) => ({ patientId: "P1", sampleId: `S${index}`, dataType: "bloodTest", sex, note: sex }))
     await withDatabase(exampleConfig(), entries, async (database) => {
-      expect(await rowsOf(database, { columns: [field("sex"), meta("bloodTest", "note")] })).toEqual(texts.map((text) => [text, text]))
+      const cells = texts.map((text) => (text === "\"quoted\"" ? "\"\"\"quoted\"\"\"" : text))
+      expect(await rowsOf(database, { columns: [field("sex"), meta("bloodTest", "note")] })).toEqual(cells.map((cell) => [cell, cell]))
       // The values are in the order of the code points, and the empty text is the first value.
-      expect(await rowsOf(database, { view: "patients", columns: [field("sex")] })).toEqual([[", \u0000x\u0000,  space , \"quoted\", =1+1, \\t, a, b, \u2028\u0085\u000B, \u3042\u{20BB7}"]])
+      expect(await rowsOf(database, { view: "patients", columns: [field("sex")] })).toEqual([["\", \u0000x\u0000,  space , \"\"quoted\"\", 1+1=2, \\t, a, b, \u2028\u0085\u000B, \u3042\u{20BB7}\""]])
     })
+  })
+
+  it("quotes a cell that has a quotation mark, so that a program that reads quotation marks reads the same rows, columns, and values", async () => {
+    const texts = ["\"open quote", "ok", "end\"", "\"5 mg\" twice", "5\" tube", "\""]
+    const entries = texts.map((sex, index) => ({ "patientId": "P1", "sampleId": `S${index}`, "dataType": "bloodTest", sex, "age": index, "a\"b": sex }))
+    await withDatabase(exampleConfig(), entries, async (database) => {
+      const columns = [field("sampleId"), field("sex"), field("age"), meta("bloodTest", "a\"b")]
+      expect(await textOf(database, { columns })).toBe(
+        "\uFEFFsampleId\tsex\tage\t\"bloodTest: a\"\"b\"\n"
+        + "S0\t\"\"\"open quote\"\t0\t\"\"\"open quote\"\n"
+        + "S1\tok\t1\tok\n"
+        + "S2\t\"end\"\"\"\t2\t\"end\"\"\"\n"
+        + "S3\t\"\"\"5 mg\"\" twice\"\t3\t\"\"\"5 mg\"\" twice\"\n"
+        + "S4\t\"5\"\" tube\"\t4\t\"5\"\" tube\"\n"
+        + "S5\t\"\"\"\"\t5\t\"\"\"\"\n",
+      )
+    })
+  })
+
+  it("puts ' before a cell that starts with =, +, -, or @, also with a full-width character or after spaces, and is not a number", async () => {
+    const starts = ["=1+2", "+a", "-a", "@SUM(1,2)", "\uFF1D1", "\uFF0B1", "\uFF0D1", "\uFF20a", "=", "+", "-", "@"]
+    const spaces = [" =1", "  -a", "\u00A0=1", "\u3000\uFF1D1", "\u000B=1", "\u000C+a", "\u2028@a", "\uFEFF=1"]
+    // Each of these texts is not one number, and is not numbers joined with ", ".
+    const almostNumbers = ["--1", "+-1", "-1+2", "+1+2", "-1.", "-.", "-e1", "-1e", "-1.5e-", "- 1", "-1 ", " -1", "-\uFF11", "+Infinity", "-0x1", "-1,2", "-1,000", "-1, ", "-1, a", "-1, -2, =3"]
+    const texts = [...starts, ...spaces, ...almostNumbers]
+    const entries = texts.map((sex, index) => ({ patientId: "P1", sampleId: `S${index}`, dataType: "bloodTest", age: index, sex, note: sex }))
+    await withDatabase(exampleConfig(), entries, async (database) => {
+      // A cell with a comma has no quotation mark, so the cell is not in quotation marks.
+      expect(await rowsOf(database, { columns: [field("sex"), meta("bloodTest", "note")], sort: { by: field("age"), descending: false } }))
+        .toEqual(texts.map((text) => [`'${text}`, `'${text}`]))
+    })
+  })
+
+  it("puts ' before a cell that starts with = after the tab character, line feed, or carriage return became a space", async () => {
+    const texts = ["\t=1", "\n+a", "\r\n@a", "\t\uFF0Da", "\t-1"]
+    const entries = texts.map((sex, index) => ({ patientId: "P1", sampleId: `S${index}`, dataType: "bloodTest", sex }))
+    await withDatabase(exampleConfig(), entries, async (database) => {
+      expect((await rowsOf(database, { columns: [field("sex")] })).flat()).toEqual(["' =1", "' +a", "'  @a", "' \uFF0Da", "' -1"])
+    })
+  })
+
+  it("does not change a number, an empty cell, or a text that has =, +, -, or @ only after the start", async () => {
+    const texts = ["-1", "+1.5", "-1.5e-3", ".5", "-.5", "+.5E+10", "-0", "1e5", "", " ", "a=1", "1-2", "a, =b", "'=1", "\u0085=1", "x@example.org"]
+    const entries = texts.map((sex, index) => ({ patientId: "P1", sampleId: `S${index}`, dataType: "bloodTest", age: index, sex, note: sex }))
+    // A meta field with a number in the data entry has the text that JavaScript writes for the number.
+    const numbers = [-1, -1.5e-7, -9007199254740991]
+    const numberEntries = numbers.map((value, index) => ({ patientId: "P1", sampleId: `T${index}`, dataType: "bloodTest", age: texts.length + index, value }))
+    await withDatabase(exampleConfig(), [...entries, ...numberEntries], async (database) => {
+      const rows = await rowsOf(database, { columns: [field("sex"), meta("bloodTest", "note"), meta("bloodTest", "value")], sort: { by: field("age"), descending: false } })
+      expect(rows).toEqual([...texts.map((text) => [text, text, ""]), ["", "", "-1"], ["", "", "-1.5e-7"], ["", "", "-9007199254740991"]])
+    })
+  })
+
+  it("does not change a cell with more than one number, and puts ' before a cell whose first value starts with a sign and that has a value that is not a number", async () => {
+    const valuesBySample = [["-1", "-2"], ["+1.5", "-.5e2"], ["-1", "a"], ["=b", "a"], ["1", "=a"]]
+    const entries = valuesBySample.flatMap((values, index) => values.map((value, place) => ({
+      patientId: `P${index}`,
+      sampleId: `S${index}`,
+      dataType: "bloodTest",
+      sex: value,
+      note: value,
+      age: -place - 1,
+    })))
+    await withDatabase(exampleConfig(), entries, async (database) => {
+      const cells = ["-1, -2", "+1.5, -.5e2", "'-1, a", "'=b, a", "1, =a"]
+      for (const view of ["samples", "patients"] as const) {
+        expect(await rowsOf(database, { view, columns: [field("sex"), meta("bloodTest", "note"), field("age")] }))
+          .toEqual(cells.map((cell) => [cell, cell, "-2, -1"]))
+      }
+    })
+  })
+
+  it("puts ' before a name in the first line that starts with =, +, -, or @, and then puts a name with a quotation mark in quotation marks", async () => {
+    const config = exampleConfig()
+    config.filter.fields.push({ id: "=note", label: "Note", type: "string" })
+    const entries = [{ "patientId": "P1", "sampleId": "S1", "dataType": "bloodTest", "=note": "=HYPERLINK(\"u\",\"x\")" }]
+    await withDatabase(config, entries, async (database) => {
+      const columns = [field("=note"), availability("-1"), availability("-1, +2"), availability("\t@a"), availability("\uFF0B\"b"), meta("=t", "k"), meta("bloodTest", "=k")]
+      expect(await textOf(database, { columns })).toBe(
+        "\uFEFF'=note\t-1\t-1, +2\t' @a\t\"'\uFF0B\"\"b\"\t'=t: k\tbloodTest: =k\n"
+        + "\"'=HYPERLINK(\"\"u\"\",\"\"x\"\")\"\tfalse\tfalse\tfalse\tfalse\t\t\n",
+      )
+    })
+  })
+
+  it("writes the names and the cells that the rules of the export give for every text", async () => {
+    const unit = fc.constantFrom("=", "+", "-", "@", "\uFF1D", "\uFF0B", "\uFF0D", "\uFF20", "\"", "'", " ", "\u00A0", "\u3000", "\u000B", "\u0085", "\t", "\n", "\r", ", ", ".", "e", "0", "1", "a")
+    const text = fc.string({ unit, maxLength: 6 })
+    const entry = fc.record({ sample: fc.nat(5), value: text })
+    await fc.assert(fc.property(fc.array(entry, { minLength: 1, maxLength: 20 }), fc.array(text, { maxLength: 5 }), async (values, names) => {
+      const config = exampleConfig()
+      const entries = values.map(({ sample, value }) => ({ patientId: `P${sample % 2}`, sampleId: `S${sample}`, dataType: "bloodTest", sex: value, note: value }))
+      const columns = [field("sex"), meta("bloodTest", "note"), ...names.map(availability)]
+      const samples = modelSamples(config, entries)
+      await withDatabase(config, entries, async (database) => {
+        for (const view of ["samples", "patients"] as const) {
+          expect(await textOf(database, { view, columns })).toBe(expectedTsv(config, samples, view, conditions(), null, columns, null))
+        }
+      })
+    }), { numRuns: 50 })
   })
 
   it("writes an integer with all digits and a date in the form YYYY-MM-DD", async () => {
@@ -159,6 +262,21 @@ describe("tsv", () => {
   it("writes false in a data availability column for an id that is not a data type of the config file", async () => {
     expect(await textOf(opened.database, { conditions: conditions({ selectedPatients: ["P3"] }), columns: [availability("genome"), availability("microbiome"), meta("genome", "filepath")] }))
       .toBe("\uFEFFgenome\tmicrobiome\tgenome: filepath\nfalse\tfalse\t\n")
+  })
+
+  it("writes an empty cell for a meta field whose name is not valid Unicode text, if the request has no other column of a meta field", async () => {
+    expect(await rowsOf(opened.database, { conditions: conditions({ selectedPatients: ["P3"] }), columns: [meta("bloodTest", "\uD800"), meta("\uD800", "IgE")] }))
+      .toEqual([["", ""]])
+  })
+
+  it("has the values of 400 meta fields in each line", async () => {
+    const keys = Array.from({ length: 400 }, (_, index) => `item ${String(index)}`)
+    // Each sample has a value for each second meta field, so a line also has cells without a value.
+    const entries = ["S1", "S2"].map((sampleId, sample) => ({ patientId: "P1", sampleId, dataType: "bloodTest", ...Object.fromEntries(keys.flatMap((key, index) => (index % 2 === sample ? [[key, `${sampleId} ${key}`]] : []))) }))
+    const columns = keys.map((key) => meta("bloodTest", key))
+    await withDatabase(exampleConfig(), entries, async (database) => {
+      expect(await rowsOf(database, { columns })).toEqual([0, 1].map((sample) => keys.map((key, index) => (index % 2 === sample ? `S${String(sample + 1)} ${key}` : ""))))
+    })
   })
 })
 

@@ -77,6 +77,11 @@ export function useSelection(view: View, requestMatchingIds: (signal: AbortSigna
     setUndone(done && many && after !== before ? { before, after } : null)
   }
   const current = (): string[] => parseSelected(browserTexts.read(key))
+  /** Ends the wait of "Select all". The rows of the answer would come back after a change that removes the rows. */
+  const endSelectAll = (): void => {
+    request.current?.abort()
+    setSelectingAll(false)
+  }
 
   return {
     ...stored,
@@ -107,10 +112,12 @@ export function useSelection(view: View, requestMatchingIds: (signal: AbortSigna
       }, failed)
     },
     clear: () => {
+      endSelectAll()
       store([], true)
     },
     undo: () => {
       if (undone === null) return
+      endSelectAll()
       setProblem(browserTexts.write(key, undone.before) ? null : "refused")
     },
   }

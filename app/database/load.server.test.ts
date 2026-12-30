@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -12,7 +13,7 @@ import type { Config } from "../data-files/config"
 import { readDatabase, type DatabaseContent } from "./_database"
 import { expectedContent } from "./_expected"
 import { loadFiles } from "./load.server"
-import { machineDuckdbOptions } from "./settings.server"
+import { machineLoadDuckdbOptions } from "./settings.server"
 
 let dir: string
 let configPath: string
@@ -248,6 +249,42 @@ describe("loadFiles", () => {
     expect(readdirSync(dir).sort()).toEqual(["config.json", "data.jsonl", "media.duckdb", "other-data.jsonl"])
   })
 
+  it("finishes a load if another load with a file that has an error starts before the load finishes", async () => {
+    writeFileSync(configPath, JSON.stringify(exampleConfig()))
+    // A named pipe as the entry file: the first load waits until the test writes the lines.
+    // The write is not synchronous, because a synchronous write stops the load that has not yet
+    // opened the pipe.
+    execFileSync("mkfifo", [entryPath])
+    const first = loadFiles(configPath, entryPath, databasePath, () => undefined)
+    await waitUntil(() => readdirSync(dir).some((name) => name.endsWith(".tmp")))
+
+    expect(await loadFiles(configPath, join(dir, "absent.jsonl"), databasePath, () => undefined)).toBe(false)
+
+    await writeFile(entryPath, ENTRIES.map((entry) => JSON.stringify(entry) + "\n").join(""))
+    expect(await first).toBe(true)
+    expect(await readDatabase(databasePath)).toEqual(CONTENT)
+    expect(readdirSync(dir).sort()).toEqual(["config.json", "data.jsonl", "media.duckdb"])
+  })
+
+  it("keeps the new file of a load that started later, if a load that started earlier finishes first", async () => {
+    writeFileSync(configPath, JSON.stringify(exampleConfig()))
+    const otherEntryPath = join(dir, "other-data.jsonl")
+    execFileSync("mkfifo", [entryPath])
+    execFileSync("mkfifo", [otherEntryPath])
+    const newFiles = () => readdirSync(dir).filter((name) => /^media\.duckdb\.[^.]+\.tmp$/.test(name)).length
+    const first = loadFiles(configPath, entryPath, databasePath, () => undefined)
+    await waitUntil(() => newFiles() === 1)
+    const second = loadFiles(configPath, otherEntryPath, databasePath, () => undefined)
+    await waitUntil(() => newFiles() === 2)
+
+    await writeFile(entryPath, ENTRIES.map((entry) => JSON.stringify(entry) + "\n").join(""))
+    expect(await first).toBe(true)
+    await writeFile(otherEntryPath, OTHER_ENTRIES.map((entry) => JSON.stringify(entry) + "\n").join(""))
+    expect(await second).toBe(true)
+    expect(await readDatabase(databasePath)).toEqual(expectedContent(exampleConfig(), OTHER_ENTRIES, 1))
+    expect(readdirSync(dir).sort()).toEqual(["config.json", "data.jsonl", "media.duckdb", "other-data.jsonl"])
+  })
+
   it("never writes a mix of two loads that run at the same time", async () => {
     writeFiles(exampleConfig(), ENTRIES)
     const otherConfigPath = join(dir, "other-config.json")
@@ -289,12 +326,12 @@ describe("loadFiles", () => {
     expect(meta).toEqual([])
   })
 
-  it("creates the database file with the options of DuckDB for the machine, so a large entry file does not use all memory", async () => {
+  it("creates the database file with the options of DuckDB for a load on the machine, so a large entry file does not use all memory", async () => {
     writeFiles(exampleConfig(), ENTRIES)
     const create = vi.spyOn(DuckDBInstance, "create")
     try {
       expect((await load()).loaded).toBe(true)
-      expect(create.mock.calls.map(([, options]) => options)).toEqual([machineDuckdbOptions()])
+      expect(create.mock.calls.map(([, options]) => options)).toEqual([machineLoadDuckdbOptions()])
     } finally {
       create.mockRestore()
     }

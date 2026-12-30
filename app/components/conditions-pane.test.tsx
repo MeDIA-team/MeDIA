@@ -156,9 +156,9 @@ describe("the chips of the conditions", () => {
 describe("the condition on the selected patients", () => {
   const selected = (query: string, count: number): string => groupOf(pane(query, VALUE_COUNTS, "samples", CONFIG, count), "Selected patients")
 
-  it("has one choice that makes the condition active, and that starts the tables at the first page", () => {
+  it("has one choice that makes the condition active, and that starts the table of the Samples view at the first page", () => {
     expect(checkboxesIn(selected("v.sex=male&s.page=3&p.page=2&s.size=10", 5))).toEqual([
-      { text: "Only the samples of the selected patients", href: "/samples?v.sex=male&selected=1&s.size=10", checked: false, count: "" },
+      { text: "Only the samples of the selected patients", href: "/samples?v.sex=male&selected=1&p.page=2&s.size=10", checked: false, count: "" },
     ])
   })
 

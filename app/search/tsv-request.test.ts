@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
@@ -105,7 +108,7 @@ describe("readTsvBody", () => {
 describe("formBodyOf", () => {
   it("is the value of the JSON in the field of the form", async () => {
     expect(await formBodyOf(formRequest({ [TSV_FIELD]: "{\"rows\":[\"S1\"],\"time\":\"t\"}" }))).toEqual({ rows: ["S1"], time: "t" })
-    expect(await formBodyOf(formRequest({ other: "1", [TSV_FIELD]: "null" }))).toBeNull()
+    expect(await formBodyOf(formRequest({ [TSV_FIELD]: "null" }))).toBeNull()
   })
 
   it("is undefined for a form without the field, and for a field that is not JSON", async () => {
@@ -119,6 +122,66 @@ describe("formBodyOf", () => {
     const json = new Request("http://localhost/tsv/samples", { method: "POST", headers: { "Content-Type": "application/json" }, body: `{"${TSV_FIELD}":"{}"}` })
     expect(await formBodyOf(json)).toBeUndefined()
     expect(await formBodyOf(new Request("http://localhost/tsv/samples", { method: "POST" }))).toBeUndefined()
+  })
+
+  it("stops the read of a body that is larger than each body that the app sends, and refuses the body with the status 413", async () => {
+    const chunk = new Uint8Array(2 ** 20).fill(0x20)
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 200) {
+          controller.close()
+          return
+        }
+        sent++
+        controller.enqueue(chunk)
+      },
+    })
+    const headers = { "Content-Type": "application/x-www-form-urlencoded" }
+    const large = new Request("http://localhost/tsv/samples", { method: "POST", headers, body, duplex: "half" } as RequestInit)
+    await expect(formBodyOf(large)).rejects.toMatchObject({ status: 413 })
+    // The unit is MiB. The stream can have a few chunks in its queue.
+    expect(sent).toBeLessThan(70)
+  })
+
+  /** The request with the body as it is, with the type of a form. */
+  const rawRequest = (body: string): Request => new Request("http://localhost/tsv/samples", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body })
+
+  // The process of the test has a large heap, so the body is read in a process with a small heap.
+  it("is undefined for a body of 16 MiB with 8 million fields, in a process with a heap of 128 MB", async () => {
+    const script = `
+      import { formBodyOf } from ${JSON.stringify(new URL("./tsv-request.ts", import.meta.url).href)}
+      const body = "a&".repeat(8 * 2 ** 20)
+      const request = new Request("http://localhost/tsv/samples", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body })
+      console.log(String(await formBodyOf(request)))
+    `
+    const args = ["--max-old-space-size=128", "--import", import.meta.resolve("tsx"), "--input-type=module", "--eval", script]
+    const { stdout } = await promisify(execFile)(process.execPath, args, { timeout: 50_000 })
+    expect(stdout).toBe("undefined\n")
+  }, 60_000)
+
+  it.each([
+    ["two fields", `${TSV_FIELD}=1&other=2`],
+    ["the field two times", `${TSV_FIELD}=1&${TSV_FIELD}=2`],
+    ["a separator after the field", `${TSV_FIELD}=1&`],
+    ["a separator before the field", `&${TSV_FIELD}=1`],
+    ["a field with another name", "other=1"],
+    ["a field with a longer name", `${TSV_FIELD}x=1`],
+    ["the name without a value", TSV_FIELD],
+  ])("is undefined for a body with %s", async (_name, body) => {
+    expect(await formBodyOf(rawRequest(body))).toBeUndefined()
+  })
+
+  it("reads + as a space, and %XX as a byte of UTF-8", async () => {
+    expect(await formBodyOf(rawRequest(`${TSV_FIELD}=%22a+b%2Bc%26d%3De+%E6%82%A3%e8%80%85%22`))).toBe("a b+c&d=e 患者")
+  })
+
+  it.each([
+    ["a % without two digits", "%2"],
+    ["a % with letters that are not digits", "%zz"],
+    ["bytes that are not UTF-8", "%E6%82"],
+  ])("is undefined for a value with %s", async (_name, escape) => {
+    expect(await formBodyOf(rawRequest(`${TSV_FIELD}=%22${escape}%22`))).toBeUndefined()
   })
 
   it("reads the body that a form sends for readTsvBody, for an id and a column with any character", async () => {

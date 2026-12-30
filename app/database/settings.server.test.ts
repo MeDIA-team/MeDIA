@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { duckdbOptions, usableMemory } from "./settings.server"
+import { duckdbOptions, loadDuckdbOptions, usableMemory } from "./settings.server"
 
 const GIB = 2 ** 30
 
@@ -16,6 +16,18 @@ describe("duckdbOptions", () => {
     ["the memory for two threads", 1000 * 2 ** 20, 32, { memory_limit: "400MiB", threads: "2" }],
   ])("gives DuckDB 40%% of the memory, and one thread for each 200 MiB up to four threads, for %s", (_name, memory, processors, options) => {
     expect(duckdbOptions(memory, processors)).toEqual(options)
+  })
+})
+
+describe("loadDuckdbOptions", () => {
+  it.each([
+    ["a container with 1.5 GiB", 1.5 * GIB, 32, { memory_limit: "614MiB", threads: "2" }],
+    ["a container with 3 GiB", 3 * GIB, 32, { memory_limit: "1228MiB", threads: "2" }],
+    ["a machine with 64 GiB and 32 processors", 64 * GIB, 32, { memory_limit: "26214MiB", threads: "2" }],
+    ["a machine with 1 processor", 8 * GIB, 1, { memory_limit: "3276MiB", threads: "1" }],
+    ["a container with 256 MiB", GIB / 4, 32, { memory_limit: "102MiB", threads: "1" }],
+  ])("gives DuckDB the memory limit of duckdbOptions and at most two threads for %s", (_name, memory, processors, options) => {
+    expect(loadDuckdbOptions(memory, processors)).toEqual(options)
   })
 })
 

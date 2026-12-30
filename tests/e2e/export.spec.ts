@@ -288,8 +288,9 @@ test("the view tells if the web server answers without a file, the page stays, a
   })
   await openScreen(page, "/samples?v.sex=Male")
   const rows = await page.locator("tbody tr").count()
+  const frame = page.locator("iframe[name=tsv-export-samples-matching]")
   // A browser can tell that the empty frame loaded. The empty frame has no answer of the web server.
-  const loadEmptyFrame = (): Promise<string> => page.locator("iframe[name=tsv-export]").evaluate((frame: HTMLIFrameElement) => {
+  const loadEmptyFrame = (): Promise<string> => frame.evaluate((frame: HTMLIFrameElement) => {
     frame.dispatchEvent(new Event("load"))
     return frame.contentWindow?.location.href ?? ""
   })
@@ -306,12 +307,36 @@ test("the view tells if the web server answers without a file, the page stays, a
   await expect(page.getByRole("alert")).toHaveCount(0)
   expect((await textOf(download)).startsWith("\uFEFF")).toBe(true)
   // The frame keeps the answer from before, which is not an answer to this request.
-  expect(await page.locator("iframe[name=tsv-export]").evaluate((frame: HTMLIFrameElement) => frame.contentWindow?.location.pathname)).toBe("/tsv/samples")
+  expect(await frame.evaluate((frame: HTMLIFrameElement) => frame.contentWindow?.location.pathname)).toBe("/tsv/samples")
 
   answer = "no answer"
   await exportButton(page, "matching").click()
   await expect(page.getByRole("alert")).toHaveText(PROBLEM)
   await expect(page.locator("tbody tr")).toHaveCount(rows)
+})
+
+test("an export that starts before the web server answers another export saves its file, and the other export also saves its file", async ({ page }) => {
+  const [first = ""] = expectedMatchingIds(SAMPLES, "patients", conditions())
+  let requests = 0
+  await page.route((url) => url.pathname === "/tsv/patients", async (route) => {
+    requests += 1
+    // The web server needs time before the first part of the export of every row.
+    if (requests === 1) await new Promise((resolve) => setTimeout(resolve, 1500))
+    // The browser can end the request during the wait.
+    await route.continue().catch(() => undefined)
+  })
+  await openScreen(page, "/patients")
+  await rowBox(page, "patients", first).click()
+  const files: Download[] = []
+  page.on("download", (file) => files.push(file))
+  await exportButton(page, "matching").click()
+  await expect.poll(() => requests).toBe(1)
+  await exportButton(page, "selected").click()
+  await expect.poll(() => files.length).toBe(2)
+  expect((await Promise.all(files.map(textOf))).sort()).toEqual([
+    expectedTsv(CONFIG, SAMPLES, "patients", conditions(), null, FIRST_OF_PATIENTS, null),
+    expectedTsv(CONFIG, SAMPLES, "patients", conditions(), [first], FIRST_OF_PATIENTS, null),
+  ].sort())
 })
 
 test("an export that starts before a move to the other view saves its file", async ({ page }) => {

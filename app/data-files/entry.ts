@@ -22,6 +22,8 @@ export function entryRules(config: Config): EntryRules {
 /** One parsed line of the entry file. */
 export type Entry = Record<string, unknown>
 
+const SAFE_RANGE = `from ${Number.MIN_SAFE_INTEGER} to ${Number.MAX_SAFE_INTEGER}`
+
 /**
  * Checks one parsed line of the entry file against the rules that need only the line.
  *
@@ -72,11 +74,14 @@ export function checkEntry(value: unknown, rules: EntryRules): string[] {
     if (type === undefined) {
       if (!["string", "number", "boolean"].includes(typeof fieldValue)) {
         errors.push(`The meta field "${key}" is not a string, a number, or a boolean.`)
+      } else if (typeof fieldValue === "number" && Math.abs(fieldValue) > Number.MAX_SAFE_INTEGER) {
+        // JSON.parse can read a number of this size as another number.
+        errors.push(`The meta field "${key}" is a number that is not ${SAFE_RANGE}. Write the value as a string.`)
       }
     } else if (type === "string") {
       if (typeof fieldValue !== "string") errors.push(`"${key}" is not a string.`)
     } else if (type === "integer") {
-      if (typeof fieldValue !== "number" || !Number.isSafeInteger(fieldValue)) errors.push(`"${key}" is not an integer.`)
+      if (typeof fieldValue !== "number" || !Number.isSafeInteger(fieldValue)) errors.push(`"${key}" is not an integer ${SAFE_RANGE}.`)
     } else if (typeof fieldValue !== "string" || !isDate(fieldValue)) {
       errors.push(`"${key}" is not a date in the form YYYY-MM-DD.`)
     }

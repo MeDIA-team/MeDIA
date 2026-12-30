@@ -1,4 +1,4 @@
-import { ViewLoading, ViewScreen } from "~/components/view-screen"
+import { ViewFailed, ViewLoading, ViewScreen } from "~/components/view-screen"
 import { requestStoredView } from "~/search/view-request"
 
 import type { Route } from "./+types/samples"
@@ -21,4 +21,8 @@ export function HydrateFallback() {
 
 export default function Samples({ loaderData }: Route.ComponentProps) {
   return <ViewScreen data={loaderData.data} patientsText={loaderData.patientsText} />
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  return <ViewFailed view="samples" error={error} />
 }

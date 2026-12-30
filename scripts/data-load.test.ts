@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -63,6 +64,21 @@ describe("the data:load script", () => {
     expect(result.status).toBe(1)
     expect(result.stdout.split("\n").slice(-3)).toEqual(["3 errors in data.jsonl.", "The command did not change data/media.duckdb.", ""])
     expect(existsSync(join(dir, "data/media.duckdb"))).toBe(false)
+  })
+
+  it("ends with the status 0 and writes nothing to the standard error if the output closes after the script replaced the database file", async () => {
+    const child = spawn(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "scripts/data-load.ts"), "config.json", "data.jsonl"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] })
+    let stderr = ""
+    child.stderr.setEncoding("utf8").on("data", (text: string) => {
+      stderr += text
+    })
+    const close = once(child, "close")
+    await once(child.stdout, "data")
+    // The first line is the result of the check of the two files. The next line comes after the script replaces the file.
+    child.stdout.destroy()
+    await close
+    expect(await readDatabase(join(dir, "data/media.duckdb"))).toEqual(expectedContent(exampleConfig(), ENTRIES, 1))
+    expect({ status: child.exitCode, stderr }).toEqual({ status: 0, stderr: "" })
   })
 
   it.each([

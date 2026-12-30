@@ -28,6 +28,11 @@ function rangeText(min: number | string | null, max: number | string | null): st
   return max === null ? `from ${min}` : `${min} – ${max}`
 }
 
+/** The address of the view without the condition of the field, or without the condition on the selected patients for `null`. */
+export function hrefWithout(view: View, state: UrlState, field: string | null): string {
+  return hrefOf(view, field === null ? withSelectedPatients(state, false) : withoutCondition(state, field))
+}
+
 /**
  * The conditions of a state, in the order of the Conditions pane: the condition on the
  * selected patients, the condition on data types, and then the condition of each field
@@ -36,9 +41,9 @@ function rangeText(min: number | string | null, max: number | string | null): st
  * @param selectedPatients The number of selected patients, which is the value of the condition on the selected patients. Only the Samples view has this condition.
  */
 export function chipsOf(view: View, config: Config, state: UrlState, selectedPatients: number): Chip[] {
-  const href = (field: string): string => hrefOf(view, withoutCondition(state, field))
+  const href = (field: string | null): string => hrefWithout(view, state, field)
   const selected: Chip[] = view === "samples" && state.selectedPatients
-    ? [{ field: null, name: "Selected patients", note: null, values: [formatCount(selectedPatients)], href: hrefOf(view, withSelectedPatients(state, false)) }]
+    ? [{ field: null, name: "Selected patients", note: null, values: [formatCount(selectedPatients)], href: href(null) }]
     : []
   const { ids, mode } = state.dataTypes
   const modeName = MODE_NAMES.find((item) => item.mode === mode)?.name ?? ""

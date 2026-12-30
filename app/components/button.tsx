@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react"
+import { useId, type MouseEvent, type ReactNode } from "react"
 import { Link } from "react-router"
 
 import { Icon, type IconName } from "./icon"
@@ -137,6 +137,6 @@ export function Button({ look = "outline", size = "sm", type = "button", disable
  *
  * @param label A longer name for a reader who does not see the page, for a link with a short text. The name has the text of the link.
  */
-export function ButtonLink({ to, look = "outline", size = "sm", label, ...shown }: Content & { to: string, label?: string }) {
-  return <Link to={to} aria-label={label} title={label} className={buttonClass(look, size)}>{content(shown)}</Link>
+export function ButtonLink({ to, look = "outline", size = "sm", label, onPress, ...shown }: Content & { to: string, label?: string, onPress?: (event: MouseEvent) => void }) {
+  return <Link to={to} onClick={onPress} aria-label={label} title={label} className={buttonClass(look, size)}>{content(shown)}</Link>
 }

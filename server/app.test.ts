@@ -5,8 +5,10 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { createRequestHandler } from "@react-router/express"
 import type { RequestHandler } from "express"
 import * as fc from "fast-check"
+import type { ServerBuild } from "react-router"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { basicHeader } from "./_headers"
@@ -252,5 +254,47 @@ describe("the web server", () => {
   it("does not tell the name of the server software in a header", async () => {
     const { origin } = await start(OFF)
     expect((await fetch(`${origin}/patients`)).headers.get("x-powered-by")).toBeNull()
+  })
+})
+
+/** A build of the app with one route, whose answer is the text in many parts, like the answer to a request for a TSV export. */
+function buildOf(parts: number, part: string): ServerBuild {
+  const loader = () => new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      const bytes = new TextEncoder().encode(part)
+      for (let index = 0; index < parts; index++) controller.enqueue(bytes)
+      controller.close()
+    },
+  }), { headers: { "Content-Type": "text/tab-separated-values; charset=utf-8" } })
+  return {
+    assetsBuildDirectory: "",
+    publicPath: "/",
+    basename: "/",
+    future: {},
+    ssr: true,
+    isSpaMode: false,
+    prerender: [],
+    routeDiscovery: { mode: "initial" },
+    assets: { version: "1", url: "", entry: { module: "", imports: [] }, routes: {} },
+    entry: { module: { default: () => new Response("page") } },
+    routes: { root: { id: "root", path: "", module: { loader } } },
+  } as unknown as ServerBuild
+}
+
+describe("the web server with the request handler of React Router", () => {
+  it.each(["identity", "gzip", "br"])("sends a large answer in many parts with the encoding %s, without a warning of Node.js in the log", async (encoding) => {
+    const warnings: string[] = []
+    const listen = (warning: Error) => warnings.push(`${warning.name}: ${warning.message}`)
+    process.on("warning", listen)
+    try {
+      const part = "patientId\tsampleId\n".repeat(5000)
+      const { origin } = await start(OFF, createRequestHandler({ build: buildOf(100, part), mode: "production" }))
+      const response = await fetch(origin, { headers: { "Accept-Encoding": encoding } })
+      expect(response.headers.get("content-encoding")).toBe(encoding === "identity" ? null : encoding)
+      expect(await response.text()).toBe(part.repeat(100))
+      expect(warnings).toEqual([])
+    } finally {
+      process.off("warning", listen)
+    }
   })
 })

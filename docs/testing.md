@@ -36,7 +36,9 @@ A rule that is either true or false for the sources is a test, not a sentence in
 
 A test can replace only the outside of MeDIA with a mock: the Elasticsearch that `es:export` reads, the time, and random numbers.
 
-The unit tests have no browser. Therefore, a unit test of code that runs in a browser can also replace the local storage of the browser and the request to the web server. The e2e tests check the same code with a real browser and a real web server.
+The unit tests have no browser. Therefore, a unit test of code that runs in a browser can also replace the local storage of the browser, the clipboard of the browser, and the request to the web server. The e2e tests check the same code with a real browser and a real web server.
+
+An e2e test can replace a part of the browser or an answer of the web server only to create a case that the running instance and the browser of the tests do not create. Examples are an answer with an error, a full local storage, and a page without the Clipboard API. The test replaces only the part that the case needs.
 
 The unit tests have no build of the app. Therefore, a unit test of the web server gives the web server a request handler of the test in place of the app. The e2e tests check the web server together with the app.
 
