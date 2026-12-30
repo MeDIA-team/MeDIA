@@ -6,7 +6,7 @@ import type { Column, Conditions, Sort, View } from "../../app/search/conditions
 import type { Cell } from "../../app/search/rows.server"
 
 import { ALL_COLUMNS, ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, cellText, count, headersOf, shownText, tokenOf } from "./_data"
-import { cellOf, choose, chooser, chooserList, columnBox, columnTexts, condition, copyValue, currentPage, headerTexts, openScreen, pageLink, pagesNav, rowBox, scrolledDown, shownOpacity, shownRows, sortDirection, storeColumns, tableCells, tableScroller, tableShade, viewLink, wheelOver } from "./_screen"
+import { cellOf, choose, chooser, chooserList, columnBox, columnTexts, condition, copyValue, currentPage, expectCounts, headerTexts, openScreen, pageLink, pagesNav, rowBox, scrolledDown, shownOpacity, shownRows, sortDirection, storeColumns, tableCells, tableScroller, tableShade, viewLink, wheelOver } from "./_screen"
 
 const PATIENT_ID: Column = { kind: "field", field: "patientId" }
 const SAMPLE_ID: Column = { kind: "field", field: "sampleId" }
@@ -34,12 +34,6 @@ function expectedCells(view: View, columns: readonly Column[], searched: Conditi
   const texts = (cells: readonly Cell[]): string[] => columns.map((column, index) => cellText(column, cells[index] ?? []))
   if (view === "samples") return expectedSampleRows(CONFIG, SAMPLES, searched, request).map((row) => texts(row.cells))
   return expectedPatientRows(CONFIG, SAMPLES, searched, request).map((row) => [`${String(row.matchingSamples)} of ${String(row.samples)}`, ...texts(row.cells)])
-}
-
-async function expectCounts(page: Page, searched: Conditions): Promise<void> {
-  const expected = expectedCounts(SAMPLES, "patients", searched)
-  await expect(page.getByText(`${count(expected.patients)} / ${count(ALL_PATIENTS)} patients`)).toBeVisible()
-  await expect(page.getByText(`${count(expected.samples)} / ${count(ALL_SAMPLES)} samples`)).toBeVisible()
 }
 
 test("the Patients view shows the counts of all rows, and the first patients in the order of the patient ids", async ({ page }) => {
@@ -119,6 +113,21 @@ test("a press on the number of the other values of a cell shows every value of t
   await cell.getByText("Show less", { exact: true }).click()
   await expect(last).toBeHidden()
   await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(closed)
+})
+
+test("the bar at the top is pink in the Patients view and blue in the Samples view", async ({ page }) => {
+  /** The part of red, green, and blue in the color of the bar, from 0 to 255. A bar without a color gives three zeros. */
+  const barColor = async (): Promise<number[]> => (await page.locator("header").evaluate((bar) => getComputedStyle(bar).backgroundColor)).match(/\d+/g)?.slice(0, 3).map(Number) ?? []
+  /** The name of the strongest part of a color, or `null` for a color with two strongest parts. */
+  const strongest = (color: number[]): string | null => {
+    const names = ["red", "green", "blue"].filter((_, index) => color[index] === Math.max(...color))
+    return names.length === 1 ? names[0] ?? null : null
+  }
+  await openScreen(page, "/patients")
+  expect(strongest(await barColor())).toBe("red")
+  await viewLink(page, "Samples").click()
+  await expect(viewLink(page, "Samples")).toHaveAttribute("aria-current", "page")
+  await expect.poll(async () => strongest(await barColor())).toBe("blue")
 })
 
 test("the link of the open view has a white line below its text, inside the bar and away from the lower edge of the bar", async ({ page }) => {
@@ -845,4 +854,30 @@ test("a URL with a field that the data do not have gets the status 400 for its r
   await page.getByRole("link", { name: "Open the view without conditions" }).click()
   await expect(page).toHaveURL(/\/samples$/)
   await expectCounts(page, conditions())
+})
+
+test("a page whose request for the result fails shows a text, and a view without that failure shows the result again", async ({ page }) => {
+  // A proxy in front of the web server answers with a page of its own, for example while the web server restarts.
+  await page.route((url) => url.pathname === "/result/samples", async (route) => {
+    await route.fulfill({ status: 502, contentType: "text/html", body: "<h1>502 Bad Gateway</h1>" })
+  })
+  await openScreen(page, "/patients")
+  await viewLink(page, "Samples").click()
+  await expect(page.getByRole("heading", { name: "The page failed to load.", exact: true })).toBeVisible()
+  await page.goBack()
+  await expectCounts(page, conditions())
+})
+
+test("the address of the result answers a request with a problem with the status of the problem", async ({ page }) => {
+  const ofBody = await page.request.post("/result/samples", { data: { columns: "f:sex" } })
+  expect(ofBody.status()).toBe(400)
+  expect(await ofBody.text()).toBe("The body of the request is not a request for the result of a view.")
+  const ofView = await page.request.post("/result/all", { data: { columns: null } })
+  expect(ofView.status()).toBe(404)
+  expect(await ofView.text()).toBe("The address is not the result of a view.")
+})
+
+test("the page of an address without a route shows the status", async ({ page }) => {
+  expect((await page.goto("/no-such-path"))?.status()).toBe(404)
+  await expect(page.getByRole("heading", { name: "404 Not Found", exact: true })).toBeVisible()
 })

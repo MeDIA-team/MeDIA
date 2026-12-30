@@ -110,7 +110,8 @@ describe("checkEntryFile", () => {
     const received: string[] = []
     const summary = await checkEntryFile(chunksOf([bytes(file)]), config, () => undefined, async (entry, number) => {
       received.push(`start ${number}`)
-      await Promise.resolve()
+      // The wait is longer than the time to read the next line.
+      await new Promise((resolve) => setTimeout(resolve, 5))
       received.push(`end ${number} ${String(entry.sampleId)} ${String(entry.age)}`)
     })
     expect(received).toEqual(["start 1", "end 1 S1 1", "start 4", "end 4 S2 undefined"])

@@ -4,14 +4,23 @@ import { KEY_FIELD_IDS, dataTypeNodes, type Config, type DataTypeNode, type Fiel
 
 const KEYS: readonly string[] = KEY_FIELD_IDS
 
-/** Text that a data parser writes: any characters, with tab characters, newline characters, and Japanese text. */
+/** The characters that have a meaning in a URL, in JSON, in a TSV file, or in the text of a cell, and a few letters and digits. */
+const SEPARATORS = ["%", "&", "=", "+", "#", "?", ":", ";", ",", "'", "\"", "\\", "/", "[", "]", "{", "}", ".", " ", "\t", "\n", "\r", "a", "A", "0", "1"]
+
+/**
+ * One character of a text. The unit `binary` takes a character from all of Unicode, so a
+ * text of only this unit almost never has a character of `SEPARATORS`.
+ */
+const CHARACTER = fc.oneof(fc.string({ unit: "binary", minLength: 1, maxLength: 1 }), fc.constantFrom(...SEPARATORS))
+
+/** Text that a data parser writes: any characters, with separators, tab characters, newline characters, and Japanese text. */
 export function text(): fc.Arbitrary<string> {
-  return fc.string({ unit: "binary", maxLength: 12 })
+  return fc.string({ unit: CHARACTER, maxLength: 12 })
 }
 
 /** An id of the config file, or an id of a patient or a sample: text that is not empty. */
 export function id(): fc.Arbitrary<string> {
-  return fc.string({ unit: "binary", minLength: 1, maxLength: 8 })
+  return fc.string({ unit: CHARACTER, minLength: 1, maxLength: 8 })
 }
 
 /** A config file that follows every rule. The config file has one data type or more. */
@@ -42,7 +51,7 @@ export function date(): fc.Arbitrary<string> {
 const ABSENT = Symbol("absent")
 
 /** The fields and the meta fields of a valid data entry, without `patientId`, `sampleId`, and `dataType`. */
-export function entryValues(config: Config): fc.Arbitrary<[string, unknown][]> {
+function entryValues(config: Config): fc.Arbitrary<[string, unknown][]> {
   const valueOf: Record<FieldType, fc.Arbitrary<unknown>> = { string: text(), integer: fc.maxSafeInteger(), date: date() }
   const fields = config.filter.fields.filter((field) => !KEYS.includes(field.id))
   const fieldIds = new Set(config.filter.fields.map((field) => field.id))

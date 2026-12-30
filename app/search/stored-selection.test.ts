@@ -5,7 +5,7 @@ import { fakeStorage } from "../_storage"
 import { storedTexts } from "../browser-storage"
 import { text } from "../data-files/_arbitraries"
 
-import { SELECTED_KEY, parseSelected, readSelected, selectedText, writeSelected } from "./stored-selection"
+import { SELECTED_KEY, parseSelected, readSelected, selectedText } from "./stored-selection"
 
 describe("parseSelected", () => {
   it("reads the ids from a JSON array of texts", () => {
@@ -44,32 +44,16 @@ describe("the stored selected rows of a view", () => {
     expect(SELECTED_KEY).toEqual({ patients: "media.selected.patients", samples: "media.selected.samples" })
   })
 
-  it("are the rows that the app wrote for the view, and not the rows of the other view", () => {
-    const storage = fakeStorage()
+  it("are the rows of the view, and not the rows of the other view", () => {
+    const storage = fakeStorage({ "media.selected.patients": "[\"P2\",\"P1\"]", "media.selected.samples": "[\"S1\"]" })
     const stored = storedTexts(() => storage, null)
-    expect(readSelected(stored, "patients")).toEqual([])
-    expect(writeSelected(stored, "patients", ["P2", "P1"])).toBe(true)
-    expect(writeSelected(stored, "samples", ["S1"])).toBe(true)
     expect(readSelected(stored, "patients")).toEqual(["P2", "P1"])
     expect(readSelected(stored, "samples")).toEqual(["S1"])
-    expect([...storage.texts]).toEqual([["media.selected.patients", "[\"P2\",\"P1\"]"], ["media.selected.samples", "[\"S1\"]"]])
   })
 
-  it("are no rows after the app wrote no rows, and the storage has no text for the view", () => {
-    const storage = fakeStorage({ "media.selected.patients": "[\"P1\"]", "media.selected.samples": "[\"S1\"]" })
-    const stored = storedTexts(() => storage, null)
-    expect(writeSelected(stored, "patients", [])).toBe(true)
+  it("are no rows for a view without a text, also if the other view has a text", () => {
+    const stored = storedTexts(() => fakeStorage({ "media.selected.samples": "[\"S1\"]" }), null)
     expect(readSelected(stored, "patients")).toEqual([])
-    expect([...storage.texts.keys()]).toEqual(["media.selected.samples"])
-    expect(readSelected(stored, "samples")).toEqual(["S1"])
-  })
-
-  it("are the rows from before if the storage is full", () => {
-    const storage = fakeStorage({ "media.selected.patients": "[\"P1\"]" })
-    const stored = storedTexts(() => storage, null)
-    storage.full = true
-    expect(writeSelected(stored, "patients", ["P1", "P2"])).toBe(false)
-    expect(readSelected(stored, "patients")).toEqual(["P1"])
   })
 
   it("are no rows for a text that the app did not write", () => {

@@ -14,7 +14,7 @@ docker compose up -d                                 # Start the app.
 
 - The line `COMPOSE_FILE` in `.env` layers `compose.dev.yml` on `compose.yml`. With the line, the `app` container runs the dev server from the sources on a bind mount. Without the line, Docker Compose builds and runs the production image.
 - The app is at `http://localhost:8080`. To change the address or the port on the host, set `MEDIA_BIND_HOST` or `MEDIA_PORT` in `.env` ([overview.md](overview.md)).
-- To start again from the beginning, remove the volumes with `docker compose down -v`, build the image again with `docker compose build --pull --no-cache app`, and then do the three steps again.
+- To start again from the beginning, remove the volumes with `docker compose --profile e2e down -v`, build the image again with `docker compose build --pull --no-cache app`, and then do the three steps again. Without the profile, Docker Compose does not remove the volume of the `e2e` service.
 
 ## Example data
 
@@ -31,13 +31,14 @@ docker compose exec app npm run data:load -- data/example/config.json data/examp
 ## Daily commands
 
 ```bash
-docker compose exec app npm run lint         # Check the code and the format with ESLint. To fix the errors, run npm run lint:fix.
 docker compose exec app npm run typecheck    # Check the types.
+docker compose exec app npm run lint         # Check the code and the format with ESLint. To fix the errors, run npm run lint:fix.
 docker compose exec app npm test             # Run the unit tests and the property tests.
 docker compose exec app npm run build        # Build the app for production.
 ```
 
-- Before a commit, run `lint`, `typecheck`, and `test`. If you change a route, then also run `build`, because the production image runs the output of the same build.
+- Before a commit, run `typecheck`, `lint`, and `test`. If you change a route, then also run `build`, because the production image runs the output of the same build.
+- The lint reads the types of the routes in `.react-router/`. The type check and the dev server write the types. Therefore, in a new checkout, run `typecheck` before `lint`.
 - If the `app` container is not running, then run a command one time with `docker compose run --rm --no-deps app <command>`.
 - If you change `Dockerfile` or a `compose*.yml` file, then create the image and the container again with `docker compose build app` and `docker compose up -d app`.
 
@@ -82,7 +83,7 @@ docker compose --profile e2e run --rm -e MEDIA_E2E_BASE_URL=<origin> e2e    # Ru
 
 The `test` workflow (`.github/workflows/test.yml`) runs on every push to `master` and on every pull request. The workflow runs the commands of this document in the same containers.
 
-1. In the `app` container of the dev image, the workflow runs the lint, the type check, and the unit tests.
+1. In the `app` container of the dev image, the workflow runs the type check, the lint, and the unit tests.
 2. The workflow runs the e2e tests only against the production image, because a release has the production image and not the dev server. The workflow runs all e2e tests with Basic authentication. Then the workflow runs the tests of the authentication (`tests/e2e/auth.spec.ts`) without Basic authentication.
 3. The workflow creates the release files with `bin/release_assets.sh`, and starts the app from the release files in an empty directory ([release.md](release.md)).
 

@@ -126,7 +126,8 @@ function reasonOf(value: unknown): string {
   return typeof type === "string" && typeof reason === "string" ? `: ${type}, ${reason}` : ""
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** Whether the value is a JSON object. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 

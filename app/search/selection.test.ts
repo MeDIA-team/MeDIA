@@ -48,12 +48,6 @@ describe("withRows", () => {
 })
 
 describe("withoutRows", () => {
-  it("removes the rows, and keeps the order of the other selected rows", () => {
-    expect(withoutRows(["P3", "P1", "P2"], ["P1", "P9"])).toEqual(["P3", "P2"])
-    expect(withoutRows(["P1"], ["P1"])).toEqual([])
-    expect(withoutRows(["P1"], [])).toEqual(["P1"])
-  })
-
   it("has the selected rows that are not removed, in their order", async () => {
     await fc.assert(fc.property(selections(), ({ selected, rows }) => {
       expect(withoutRows(selected, rows)).toEqual(selected.filter((one) => !rows.includes(one)))

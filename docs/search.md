@@ -25,7 +25,7 @@ A sample matches the conditions if the sample matches the condition of every fie
 | `integer`, `date` | A range. The lower limit or the upper limit can be empty. | The sample has a value in the range. The range includes the two limits. |
 
 - A sample can have more than one value of a field ([data-files.md](data-files.md)). The sample matches if one of the values matches.
-- For a `string` field, you can also select "no value". "No value" matches the samples that have no value of the field.
+- If at least one sample in the database file has no value of a `string` field, then you can also select "no value" for the field. "No value" matches the samples that have no value of the field.
 - A sample that has no value of a field does not match a range of the field.
 - For a `date` field, a view also offers periods that end today, for example the last month. A period sets the lower limit to the first day of the period, and leaves the upper limit empty. The URL has the date and not the period. Therefore, the same URL shows the same rows on a later day.
 - The condition of the field `dataType` also has a mode ([Condition on data types](#condition-on-data-types)).

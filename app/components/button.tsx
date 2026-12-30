@@ -91,15 +91,13 @@ function content({ icon, trailingIcon, children }: Content, busy = false): React
  * @param busy Whether the button waits for the result of a press. The button then shows a turning mark in place of its icon.
  * @param reasonAt The side of the button at which the reason starts. A reason is wider than the button, so the reason of a button at the right end of a line starts at the right.
  */
-export function Button({ look = "outline", size = "sm", type = "button", disabled = false, busy = false, reasonAt = "left", label, expanded, onPress, ...shown }: Content & {
+export function Button({ look = "outline", size = "sm", type = "button", disabled = false, busy = false, reasonAt = "left", label, onPress, ...shown }: Content & {
   type?: "button" | "submit"
   disabled?: boolean | string
   busy?: boolean
   reasonAt?: "left" | "right"
   /** The name of a button for a reader who does not see the page: the name of a button without a text, or a longer name that has the short text of the button. */
   label?: string
-  /** Whether the part that the button opens and closes is open. */
-  expanded?: boolean
   onPress?: () => void
 }) {
   const reasonId = useId()
@@ -111,7 +109,6 @@ export function Button({ look = "outline", size = "sm", type = "button", disable
       aria-busy={busy ? true : undefined}
       aria-label={label}
       title={closed ? undefined : label}
-      aria-expanded={expanded}
       aria-describedby={described}
       onClick={onPress}
       className={described === undefined ? buttonClass(look, size, !closed) : `${buttonClass(look, size, !closed)} pointer-events-none`}

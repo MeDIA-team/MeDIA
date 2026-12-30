@@ -3,9 +3,9 @@
 //
 // Usage: npm run es:export -- <Elasticsearch URL> <output directory> [--force]
 
-import { once } from "node:events"
-
 import { exportIndices } from "../app/elasticsearch/export.server"
+
+import { writeLine } from "./output"
 
 const args = process.argv.slice(2)
 const options = args.filter((arg) => arg.startsWith("-"))
@@ -16,11 +16,7 @@ if (url === undefined || directory === undefined || more.length > 0 || options.s
   process.exitCode = 1
 } else {
   try {
-    const exported = await exportIndices(url, directory, { force: options.includes("--force") }, async (line) => {
-      // If the reader of the output is slow, then the command waits, so that the command
-      // does not keep the lines in memory.
-      if (!process.stdout.write(`${line}\n`)) await once(process.stdout, "drain")
-    })
+    const exported = await exportIndices(url, directory, { force: options.includes("--force") }, writeLine)
     // The command sets the exit status and does not call `process.exit`, because
     // `process.exit` can end the process before the output reaches a pipe.
     process.exitCode = exported ? 0 : 1

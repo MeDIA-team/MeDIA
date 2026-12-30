@@ -73,7 +73,6 @@ export function useScrollReach(part: RefObject<HTMLElement | null>): { reach: Sc
  * content of the part, and lets the pointer through.
  */
 export const SHADE = {
-  left: "pointer-events-none absolute z-30 w-3 bg-linear-to-r from-gray-900/15 to-transparent",
   right: "pointer-events-none absolute z-30 w-3 bg-linear-to-l from-gray-900/15 to-transparent",
   top: "pointer-events-none absolute z-30 h-3 bg-linear-to-b from-gray-900/15 to-transparent",
   bottom: "pointer-events-none absolute z-30 h-3 bg-linear-to-t from-gray-900/15 to-transparent",

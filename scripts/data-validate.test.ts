@@ -24,7 +24,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-/** Runs the command in the way that the documents describe, from another directory than the files. */
+/** Runs the command with `npm run` at the root of the repository. The two files are in another directory. */
 function run(args: string[]): Promise<{ status: number, stdout: string, stderr: string }> {
   return new Promise((resolve) => {
     execFile("npm", ["run", "--silent", "data:validate", "--", ...args], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {

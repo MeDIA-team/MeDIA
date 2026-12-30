@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { DuckDBInstance } from "@duckdb/node-api"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { exampleConfig } from "../data-files/_config"
 import type { Config } from "../data-files/config"
@@ -12,6 +12,7 @@ import type { Config } from "../data-files/config"
 import { readDatabase, type DatabaseContent } from "./_database"
 import { expectedContent } from "./_expected"
 import { loadFiles } from "./load.server"
+import { machineDuckdbOptions } from "./settings.server"
 
 let dir: string
 let configPath: string
@@ -263,5 +264,39 @@ describe("loadFiles", () => {
     expect([CONTENT, expectedContent(exampleConfig(), OTHER_ENTRIES, 1)]).toContainEqual(await readDatabase(databasePath))
     expect(readdirSync(dir).filter((name) => name.includes(".tmp"))).toEqual([])
     expect(existsSync(databasePath)).toBe(true)
+  })
+
+  it("stores the values of a field whose id is the name of a property that every object has", async () => {
+    const config = exampleConfig()
+    config.filter.fields = [
+      ...config.filter.fields.slice(0, 3),
+      { id: "constructor", label: "Constructor", type: "string" },
+      { id: "__proto__", label: "Prototype", type: "integer" },
+      { id: "toString", label: "Text", type: "date" },
+    ]
+    writeFileSync(configPath, JSON.stringify(config))
+    // An object literal with the key `__proto__` sets the prototype, so the test writes the lines as text.
+    writeFileSync(entryPath, [
+      `{"patientId":"P1","sampleId":"S1","dataType":"bloodTest"}`,
+      `{"patientId":"P1","sampleId":"S2","dataType":"bloodTest","constructor":"a","__proto__":3,"toString":"2020-04-01"}`,
+    ].join("\n"))
+    expect((await load()).loaded).toBe(true)
+    const { sample, meta } = await readDatabase(databasePath)
+    expect(sample).toEqual([
+      { patient_id: "P1", sample_id: "S1", f0: [], f1: [], f2: [], data_types: ["bloodTest"] },
+      { patient_id: "P1", sample_id: "S2", f0: ["a"], f1: ["3"], f2: ["2020-04-01"], data_types: ["bloodTest"] },
+    ])
+    expect(meta).toEqual([])
+  })
+
+  it("creates the database file with the options of DuckDB for the machine, so a large entry file does not use all memory", async () => {
+    writeFiles(exampleConfig(), ENTRIES)
+    const create = vi.spyOn(DuckDBInstance, "create")
+    try {
+      expect((await load()).loaded).toBe(true)
+      expect(create.mock.calls.map(([, options]) => options)).toEqual([machineDuckdbOptions()])
+    } finally {
+      create.mockRestore()
+    }
   })
 })

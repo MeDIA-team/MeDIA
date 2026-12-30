@@ -30,7 +30,7 @@ A test exists to find a bug. Before you add a test, search for a test of the sam
 - Do not write a test that checks only the order of calls, a test of an invariant that the lint, the types, or another test checks, or a test of a detail of a view that does not matter to a user.
 - If a test fails only sometimes, then find the cause. Do not hide the failure with a retry.
 
-A rule that is either true or false for the sources is a test, not a sentence in a document. `scripts/compose.test.ts` reads the compose files, `Dockerfile`, and `vite.config.ts`, and checks the version of the browser image and the port of the app.
+A rule that is either true or false for the sources is a test, not a sentence in a document. For example, `scripts/compose.test.ts` checks the values that two or more files must share, such as the port of the app and the name of the app image.
 
 ## Mock boundary
 

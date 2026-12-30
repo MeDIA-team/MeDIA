@@ -5,7 +5,7 @@ import { basicHeader } from "./_headers"
 import { credentialsCheck } from "./basic-auth"
 
 /** A user name or a password: any text, also Japanese text and text with a colon. */
-const word = fc.string({ unit: "grapheme", minLength: 1, maxLength: 12 })
+const word = fc.string({ unit: fc.oneof(fc.string({ unit: "grapheme", minLength: 1, maxLength: 1 }), fc.constantFrom(":", " ", "a")), minLength: 1, maxLength: 12 })
 const credentials = fc.tuple(word, word)
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="

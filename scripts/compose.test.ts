@@ -73,3 +73,10 @@ describe("the app image of a release", () => {
     expect(stages).toEqual({ compose: stages.compose, workflow: stages.compose })
   })
 })
+
+describe("the address on the host on which compose.yml publishes the app", () => {
+  it("is the loopback address and the port 8080 without a setting, because the app has no authentication without a setting", () => {
+    const defaults = /^ {6}- "\$\{MEDIA_BIND_HOST:-([^}]+)\}:\$\{MEDIA_PORT:-([^}]+)\}:\d+"$/m.exec(read("compose.yml"))?.slice(1)
+    expect(defaults).toEqual(["127.0.0.1", "8080"])
+  })
+})

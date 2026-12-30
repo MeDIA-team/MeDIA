@@ -44,7 +44,7 @@ const DISEASES = [
  * today sets the clock of the browser to a day soon after the last year, so that each
  * period has samples.
  */
-export const SAMPLING_YEARS = [2017, 2026] as const
+const SAMPLING_YEARS = [2017, 2026] as const
 
 /** The age of a patient in the first year of the sampling dates: the youngest age and the oldest age. */
 const FIRST_AGES = [11, 90] as const

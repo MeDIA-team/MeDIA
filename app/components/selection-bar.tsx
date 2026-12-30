@@ -4,6 +4,7 @@ import type { View } from "~/search/conditions"
 
 import { Button, ButtonLink } from "./button"
 import { formatCount } from "./counts"
+import { UNITS } from "./labels"
 
 /**
  * Why the last change of the selected rows did not happen.
@@ -12,8 +13,6 @@ import { formatCount } from "./counts"
  * - `failed`: The web server did not return the ids of the matching rows.
  */
 export type SelectionProblem = "refused" | "failed"
-
-const UNITS = { patients: ["patient", "patients"], samples: ["sample", "samples"] } as const satisfies Record<View, readonly [string, string]>
 
 /** The text of a number of selected rows of a view, for example `5 patients selected`. */
 export function selectedCountText(view: View, count: number): string {

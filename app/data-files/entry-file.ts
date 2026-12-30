@@ -23,7 +23,7 @@ export interface EntryFileSummary {
  * not change the other lines. In UTF-8, the byte of the newline character is never a
  * part of another character.
  */
-export async function* lines(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+async function* lines(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
   // The start of the current line, from the chunks before the current chunk.
   let rest: Uint8Array[] = []
   for await (const chunk of chunks) {

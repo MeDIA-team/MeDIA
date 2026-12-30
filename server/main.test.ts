@@ -1,5 +1,7 @@
-import { execFile } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { execFile, spawn, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createServer, type AddressInfo, type Server } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -59,4 +61,94 @@ describe("the script of the web server", () => {
     expect(result.stderr).not.toContain("The web server did not start.")
     expect(result.stderr).not.toContain("s3cret-Zx9")
   })
+})
+
+/**
+ * A build with one route in the form that `react-router build` writes. The answer has
+ * two parts: the NODE_ENV of the web server, and, 700 ms later, the word `end`.
+ */
+const SMALL_BUILD = `
+const parts = async function* () {
+  yield new TextEncoder().encode(process.env.NODE_ENV + " ")
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  yield new TextEncoder().encode("end")
+}
+const loader = () => new Response(ReadableStream.from(parts()))
+export const assetsBuildDirectory = "build/client"
+export const publicPath = "/"
+export const basename = "/"
+export const future = {}
+export const ssr = true
+export const isSpaMode = false
+export const prerender = []
+export const routeDiscovery = { mode: "initial" }
+export const assets = { version: "1", url: "", entry: { module: "", imports: [] }, routes: {} }
+export const entry = { module: { default: () => new Response("page") } }
+export const routes = { root: { id: "root", path: "", module: { loader } } }
+`
+
+describe("the script of the web server with a build", () => {
+  let running: ChildProcess[]
+  let ports: Server[]
+
+  beforeEach(() => {
+    running = []
+    ports = []
+    mkdirSync(join(dir, "build/server"), { recursive: true })
+    mkdirSync(join(dir, "build/client"))
+    writeFileSync(join(dir, "package.json"), "{\"type\":\"module\"}")
+    writeFileSync(join(dir, "build/server/index.js"), SMALL_BUILD)
+  })
+
+  afterEach(() => {
+    for (const child of running) child.kill("SIGKILL")
+    for (const port of ports) port.close()
+  })
+
+  /** Takes a free port of all addresses, as the web server does. */
+  async function takePort(): Promise<{ port: number, server: Server }> {
+    const server = createServer().listen(0)
+    ports.push(server)
+    await once(server, "listening")
+    return { port: (server.address() as AddressInfo).port, server }
+  }
+
+  /** Starts the script, and collects the output while the script runs. */
+  function start(port: number): { child: ChildProcess, output: { stdout: string, stderr: string }, ended: Promise<unknown[]> } {
+    const child = spawn(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "server/main.ts")], { cwd: dir, env: { PATH: process.env.PATH, PORT: String(port) } })
+    running.push(child)
+    const output = { stdout: "", stderr: "" }
+    child.stdout.on("data", (text: Buffer) => output.stdout += text.toString())
+    child.stderr.on("data", (text: Buffer) => output.stderr += text.toString())
+    return { child, output, ended: once(child, "close") }
+  }
+
+  it.each(["SIGTERM", "SIGINT"] as const)("completes the answer on its way after the signal %s, and then ends with the status 0", async (signal) => {
+    const { port, server } = await takePort()
+    server.close()
+    await once(server, "close")
+    const { child, output, ended } = start(port)
+    await expect.poll(() => output.stdout, { timeout: 20_000 }).toBe(`The web server listens on the port ${port}, without Basic authentication.\n`)
+    const response = await fetch(`http://127.0.0.1:${port}/?a=1`)
+    const parts: string[] = []
+    for await (const part of response.body ?? []) {
+      if (parts.length === 0) child.kill(signal)
+      parts.push(new TextDecoder().decode(part))
+    }
+    // The script runs without NODE_ENV, so the app runs with the code for production.
+    expect(parts.join("")).toBe("production end")
+    expect(await ended).toEqual([0, null])
+    expect(output.stdout).toMatch(/\nGET \/\?a=1 200 - - [0-9.]+ ms\n$/)
+    expect(output.stderr).toBe("")
+  }, 30_000)
+
+  it("ends with another status than 0 and writes the reason, if another program has the port", async () => {
+    const { port } = await takePort()
+    const { output, ended } = start(port)
+    const [status] = await ended
+    expect(status).toBe(1)
+    expect(output.stdout).toBe("")
+    // The address in the reason is `::` or `0.0.0.0`, because a machine can be without IPv6.
+    expect(output.stderr).toMatch(new RegExp(`EADDRINUSE: address already in use \\S*:${port}\\b`))
+  }, 30_000)
 })

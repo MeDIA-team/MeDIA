@@ -1,18 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { reasonIn, render, textOf } from "./_render"
+import { attributeOf, reasonIn, render, textOf } from "./_render"
 import { EXPORT_PROBLEM_TEXT, ExportFrame, ExportTsv, NO_COLUMN_TEXT, exportText } from "./export-tsv"
 
 const BODY = { columns: null, selectedPatients: [], rows: null, time: "2026-12-30T093005" }
 
 function button(noColumn = false, label?: string): string {
   return render(<ExportTsv href="/tsv/samples?v.sex=male&s.sort=f%3Aage" body={() => BODY} noColumn={noColumn} onPress={() => undefined} label={label}>{label === undefined ? "Export TSV (2 matching samples)" : "Export TSV"}</ExportTsv>)
-}
-
-/** The value of an attribute of the first element with the tag. */
-function attributeOf(html: string, tag: string, name: string): string | undefined {
-  const attributes = new RegExp(`<${tag}\\b([^>]*)>`).exec(html)?.[1] ?? ""
-  return new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1]?.replaceAll("&amp;", "&")
 }
 
 describe("exportText", () => {

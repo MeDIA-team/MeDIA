@@ -5,7 +5,7 @@ import { expectedCounts, expectedFieldValues, expectedMatchingIds } from "../../
 import type { Conditions } from "../../app/search/conditions"
 
 import { ALL_PATIENTS, ALL_SAMPLES, SAMPLES, count } from "./_data"
-import { chipTexts, choicesOf, clearAll, columnTexts, condition, openScreen, pageBox, pageLink, rowBox, rowStates, selectedPatientsCount, selectionBar, shownRows, storeSelection, storedSelection, viewLink } from "./_screen"
+import { chipTexts, choicesOf, clearAll, columnTexts, condition, expectCounts, openScreen, pageBox, pageLink, rowBox, rowStates, selectedPatientsCount, selectionBar, shownRows, storeSelection, storedSelection, viewLink } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
 
@@ -22,13 +22,6 @@ function sampleIds(searched: Conditions): string[] {
 /** The conditions with the condition on the selected patients. */
 function ofPatients(ids: readonly string[], searched: Conditions = conditions()): Conditions {
   return { ...searched, selectedPatients: ids }
-}
-
-/** The counts of the Samples view above the table, counted from the data entries. */
-async function expectSampleCounts(page: Page, searched: Conditions): Promise<void> {
-  const expected = expectedCounts(SAMPLES, "samples", searched)
-  await expect(page.getByText(`${count(expected.samples)} / ${count(ALL_SAMPLES)} samples`)).toBeVisible()
-  await expect(page.getByText(`${count(expected.patients)} / ${count(ALL_PATIENTS)} patients`)).toBeVisible()
 }
 
 /** Waits until the view has the number of selected rows, in the line above the table. */
@@ -168,7 +161,7 @@ test("Select all selects every patient of the data, the Samples view shows the s
   await expect(page).toHaveURL(/\/samples\?selected=1$/)
   // The body of the request has the id of every selected patient.
   expect(request.postDataJSON()).toMatchObject({ selectedPatients: ALL })
-  await expectSampleCounts(page, ofPatients(ALL))
+  await expectCounts(page, ofPatients(ALL))
   await expect(page.getByText(`${count(ALL_SAMPLES)} / ${count(ALL_SAMPLES)} samples`)).toBeVisible()
   await expect.poll(() => chipTexts(page)).toEqual([`Selected patients: ${count(ALL_PATIENTS)}`])
   await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(samples.slice(0, 30))
@@ -181,7 +174,7 @@ test("Select all selects every patient of the data, the Samples view shows the s
   // The two selections stay after the page opens again.
   await openScreen(page, "/samples?selected=1&s.page=2")
   await expectSelected(page, "samples", ALL_SAMPLES)
-  await expectSampleCounts(page, ofPatients(ALL))
+  await expectCounts(page, ofPatients(ALL))
   await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(samples.slice(30, 60))
   await expect.poll(() => rowStates(page)).toEqual(Array.from({ length: 30 }, () => true))
 })
@@ -254,7 +247,7 @@ test("the button of the Patients view opens the samples of the selected patients
   await expect(page).toHaveURL(/\/samples\?v\.sex=Male&selected=1&p\.size=10$/)
   expect(request.postDataJSON()).toMatchObject({ selectedPatients: picked })
 
-  await expectSampleCounts(page, searched)
+  await expectCounts(page, searched)
   await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(searched))
   await expect.poll(() => chipTexts(page)).toEqual(["Selected patients: 2", "Sex: Male"])
   const pane = condition(page, "Selected patients")
@@ -266,29 +259,29 @@ test("the button of the Patients view opens the samples of the selected patients
   // The Samples view has no link to itself.
   await expect(selectionBar(page, "samples").getByRole("link")).toHaveCount(0)
 
-  // The mark of the condition above the table removes only this condition.
+  // The chip of the condition removes only this condition.
   await page.getByRole("link", { name: "Remove the condition of Selected patients" }).click()
   await expect(page).toHaveURL(/\/samples\?v\.sex=Male&p\.size=10$/)
-  await expectSampleCounts(page, MALE)
+  await expectCounts(page, MALE)
   await expect.poll(() => chipTexts(page)).toEqual(["Sex: Male"])
   await expect.poll(() => choicesOf(pane)).toEqual([{ text: "Only the samples of the selected patients", count: "", checked: false }])
 
   // The choice of the Conditions pane makes the condition active again.
   await pane.getByRole("checkbox").click()
   await expect(page).toHaveURL(/\/samples\?v\.sex=Male&selected=1&p\.size=10$/)
-  await expectSampleCounts(page, searched)
+  await expectCounts(page, searched)
 
   // "Clear all" removes the condition, and keeps the selected patients.
   await clearAll(page).click()
   await expect(page).toHaveURL(/\/samples\?p\.size=10$/)
-  await expectSampleCounts(page, conditions())
+  await expectCounts(page, conditions())
   await expect(selectedPatientsCount(page)).toHaveText("2")
   await expect.poll(() => storedSelection(page, "patients")).toEqual(picked)
 })
 
 test("the condition on the selected patients matches no sample without a selected patient, and the Patients view does not have the condition", async ({ page }) => {
   await openScreen(page, "/samples?selected=1")
-  await expectSampleCounts(page, ofPatients([]))
+  await expectCounts(page, ofPatients([]))
   await expect(page.getByText("0 / ")).toHaveCount(2)
   await expect(page.getByText("No patient is selected, so no sample matches the condition on the selected patients. Select patients in the Patients view, or remove the condition.")).toBeVisible()
   await expect.poll(() => chipTexts(page)).toEqual(["Selected patients: 0"])
@@ -317,7 +310,7 @@ test("the condition on the selected patients matches no sample without a selecte
   await rowBox(page, "patients", first).click()
   await viewLink(page, "Samples").click()
   await expect(page).toHaveURL(/\/samples\?selected=1$/)
-  await expectSampleCounts(page, ofPatients([first]))
+  await expectCounts(page, ofPatients([first]))
   const samples = sampleIds(ofPatients([first]))
   await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(samples)
 
@@ -380,7 +373,7 @@ test("a change of the selected patients in another tab changes the samples of an
     if (new URL(request.url()).pathname === "/result/samples") bodies.push(request.postDataJSON())
   })
   await openScreen(page, "/samples?selected=1")
-  await expectSampleCounts(page, ofPatients([first]))
+  await expectCounts(page, ofPatients([first]))
 
   // A Samples view without the condition does not depend on the selected patients.
   const without = await page.context().newPage()
@@ -395,7 +388,7 @@ test("a change of the selected patients in another tab changes the samples of an
   await rowBox(other, "patients", second).click()
   await expectSelected(other, "patients", 2)
 
-  await expectSampleCounts(page, ofPatients([first, second]))
+  await expectCounts(page, ofPatients([first, second]))
   await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(ofPatients([first, second])))
   await expect(selectedPatientsCount(page)).toHaveText("2")
   await expect.poll(() => chipTexts(page)).toEqual(["Selected patients: 2"])
@@ -405,7 +398,7 @@ test("a change of the selected patients in another tab changes the samples of an
   expect(bodies).toEqual([{ columns: null, selectedPatients: [first] }, { columns: null, selectedPatients: [first, second] }])
 
   await expect(selectedPatientsCount(without)).toHaveText("2")
-  await expectSampleCounts(without, conditions())
+  await expectCounts(without, conditions())
   expect(asked).toEqual([])
   await other.close()
   await without.close()
@@ -430,7 +423,7 @@ test("the Samples view selects samples, and Select all adds the samples of the s
   await expectSelected(page, "samples", 2)
   await expect.poll(() => rowStates(page)).toEqual(samples.map((_, index) => index === 1))
   // The selected samples are not a condition, and are not the selected patients.
-  await expectSampleCounts(page, searched)
+  await expectCounts(page, searched)
   await expect(selectedPatientsCount(page)).toHaveText("2")
   await expect.poll(() => storedSelection(page, "patients")).toEqual(patients)
 
@@ -452,7 +445,7 @@ test("the Samples view selects samples, and Select all adds the samples of the s
   await expectSelected(page, "samples", 0)
   // The selected patients stay.
   await expect(selectedPatientsCount(page)).toHaveText("2")
-  await expectSampleCounts(page, searched)
+  await expectCounts(page, searched)
 })
 
 test("the selected rows do not change, and the view shows a message, if the browser does not store the selection", async ({ page }) => {

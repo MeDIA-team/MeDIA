@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import { date, text, validConfig } from "../data-files/_arbitraries"
 import type { Config } from "../data-files/config"
+import { byCodePoints } from "../database/_expected"
 
 import { expectedColumns, leaves, metaFieldsOf } from "./_columns"
 import type { MetaFields } from "./columns"
@@ -24,10 +25,6 @@ import {
   type TableState,
   type UrlState,
 } from "./state"
-
-function byCodePoints(a: string, b: string): number {
-  return Buffer.compare(Buffer.from(a), Buffer.from(b))
-}
 
 function table(view: View, columns: readonly Column[]): fc.Arbitrary<TableState> {
   const keys: SortKey[] = view === "patients" ? [...columns, { kind: "matchingSamples" }] : [...columns]

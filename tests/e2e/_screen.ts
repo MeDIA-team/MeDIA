@@ -1,7 +1,10 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 
 import { HYDRATED_ATTRIBUTE } from "../../app/hydrated"
+import { expectedCounts } from "../../app/search/_model"
+import type { Conditions } from "../../app/search/conditions"
 
+import { ALL_PATIENTS, ALL_SAMPLES, SAMPLES, count } from "./_data"
 import { expectAccepted } from "./_instance"
 
 /**
@@ -303,4 +306,15 @@ export async function storeColumns(page: Page, view: "patients" | "samples", tok
 export function exportButton(page: Page, rows: "matching" | "selected"): Locator {
   const part = rows === "matching" ? conditionsPane(page) : page.locator("main section")
   return part.getByRole("button", { name: new RegExp(`^Export TSV \\(.* ${rows} `) })
+}
+
+/**
+ * Waits until a view shows the numbers of the patients and of the samples that match the
+ * conditions, counted from the data entries. The two views have the same counts for the
+ * same conditions. Only the Samples view has the condition on the selected patients.
+ */
+export async function expectCounts(page: Page, searched: Conditions): Promise<void> {
+  const expected = expectedCounts(SAMPLES, "samples", searched)
+  await expect(page.getByText(`${count(expected.patients)} / ${count(ALL_PATIENTS)} patients`)).toBeVisible()
+  await expect(page.getByText(`${count(expected.samples)} / ${count(ALL_SAMPLES)} samples`)).toBeVisible()
 }

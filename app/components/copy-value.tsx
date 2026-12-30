@@ -4,7 +4,7 @@ import { browserClipboard, copyText } from "./copy-text"
 import { Icon } from "./icon"
 
 /** The time that a value shows the check mark after a copy, in milliseconds. */
-export const COPIED_MS = 2000
+const COPIED_MS = 2000
 
 /**
  * A text value of a cell. A person presses the value to copy the whole value.

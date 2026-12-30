@@ -13,6 +13,7 @@ import { openFiles as openFilesIn } from "./_database"
 import { loadFiles } from "./load.server"
 import { databaseFile, type Database, type DatabaseFile, type Opened } from "./open.server"
 import { DATABASE_FORMAT } from "./schema"
+import { usableMemory } from "./settings.server"
 
 const ROOT = join(import.meta.dirname, "..", "..")
 
@@ -251,6 +252,35 @@ describe("databaseFile", () => {
     expect(await sampleIds(reader.database)).toEqual(["S1"])
     reader.release()
     expect(openFiles()).toEqual([])
+  })
+
+  it("opens the file for reading only, so a query cannot change the data", async () => {
+    await load(["S1"])
+    const { database, release } = ready(await file.open())
+    try {
+      for (const sql of ["CREATE TABLE other (id VARCHAR)", "DELETE FROM sample"]) {
+        await expect(database.query(sql)).rejects.toThrow("read-only mode")
+      }
+      expect(await sampleIds(database)).toEqual(["S1"])
+    } finally {
+      release()
+    }
+  })
+
+  it("limits the memory of DuckDB to 40% of the memory that the process can use", async () => {
+    await load(["S1"])
+    const setting = "SELECT current_setting('memory_limit') AS memory"
+    const limited = await DuckDBInstance.create(":memory:", { memory_limit: `${Math.floor(usableMemory() * 0.4 / 2 ** 20)}MiB` })
+    const connection = await limited.connect()
+    const { database, release } = ready(await file.open())
+    try {
+      // DuckDB rounds the limit in the text of the setting, so another instance gives the expected text.
+      expect(await database.query(setting)).toEqual((await connection.runAndReadAll(setting)).getRowObjectsJson())
+    } finally {
+      release()
+      connection.closeSync()
+      limited.closeSync()
+    }
   })
 })
 

@@ -34,12 +34,3 @@ export function selectedText(ids: readonly string[]): string | null {
 export function readSelected(stored: StoredTexts, view: View): string[] {
   return parseSelected(stored.read(SELECTED_KEY[view]))
 }
-
-/**
- * Stores the ids of the selected rows of a view.
- *
- * @returns `false` if the browser did not store the ids, for example because the ids do not fit in the storage. The selected rows of the view are then the rows from before.
- */
-export function writeSelected(stored: StoredTexts, view: View, ids: readonly string[]): boolean {
-  return stored.write(SELECTED_KEY[view], selectedText(ids))
-}

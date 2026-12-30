@@ -4,8 +4,8 @@ import { conditions } from "../../app/search/_example"
 import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedPatientRows, expectedSampleRows, matching } from "../../app/search/_model"
 import type { Conditions, DataTypeMode, View } from "../../app/search/conditions"
 
-import { ALL_PATIENTS, ALL_SAMPLES, CONFIG, SAMPLES, count } from "./_data"
-import { chip, chipTexts, choicesOf, clearAll, columnTexts, condition, conditionCount, conditionsPane, openScreen, paneScroller, paneShade, scrolledDown, shownRows, treeButton, viewLink, wheelOver, type Choice } from "./_screen"
+import { ALL_SAMPLES, CONFIG, SAMPLES, count } from "./_data"
+import { chip, chipTexts, choicesOf, clearAll, columnTexts, condition, conditionCount, conditionsPane, expectCounts, openScreen, paneScroller, paneShade, scrolledDown, shownRows, treeButton, viewLink, wheelOver, type Choice } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
 
@@ -27,12 +27,6 @@ function fieldChoices(view: View, searched: Conditions, fieldId: string): Choice
 function dataTypeChoices(view: View, searched: Conditions, ids: readonly string[], labels: readonly string[]): Choice[] {
   const counts = expectedDataTypeCounts(CONFIG, SAMPLES, view, searched)
   return ids.map((id, index) => ({ text: labels[index] ?? "", count: count(counts.get(id) ?? -1), checked: searched.dataTypes.ids.includes(id) }))
-}
-
-async function expectCounts(page: Page, searched: Conditions): Promise<void> {
-  const expected = expectedCounts(SAMPLES, "patients", searched)
-  await expect(page.getByText(`${count(expected.patients)} / ${count(ALL_PATIENTS)} patients`)).toBeVisible()
-  await expect(page.getByText(`${count(expected.samples)} / ${count(ALL_SAMPLES)} samples`)).toBeVisible()
 }
 
 /** The query of the URL of the page, with the characters of the conditions as text. */
@@ -115,7 +109,7 @@ test("the Conditions pane scrolls in its place, and stays there after a change o
   await other.scrollIntoViewIfNeeded()
   const before = await scrolledDown(pane)
   expect(before).toBeGreaterThan(0)
-  // The pane scrolls, and the window does not: the counts above the table stay in sight.
+  // The conditions scroll, and the window does not: the counts at the top of the pane stay in sight.
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   await expectCounts(page, conditions())
   await expect(page.getByText(`${count(ALL_SAMPLES)} / ${count(ALL_SAMPLES)} samples`)).toBeInViewport()

@@ -1,5 +1,5 @@
 import { dataTypeNodes, type Config } from "~/data-files/config"
-import type { DataTypeMode } from "~/search/conditions"
+import type { DataTypeMode, View } from "~/search/conditions"
 
 /** The name of a field or of a data type in the views. A label can be empty, and a name needs a text. */
 export function labelOf(item: { id: string, label: string } | undefined, id: string): string {
@@ -31,3 +31,6 @@ export const MODE_NAMES: readonly { mode: DataTypeMode, name: string, meaning: s
   { mode: "patient", name: "All in one patient", meaning: "A sample matches if the sample has a selected data type, and the samples of its patient have all selected data types together." },
   { mode: "any", name: "Any", meaning: "A sample matches if the sample has at least one selected data type." },
 ]
+
+/** The words for the rows of a view: the word for one row, and the word for another number of rows. */
+export const UNITS = { patients: ["patient", "patients"], samples: ["sample", "samples"] } as const satisfies Record<View, readonly [string, string]>

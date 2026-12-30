@@ -5,11 +5,11 @@ import { join } from "node:path"
 
 import type { Write } from "../data-files/validate.server"
 
-import { ExportError, baseAddress, configDocument, documents } from "./search.server"
+import { ExportError, baseAddress, configDocument, documents, isRecord } from "./search.server"
 
 /** The names of the two files that the command writes into the output directory. */
-export const CONFIG_FILE = "config.json"
-export const ENTRY_FILE = "data.jsonl"
+const CONFIG_FILE = "config.json"
+const ENTRY_FILE = "data.jsonl"
 
 /** The number of data entries that the command reads with one request, and keeps in memory. */
 const PAGE_SIZE = 1000
@@ -114,10 +114,6 @@ function withoutForm(document: Record<string, unknown>): Record<string, unknown>
     return rest
   })
   return { ...document, filter: { ...filter, fields } }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 /** Runs a step that writes to the file system, and reports a failure of the file system as a failure of the export. */

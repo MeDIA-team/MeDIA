@@ -19,9 +19,7 @@ export function duckdbOptions(memoryBytes: number, processors: number): Record<s
 }
 
 /** The memory that the process can use: the limit of the container, or the memory of the machine. */
-export function usableMemory(): number {
-  const limit = process.constrainedMemory()
-  const total = totalmem()
+export function usableMemory(limit = process.constrainedMemory(), total = totalmem()): number {
   return limit > 0 && limit < total ? limit : total
 }
 

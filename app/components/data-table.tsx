@@ -17,9 +17,10 @@ import { STALE } from "./stale"
 import { SHADE, useScrollReach } from "./use-scroll-reach"
 
 /** The largest number of values that a cell shows without a step of the reader. */
-export const SHOWN_VALUES = 3
+const SHOWN_VALUES = 3
 
-const MATCHING_SAMPLES: SortKey = { kind: "matchingSamples" }
+/** The sort key of the number of matching samples of a patient. */
+export const MATCHING_SAMPLES: SortKey = { kind: "matchingSamples" }
 
 /**
  * The header of the column of the number of matching samples, which is also the name of
@@ -163,7 +164,7 @@ export interface RowSelection {
  * the first column after the checkbox. The other columns are the chosen columns. Without
  * a chosen column, the Samples view has no column, and tells where to choose a column.
  *
- * The table scrolls in its place in the view, in both directions, so that the counts
+ * The table scrolls in its place in the view, in both directions, so that the lines
  * above the table and the pages below the table stay in sight. After the table gets the
  * rows of another request, the table shows its first row.
  *

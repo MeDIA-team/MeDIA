@@ -41,6 +41,28 @@ function patients(count: number): Record<string, unknown>[] {
   })
 }
 
+let dir: string
+let databasePath: string
+let file: DatabaseFile
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "media-view-"))
+  databasePath = join(dir, "media.duckdb")
+  file = databaseFile(databasePath)
+})
+
+afterEach(() => {
+  file.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+/** Loads the data entries into the database file of the test. */
+async function load(entries: readonly Record<string, unknown>[] = ENTRIES): Promise<void> {
+  writeFileSync(join(dir, "config.json"), JSON.stringify(CONFIG))
+  writeFileSync(join(dir, "data.jsonl"), entries.map((entry) => JSON.stringify(entry) + "\n").join(""))
+  expect(await loadFiles(join(dir, "config.json"), join(dir, "data.jsonl"), databasePath, () => undefined)).toBe(true)
+}
+
 describe("allEnded", () => {
   it("returns the results in the order of the queries", async () => {
     const slow = new Promise<string>((resolve) => setTimeout(() => {
@@ -248,27 +270,6 @@ describe("viewResult", () => {
 })
 
 describe("loadView", () => {
-  let dir: string
-  let databasePath: string
-  let file: DatabaseFile
-
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "media-view-"))
-    databasePath = join(dir, "media.duckdb")
-    file = databaseFile(databasePath)
-  })
-
-  afterEach(() => {
-    file.close()
-    rmSync(dir, { recursive: true, force: true })
-  })
-
-  async function load(entries: readonly Record<string, unknown>[] = ENTRIES): Promise<void> {
-    writeFileSync(join(dir, "config.json"), JSON.stringify(CONFIG))
-    writeFileSync(join(dir, "data.jsonl"), entries.map((entry) => JSON.stringify(entry) + "\n").join(""))
-    expect(await loadFiles(join(dir, "config.json"), join(dir, "data.jsonl"), databasePath, () => undefined)).toBe(true)
-  }
-
   it("answers with the config file, the meta fields, the state of the URL, and the result", async () => {
     await load()
     const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams("v.sex=male&s.size=10"), NO_COLUMNS)
@@ -411,27 +412,6 @@ describe("loadView", () => {
 })
 
 describe("loadValues", () => {
-  let dir: string
-  let databasePath: string
-  let file: DatabaseFile
-
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "media-values-"))
-    databasePath = join(dir, "media.duckdb")
-    file = databaseFile(databasePath)
-  })
-
-  afterEach(() => {
-    file.close()
-    rmSync(dir, { recursive: true, force: true })
-  })
-
-  async function load(entries: readonly Record<string, unknown>[] = ENTRIES): Promise<void> {
-    writeFileSync(join(dir, "config.json"), JSON.stringify(CONFIG))
-    writeFileSync(join(dir, "data.jsonl"), entries.map((entry) => JSON.stringify(entry) + "\n").join(""))
-    expect(await loadFiles(join(dir, "config.json"), join(dir, "data.jsonl"), databasePath, () => undefined)).toBe(true)
-  }
-
   const request = (query: string, selectedPatients: readonly string[] = []) => loadValues(file, new URLSearchParams(query), { selectedPatients })
 
   it("answers with the values of the field that contain the text, and with the counts for the view and the conditions of the URL", async () => {
@@ -499,27 +479,6 @@ describe("loadValues", () => {
 })
 
 describe("loadMatchingIds", () => {
-  let dir: string
-  let databasePath: string
-  let file: DatabaseFile
-
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "media-ids-"))
-    databasePath = join(dir, "media.duckdb")
-    file = databaseFile(databasePath)
-  })
-
-  afterEach(() => {
-    file.close()
-    rmSync(dir, { recursive: true, force: true })
-  })
-
-  async function load(entries: readonly Record<string, unknown>[] = ENTRIES): Promise<void> {
-    writeFileSync(join(dir, "config.json"), JSON.stringify(CONFIG))
-    writeFileSync(join(dir, "data.jsonl"), entries.map((entry) => JSON.stringify(entry) + "\n").join(""))
-    expect(await loadFiles(join(dir, "config.json"), join(dir, "data.jsonl"), databasePath, () => undefined)).toBe(true)
-  }
-
   const request = (view: View, query: string, selectedPatients: readonly string[] = []) => loadMatchingIds(file, view, new URLSearchParams(query), { selectedPatients })
 
   it("answers with the ids of every row of the view that matches the conditions of the URL: patients for the Patients view, and samples for the Samples view", async () => {
@@ -559,27 +518,6 @@ describe("loadMatchingIds", () => {
 })
 
 describe("loadTsv", () => {
-  let dir: string
-  let databasePath: string
-  let file: DatabaseFile
-
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "media-tsv-"))
-    databasePath = join(dir, "media.duckdb")
-    file = databaseFile(databasePath)
-  })
-
-  afterEach(() => {
-    file.close()
-    rmSync(dir, { recursive: true, force: true })
-  })
-
-  async function load(entries: readonly Record<string, unknown>[] = ENTRIES): Promise<void> {
-    writeFileSync(join(dir, "config.json"), JSON.stringify(CONFIG))
-    writeFileSync(join(dir, "data.jsonl"), entries.map((entry) => JSON.stringify(entry) + "\n").join(""))
-    expect(await loadFiles(join(dir, "config.json"), join(dir, "data.jsonl"), databasePath, () => undefined)).toBe(true)
-  }
-
   /** The body of a request for all matching rows of a browser without stored columns, changed in the given parts. */
   const body = (changed: Partial<TsvBody> = {}): TsvBody => ({ columns: null, selectedPatients: [], rows: null, time: "2026-12-30T093005", ...changed })
 
@@ -725,8 +663,8 @@ describe("loadTsv", () => {
     expect(first.startsWith("\uFEFFsampleId\nS0000\n")).toBe(true)
     // The first part does not have every row.
     expect(first.endsWith("\nS4999\n")).toBe(false)
-    await settled()
-    expect(database.parts()).toBe(2)
+    // The read of the first part starts the read of the second part from the database file.
+    await expect.poll(database.parts).toBe(2)
     await settled()
     expect(database.parts()).toBe(2)
     expect(database.releases()).toBe(0)

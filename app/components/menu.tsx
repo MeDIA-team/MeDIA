@@ -14,7 +14,7 @@ import { Icon } from "./icon"
  *
  * @returns The ref of the `details` element.
  */
-export function useDismissible() {
+function useDismissible() {
   const box = useRef<HTMLDetailsElement>(null)
   const { key } = useLocation()
 

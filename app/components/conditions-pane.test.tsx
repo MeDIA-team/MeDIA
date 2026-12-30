@@ -7,7 +7,7 @@ import type { View } from "~/search/conditions"
 import { readState, type UrlState } from "~/search/state"
 import type { FieldCounts, ValueCounts } from "~/search/view.server"
 
-import { buttonsIn, checkboxesIn, groupOf, headingLineOf, hrefOfLabel, hrefOfLink, linksIn, radiosIn, render, textOf } from "./_render"
+import { buttonsIn, checkboxesIn, chipTextsIn, groupOf, headingLineOf, hrefOfLabel, hrefOfLink, linksIn, radiosIn, render, textOf } from "./_render"
 import { ConditionsPane, FIRST_VALUES } from "./conditions-pane"
 import { TreeMark } from "./tree-mark"
 
@@ -50,13 +50,6 @@ function pane(query = "", valueCounts: ValueCounts = VALUE_COUNTS, view: View = 
 /** The HTML of the pane before its first section: the title, and the chips of the conditions. */
 function topOf(html: string): string {
   return html.split(/(?=<div role="group" aria-labelledby=)/)[0] ?? ""
-}
-
-/** The texts of the chips of the conditions, in the order of the pane: the name of the field, and the values. */
-function chipTexts(html: string): string[] {
-  const list = /<ul aria-label="Conditions of the result"[^>]*>(.*?)<\/ul>/s.exec(html)?.[1] ?? ""
-  const part = (content: string, name: string): string => textOf(new RegExp(`<span data-chip="${name}"[^>]*>(.*?)</span>(?=<svg|<span class="flex)`, "s").exec(content)?.[1] ?? "")
-  return [...list.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, content = ""]) => `${part(content, "field")}: ${part(content, "value")}`)
 }
 
 /** The HTML of the line of the title of the pane. */
@@ -118,8 +111,8 @@ describe("the counts of the result", () => {
 describe("the chips of the conditions", () => {
   it("are at the top of the pane, before the first section, one chip for each field with a condition", () => {
     const html = pane("v.sex=male&v.sex=female&min.age=20&dt=bloodTest&s.page=5")
-    expect(chipTexts(topOf(html))).toEqual(["Data type: Blood test", "Sex: female, male", "Age: from 20"])
-    expect(chipTexts(html)).toEqual(chipTexts(topOf(html)))
+    expect(chipTextsIn(topOf(html))).toEqual(["Data type: Blood test", "Sex: female, male", "Age: from 20"])
+    expect(chipTextsIn(html)).toEqual(chipTextsIn(topOf(html)))
   })
 
   it("have a link that removes the condition of the chip, and that keeps the other conditions", () => {
@@ -151,12 +144,12 @@ describe("the chips of the conditions", () => {
 
   it("show the condition on the selected patients in the Samples view, and the link that removes every condition also removes this condition", () => {
     const html = pane("v.sex=male&selected=1", VALUE_COUNTS, "samples", CONFIG, 5)
-    expect(chipTexts(html)).toEqual(["Selected patients: 5", "Sex: male"])
+    expect(chipTextsIn(html)).toEqual(["Selected patients: 5", "Sex: male"])
     expect(hrefOfLabel(html, "Remove the condition of Selected patients")).toBe("/samples?v.sex=male")
     expect(hrefOfLink(topOf(html), "Clear all")).toBe("/samples")
     // The condition alone has a chip, so that a person sees why the view has only a part of the samples.
-    expect(chipTexts(pane("selected=1", VALUE_COUNTS, "samples", CONFIG, 0))).toEqual(["Selected patients: 0"])
-    expect(chipTexts(pane("selected=1", VALUE_COUNTS, "patients", CONFIG, 5))).toEqual([])
+    expect(chipTextsIn(pane("selected=1", VALUE_COUNTS, "samples", CONFIG, 0))).toEqual(["Selected patients: 0"])
+    expect(chipTextsIn(pane("selected=1", VALUE_COUNTS, "patients", CONFIG, 5))).toEqual([])
   })
 })
 

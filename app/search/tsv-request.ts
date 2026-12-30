@@ -3,7 +3,7 @@ import { browserTexts, type StoredTexts } from "../browser-storage"
 import type { View } from "./conditions"
 import { readColumns } from "./stored-columns"
 import { readSelected } from "./stored-selection"
-import { readViewBody, type ViewBody } from "./view-request"
+import { isTexts, readViewBody, type ViewBody } from "./view-request"
 
 /**
  * The name of the field of the form that has the body of a request for a TSV export, as
@@ -60,7 +60,7 @@ export function readTsvBody(value: unknown): TsvBody | null {
   const body = readViewBody(value)
   if (body === null) return null
   const { rows = null, time } = value as { rows?: unknown, time?: unknown }
-  if (rows !== null && !(Array.isArray(rows) && rows.every((id) => typeof id === "string"))) return null
+  if (rows !== null && !isTexts(rows)) return null
   if (typeof time !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}$/.test(time)) return null
   return { ...body, rows, time }
 }

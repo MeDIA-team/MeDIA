@@ -2,7 +2,7 @@ import { Ajv, type ErrorObject } from "ajv"
 
 import schema from "../config.schema.json"
 
-import { KEY_FIELD_IDS, dataTypeNodes, type Config } from "./config"
+import { KEY_FIELD_IDS, dataTypeIds, dataTypeNodes, type Config } from "./config"
 
 const matchesSchema = new Ajv({ allErrors: true }).compile(schema)
 
@@ -36,8 +36,7 @@ export function checkConfig(value: unknown): string[] {
   }
   // A group of data types is not a column of the TSV export, so the rule is only for the data types.
   const fieldIds = new Set(fields.map((field) => field.id))
-  const dataTypeIds = new Set(nodes.filter((node) => node.child === undefined).map((node) => node.id))
-  for (const id of dataTypeIds) {
+  for (const id of new Set(dataTypeIds(config))) {
     if (fieldIds.has(id)) errors.push(`The id "${id}" is in filter.fields and in selector.dataType.`)
   }
   return errors

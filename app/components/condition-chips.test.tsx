@@ -4,7 +4,7 @@ import { exampleConfig } from "~/data-files/_config"
 import type { View } from "~/search/conditions"
 import { readState, type UrlState } from "~/search/state"
 
-import { hrefOfLabel, iconsIn, linksIn, render, textOf } from "./_render"
+import { chipTextsIn, hrefOfLabel, iconsIn, linksIn, render } from "./_render"
 import { CHIP_VALUES, ConditionChips, chipsOf } from "./condition-chips"
 
 const CONFIG = exampleConfig()
@@ -17,12 +17,6 @@ function stateOf(query: string): UrlState {
 
 function chips(query: string, view: View = "patients", selectedPatients = 0): string {
   return render(<ConditionChips chips={chipsOf(view, CONFIG, stateOf(query), selectedPatients)} />, `/${view}`)
-}
-
-/** The text of each chip, in the order of the HTML: the name of the field, and the values. */
-function chipTexts(html: string): string[] {
-  const part = (content: string, name: string): string => textOf(new RegExp(`<span data-chip="${name}"[^>]*>(.*?)</span>(?=<svg|<span class="flex)`, "s").exec(content)?.[1] ?? "")
-  return [...html.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, content = ""]) => `${part(content, "field")}: ${part(content, "value")}`)
 }
 
 describe("chipsOf", () => {
@@ -85,7 +79,7 @@ describe("ConditionChips", () => {
 
   it("shows the name and the values of each condition, with a link that removes the condition", () => {
     const html = chips("v.sex=male&v.sex=female&min.age=20&p.page=5")
-    expect(chipTexts(html)).toEqual(["Sex: female, male", "Age: from 20"])
+    expect(chipTextsIn(html)).toEqual(["Sex: female, male", "Age: from 20"])
     expect(hrefOfLabel(html, "Remove the condition of Sex")).toBe("/patients?min.age=20")
     expect(hrefOfLabel(html, "Remove the condition of Age")).toBe("/patients?v.sex=female&v.sex=male")
     expect(linksIn(html)).toHaveLength(2)
@@ -101,8 +95,8 @@ describe("ConditionChips", () => {
   })
 
   it("has the mode of two data types or more before the values, and not in the name of the field", () => {
-    expect(chipTexts(chips("dt=bloodTest&dt=16sSequencing&mode=patient"))).toEqual(["Data type: All in one patient: 16S Sequencing, Blood test"])
-    expect(chipTexts(chips("dt=bloodTest&mode=patient"))).toEqual(["Data type: Blood test"])
+    expect(chipTextsIn(chips("dt=bloodTest&dt=16sSequencing&mode=patient"))).toEqual(["Data type: All in one patient: 16S Sequencing, Blood test"])
+    expect(chipTextsIn(chips("dt=bloodTest&mode=patient"))).toEqual(["Data type: Blood test"])
     expect(chips("dt=bloodTest&dt=16sSequencing&mode=patient")).toContain("title=\"Data type: All in one patient: 16S Sequencing, Blood test\"")
   })
 
@@ -112,25 +106,25 @@ describe("ConditionChips", () => {
 
   it("shows the condition on the selected patients in the Samples view, with a link that removes only this condition", () => {
     const html = chips("v.sex=male&selected=1", "samples", 5)
-    expect(chipTexts(html)).toEqual(["Selected patients: 5", "Sex: male"])
+    expect(chipTextsIn(html)).toEqual(["Selected patients: 5", "Sex: male"])
     expect(hrefOfLabel(html, "Remove the condition of Selected patients")).toBe("/samples?v.sex=male")
     expect(hrefOfLabel(html, "Remove the condition of Sex")).toBe("/samples?selected=1")
     // The condition alone has a chip, so that a person sees why the view has only a part of the samples.
-    expect(chipTexts(chips("selected=1", "samples", 0))).toEqual(["Selected patients: 0"])
+    expect(chipTextsIn(chips("selected=1", "samples", 0))).toEqual(["Selected patients: 0"])
     expect(chips("selected=1", "patients", 5)).toBe("")
   })
 
   it("shows the first values of a condition with many values, the number of the other values, and every value in the title", () => {
     expect(CHIP_VALUES).toBe(3)
     const html = chips("v.patientId=P1&v.patientId=P2&v.patientId=P3&v.patientId=P4&v.patientId=P5")
-    expect(chipTexts(html)).toEqual(["Patient ID: P1, P2, P3 +2"])
+    expect(chipTextsIn(html)).toEqual(["Patient ID: P1, P2, P3 +2"])
     expect(html).toContain("title=\"Patient ID: P1, P2, P3, P4, P5\"")
-    expect(chipTexts(chips("v.patientId=P1&v.patientId=P2&v.patientId=P3"))).toEqual(["Patient ID: P1, P2, P3"])
+    expect(chipTextsIn(chips("v.patientId=P1&v.patientId=P2&v.patientId=P3"))).toEqual(["Patient ID: P1, P2, P3"])
   })
 
   it("shows a value with a character of HTML as text", () => {
     const html = chips("v.sex=%3Cb%3E%26")
-    expect(chipTexts(html)).toEqual(["Sex: <b>&"])
+    expect(chipTextsIn(html)).toEqual(["Sex: <b>&"])
     expect(html).not.toContain("<b>")
   })
 })

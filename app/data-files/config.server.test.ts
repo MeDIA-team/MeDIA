@@ -94,6 +94,66 @@ describe("checkConfig", () => {
       changed((config) => { Object.assign(config.selector.dataType[1] ?? {}, { id: "" }) }),
       ["selector.dataType[1].id is empty."],
     ],
+    [
+      "no selector",
+      changed((config) => { Reflect.deleteProperty(config, "selector") }),
+      ["The config file has no \"selector\"."],
+    ],
+    [
+      "no filter.fields",
+      changed((config) => { Reflect.deleteProperty(config.filter, "fields") }),
+      ["filter has no \"fields\"."],
+    ],
+    [
+      "an unknown key in filter",
+      changed((config) => { config.filter.field = [] }),
+      ["filter has the unknown key \"field\"."],
+    ],
+    [
+      "no selector.dataType",
+      changed((config) => { Reflect.deleteProperty(config.selector, "dataType") }),
+      ["selector has no \"dataType\"."],
+    ],
+    [
+      "an unknown key in selector",
+      changed((config) => { config.selector.dataTypes = [] }),
+      ["selector has the unknown key \"dataTypes\"."],
+    ],
+    [
+      "a selector.dataAvailabilityLabel that is not a string",
+      changed((config) => { config.selector.dataAvailabilityLabel = null }),
+      ["selector.dataAvailabilityLabel is not a string."],
+    ],
+    [
+      "a field without an id",
+      changed((config) => { delete config.filter.fields[3]?.id }),
+      ["filter.fields[3] has no \"id\"."],
+    ],
+    [
+      "a field without a type",
+      changed((config) => { delete config.filter.fields[3]?.type }),
+      ["filter.fields[3] has no \"type\"."],
+    ],
+    [
+      "a field with a label that is not a string",
+      changed((config) => { Object.assign(config.filter.fields[3] ?? {}, { label: 3 }) }),
+      ["filter.fields[3].label is not a string."],
+    ],
+    [
+      "a data type without an id in a group",
+      changed((config) => { delete config.selector.dataType[0]?.child?.[1]?.id }),
+      ["selector.dataType[0].child[1] has no \"id\"."],
+    ],
+    [
+      "a data type without a label",
+      changed((config) => { delete config.selector.dataType[1]?.label }),
+      ["selector.dataType[1] has no \"label\"."],
+    ],
+    [
+      "a data type with a label that is not a string",
+      changed((config) => { Object.assign(config.selector.dataType[1] ?? {}, { label: null }) }),
+      ["selector.dataType[1].label is not a string."],
+    ],
   ])("reports %s", (_name, config, errors) => {
     expect(checkConfig(config)).toEqual(errors)
   })

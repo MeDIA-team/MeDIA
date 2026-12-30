@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -31,10 +31,12 @@ afterEach(() => {
  * Runs the script in a directory of the test. The script writes the database file below
  * the directory in which the script runs, and `npm run` runs a script in the directory
  * of `package.json`. Therefore, `npm run data:load` would replace the data of the developer.
+ *
+ * @param before Shell code that runs before the script, in the same process.
  */
-function run(args: string[]): Promise<{ status: number, stdout: string, stderr: string }> {
+function run(args: string[], before = ""): Promise<{ status: number, stdout: string, stderr: string }> {
   return new Promise((resolve) => {
-    execFile(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "scripts/data-load.ts"), ...args], { cwd: dir }, (error, stdout, stderr) => {
+    execFile("sh", ["-c", `${before}exec "$@"`, "sh", join(ROOT, "node_modules/.bin/tsx"), join(ROOT, "scripts/data-load.ts"), ...args], { cwd: dir }, (error, stdout, stderr) => {
       resolve({ status: error === null ? 0 : Number(error.code), stdout, stderr })
     })
   })
@@ -70,5 +72,27 @@ describe("the data:load script", () => {
   ])("ends with the status 1 and writes the usage for %s", async (_name, args) => {
     expect(await run(args)).toEqual({ status: 1, stdout: "", stderr: "Usage: npm run data:load -- <config file> <entry file>\n" })
     expect(existsSync(join(dir, "data"))).toBe(false)
+  })
+
+  it("ends with the status 1 and writes the reason if the script cannot replace the database file", async () => {
+    // A directory with a file cannot be replaced with a file.
+    mkdirSync(join(dir, "data/media.duckdb/file"), { recursive: true })
+    const result = await run(["config.json", "data.jsonl"])
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe("The two files have no error: 2 data entries, 2 samples, 2 patients.\n")
+    expect(result.stderr).toMatch(/\nThe load failed\. The command did not change data\/media\.duckdb\.\n$/)
+  })
+
+  it("does not change the database file if the script cannot write every row of the new database file", async () => {
+    expect((await run(["config.json", "data.jsonl"])).status).toBe(0)
+    const before = readFileSync(join(dir, "data/media.duckdb"))
+    const entries = Array.from({ length: 30000 }, (_, index) => JSON.stringify({ patientId: `P${index}`, sampleId: `S${index}`, dataType: "bloodTest", note: `${index * 7919}` }) + "\n")
+    writeFileSync(join(dir, "data.jsonl"), entries.join(""))
+    // The operating system refuses a write after the first 500 blocks of a file, as on a disk without free space.
+    const result = await run(["config.json", "data.jsonl"], "ulimit -f 500; ")
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("The load failed. The command did not change data/media.duckdb.\n")
+    expect(readFileSync(join(dir, "data/media.duckdb")).equals(before)).toBe(true)
+    expect(readdirSync(join(dir, "data"))).toEqual(["media.duckdb"])
   })
 })

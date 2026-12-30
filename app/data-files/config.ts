@@ -26,3 +26,8 @@ export const KEY_FIELD_IDS = ["patientId", "sampleId", "dataType"] as const
 export function dataTypeNodes(tree: readonly DataTypeNode[]): DataTypeNode[] {
   return tree.flatMap((node) => [node, ...dataTypeNodes(node.child ?? [])])
 }
+
+/** The `id` values of the data types of the config file, without the groups, in the order of the tree. */
+export function dataTypeIds(config: Config): string[] {
+  return dataTypeNodes(config.selector.dataType).filter((node) => node.child === undefined).map((node) => node.id)
+}

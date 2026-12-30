@@ -5,7 +5,6 @@ import type { Config } from "../data-files/config"
 
 import {
   allColumns,
-  checkState,
   chosenColumns,
   columnFields,
   columnToken,
@@ -14,8 +13,6 @@ import {
   pressed,
   readToken,
   sameColumns,
-  shownCount,
-  sortAfter,
   tokensOf,
   type MetaFields,
 } from "./columns"
@@ -44,7 +41,6 @@ const ALL: Column[] = [
   available("bloodTest"),
   meta("bloodTest", "IgE"),
 ]
-const SEQUENCING = [available("16sSequencing"), meta("16sSequencing", "filepath"), meta("16sSequencing", "library")]
 
 describe("columnToken", () => {
   it("writes a text for each kind of column and for the number of matching samples", () => {
@@ -202,69 +198,8 @@ describe("sameColumns", () => {
   })
 })
 
-describe("checkState", () => {
-  it("is on for a checkbox with all its columns in the table, off with none, and mixed with a part", () => {
-    expect(checkState([field("age"), ...SEQUENCING], SEQUENCING)).toBe("on")
-    expect(checkState([field("age")], SEQUENCING)).toBe("off")
-    expect(checkState([], SEQUENCING)).toBe("off")
-    expect(checkState([meta("16sSequencing", "library")], SEQUENCING)).toBe("mixed")
-    expect(checkState(SEQUENCING.slice(0, 2), SEQUENCING)).toBe("mixed")
-  })
-
-  it("is on or off for the checkbox of one column", () => {
-    expect(checkState(ALL, [field("age")])).toBe("on")
-    expect(checkState([available("age")], [field("age")])).toBe("off")
-  })
-
-  it("is off for a checkbox without a column", () => {
-    expect(checkState(ALL, [])).toBe("off")
-  })
-
-  it("counts the columns of the checkbox that the table shows", () => {
-    expect(shownCount([field("age"), ...SEQUENCING.slice(1)], SEQUENCING)).toBe(2)
-    expect(shownCount([], SEQUENCING)).toBe(0)
-    expect(shownCount(ALL, SEQUENCING)).toBe(3)
-  })
-})
-
 describe("pressed", () => {
-  it("shows every column of a checkbox that is off, in the order of the columns of a table", () => {
-    expect(pressed(ALL, [field("age"), available("bloodTest")], SEQUENCING)).toEqual([field("age"), ...SEQUENCING, available("bloodTest")])
-    expect(pressed(ALL, [], [field("sex")])).toEqual([field("sex")])
-  })
-
-  it("shows every column of a checkbox that is mixed, and does not remove the columns of the mix", () => {
-    expect(pressed(ALL, [meta("16sSequencing", "library"), field("age")], SEQUENCING)).toEqual([field("age"), ...SEQUENCING])
-  })
-
-  it("removes every column of a checkbox that is on, and keeps the other columns", () => {
-    expect(pressed(ALL, [field("age"), ...SEQUENCING, available("bloodTest")], SEQUENCING)).toEqual([field("age"), available("bloodTest")])
-    expect(pressed(ALL, [field("age"), field("sex")], [field("age")])).toEqual([field("sex")])
-    expect(pressed(ALL, [field("age")], [field("age")])).toEqual([])
-  })
-
   it("does not keep a column that the data do not have", () => {
     expect(pressed(ALL, [field("height"), field("age")], [field("sex")])).toEqual([field("sex"), field("age")])
-  })
-})
-
-describe("sortAfter", () => {
-  const byAge = { by: field("age"), descending: true }
-
-  it("keeps the sort order by a column that the table shows", () => {
-    expect(sortAfter([field("sex"), field("age")], byAge)).toBe(byAge)
-    expect(sortAfter([], null)).toBeNull()
-  })
-
-  it("is the default order if the table does not show the column of the sort order any more", () => {
-    expect(sortAfter([field("sex")], byAge)).toBeNull()
-    expect(sortAfter([], byAge)).toBeNull()
-    expect(sortAfter([available("age")], byAge)).toBeNull()
-    expect(sortAfter([meta("16sSequencing", "library")], { by: meta("16sSequencing", "filepath"), descending: false })).toBeNull()
-  })
-
-  it("keeps the sort order by the number of matching samples, which is not a chosen column", () => {
-    const byMatching = { by: { kind: "matchingSamples" as const }, descending: false }
-    expect(sortAfter([], byMatching)).toBe(byMatching)
   })
 })

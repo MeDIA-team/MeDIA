@@ -33,7 +33,8 @@ export interface ViewBody extends SelectionBody {
   columns: readonly string[] | null
 }
 
-function isTexts(value: unknown): value is string[] {
+/** Whether the value of a body is a list of texts. */
+export function isTexts(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string")
 }
 
@@ -71,7 +72,7 @@ export async function bodyOf(request: Request): Promise<unknown> {
  * the address of the page. A browser refuses a `fetch` request to an address with the
  * two values. The origin of a page never has the two values.
  */
-export function requestAddress(href: string): string {
+function requestAddress(href: string): string {
   return new URL(href, window.location.origin).href
 }
 

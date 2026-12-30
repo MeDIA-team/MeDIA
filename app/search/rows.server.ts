@@ -1,8 +1,8 @@
-import type { Config } from "../data-files/config"
+import { dataTypeIds, type Config } from "../data-files/config"
 import type { Database, Row } from "../database/open.server"
 
 import type { Column, Conditions, Sort, View } from "./conditions"
-import { dataTypeIds, matchedSamples, tableColumn } from "./matched.server"
+import { matchedSamples, tableColumn } from "./matched.server"
 import { createParameters, type Parameters } from "./parameters.server"
 
 /**

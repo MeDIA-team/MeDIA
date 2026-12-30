@@ -147,3 +147,17 @@ export function reasonIn(html: string): string | null {
 export function headingLineOf(group: string): string {
   return /^<div role="group"[^>]*><div[^>]*>(.*?)<\/div>/s.exec(group)?.[1] ?? ""
 }
+
+/** The value of an attribute of the first element with the tag, or `undefined` for an element without the attribute. */
+export function attributeOf(html: string, tag: string, name: string): string | undefined {
+  const attributes = new RegExp(`<${tag}\\b([^>]*)>`).exec(html)?.[1] ?? ""
+  const value = new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1]
+  return value === undefined ? undefined : decode(value)
+}
+
+/** The texts of the chips of the conditions, in the order of the HTML: the name of the field, and the values. */
+export function chipTextsIn(html: string): string[] {
+  const list = /<ul aria-label="Conditions of the result"[^>]*>(.*?)<\/ul>/s.exec(html)?.[1] ?? ""
+  const part = (content: string, name: string): string => textOf(new RegExp(`<span data-chip="${name}"[^>]*>(.*?)</span>(?=<svg|<span class="flex)`, "s").exec(content)?.[1] ?? "")
+  return [...list.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map(([, content = ""]) => `${part(content, "field")}: ${part(content, "value")}`)
+}

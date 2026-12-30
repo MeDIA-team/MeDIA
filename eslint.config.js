@@ -46,11 +46,6 @@ export default defineConfig([
       "@typescript-eslint/restrict-template-expressions": ["error", {
         allowNumber: true,
       }],
-      // A loader throws a `Response` for a redirect and for a 404, so that the code
-      // after the throw does not run.
-      "@typescript-eslint/only-throw-error": ["error", {
-        allow: [{ from: "lib", name: "Response" }],
-      }],
       // With `verbatimModuleSyntax`, TypeScript emits `import { type X } from "m"` as
       // `import {} from "m"`, and the script loads `m` for nothing.
       "@typescript-eslint/no-import-type-side-effects": "error",

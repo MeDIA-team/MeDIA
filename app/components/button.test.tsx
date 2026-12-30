@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest"
 
-import { buttonsIn, iconsIn, linksIn, reasonIn, render, textOf } from "./_render"
+import { attributeOf, buttonsIn, iconsIn, linksIn, reasonIn, render, textOf } from "./_render"
 import { Button, ButtonLink, MORE, buttonClass, segmentClass } from "./button"
 import { Icon } from "./icon"
-
-/** The value of an attribute of the first element with the tag, or `undefined` for an element without the attribute. */
-function attributeOf(html: string, tag: string, name: string): string | undefined {
-  const attributes = new RegExp(`<${tag}\\b([^>]*)>`).exec(html)?.[1] ?? ""
-  return new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1]
-}
 
 describe("buttonClass", () => {
   it("has a line in the color of the view for each look, and the color of the view fills only the look fill", () => {
@@ -106,12 +100,9 @@ describe("Button", () => {
     expect(reason(render(<Button disabled="A reason." reasonAt="right">Export</Button>))).not.toContain("left-0")
   })
 
-  it("has the name of a button without a text, and tells whether the part of the button is open", () => {
-    const html = render(<Button icon="x" label="Remove" expanded={false} />)
+  it("has the label as the name of a button without a text", () => {
+    const html = render(<Button icon="x" label="Remove" />)
     expect(buttonsIn(html)).toEqual([{ text: "Remove", enabled: true, icons: ["x"] }])
-    expect(attributeOf(html, "button", "aria-expanded")).toBe("false")
-    expect(attributeOf(render(<Button expanded>2 more</Button>), "button", "aria-expanded")).toBe("true")
-    expect(attributeOf(render(<Button>2 more</Button>), "button", "aria-expanded")).toBeUndefined()
   })
 })
 

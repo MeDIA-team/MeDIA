@@ -190,7 +190,7 @@ test("the Samples view saves a file with the selected samples, in the default or
   expect(sentBody(request)).toMatchObject({ selectedPatients: [], rows: selected })
 })
 
-test("a press while the view moves to other conditions exports the rows of the conditions that the view shows above the table", async ({ page }) => {
+test("a press while the view moves to other conditions exports the rows of the conditions that the chips show", async ({ page }) => {
   let delayed = 0
   await page.route((url) => url.pathname === "/result/samples" && url.search.includes("v.sex"), async (route) => {
     delayed += 1

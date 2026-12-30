@@ -5,8 +5,7 @@ import { TSV_FIELD, TSV_FRAME, reportTsvProblem, type TsvBody, type TsvRows } fr
 
 import { Button } from "./button"
 import { formatCount } from "./counts"
-
-const UNITS = { patients: ["patient", "patients"], samples: ["sample", "samples"] } as const satisfies Record<View, readonly [string, string]>
+import { UNITS } from "./labels"
 
 /** The text of a button that exports rows of a view, for example `Export TSV (5 selected patients)`. */
 export function exportText(view: View, rows: TsvRows, count: number): string {

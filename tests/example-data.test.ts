@@ -21,7 +21,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-/** Runs the script in the way that the documents describe. */
+/** Runs the script with `npx tsx` at the root of the repository. */
 function run(args: string[]): Promise<{ status: number, stdout: string, stderr: string }> {
   return new Promise((resolve) => {
     execFile("npx", ["tsx", "tests/example-data.ts", ...args], { cwd: ROOT }, (error, stdout, stderr) => {

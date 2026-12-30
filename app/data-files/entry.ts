@@ -1,4 +1,4 @@
-import { KEY_FIELD_IDS, dataTypeNodes, type Config, type FieldType } from "./config"
+import { KEY_FIELD_IDS, dataTypeIds, dataTypeNodes, type Config, type FieldType } from "./config"
 
 /** What the check of a data entry needs from the config file. */
 export interface EntryRules {
@@ -12,11 +12,10 @@ export interface EntryRules {
 
 export function entryRules(config: Config): EntryRules {
   const keys: readonly string[] = KEY_FIELD_IDS
-  const nodes = dataTypeNodes(config.selector.dataType)
   return {
     fieldTypes: new Map(config.filter.fields.filter((field) => !keys.includes(field.id)).map((field) => [field.id, field.type])),
-    dataTypes: new Set(nodes.filter((node) => node.child === undefined).map((node) => node.id)),
-    dataTypeGroups: new Set(nodes.filter((node) => node.child !== undefined).map((node) => node.id)),
+    dataTypes: new Set(dataTypeIds(config)),
+    dataTypeGroups: new Set(dataTypeNodes(config.selector.dataType).filter((node) => node.child !== undefined).map((node) => node.id)),
   }
 }
 

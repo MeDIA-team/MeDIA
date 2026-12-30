@@ -1,4 +1,4 @@
-import { dataTypeNodes, type Config, type Field, type FieldType } from "../data-files/config"
+import { dataTypeIds, type Config, type Field, type FieldType } from "../data-files/config"
 import { isDate } from "../data-files/entry"
 
 import { allColumns, columnToken, readToken, sortAfter, type MetaFields } from "./columns"
@@ -7,7 +7,7 @@ import { VIEWS, type Column, type Conditions, type DataTypeCondition, type DataT
 /** The numbers of rows of a page that a table offers. */
 export const PAGE_SIZES = [10, 30, 100] as const
 export type PageSize = (typeof PAGE_SIZES)[number]
-export const DEFAULT_PAGE_SIZE: PageSize = 30
+const DEFAULT_PAGE_SIZE: PageSize = 30
 
 /** The part of the table of one view that a URL has. The columns of a table are in the storage of the browser. */
 export interface TableState {
@@ -61,11 +61,6 @@ const DEFAULT_MODE: DataTypeMode = "sample"
 /** The fields that have a condition with values: the `string` fields other than `dataType`. */
 export function valueFields(config: Config): Field[] {
   return config.filter.fields.filter((field) => field.type === "string" && field.id !== "dataType")
-}
-
-/** The `id` values of the data types of the config file, without the groups, in the order of the tree. */
-function dataTypeIds(config: Config): string[] {
-  return dataTypeNodes(config.selector.dataType).filter((node) => node.child === undefined).map((node) => node.id)
 }
 
 /** The state of a URL without a query: no condition, and the default table of each view. */

@@ -5,6 +5,7 @@ import { hrefOf, withTable, type UrlState } from "~/search/state"
 
 import { formatCount } from "./counts"
 import { Icon } from "./icon"
+import { UNITS } from "./labels"
 import { STALE } from "./stale"
 
 /** The number of pages on each side of the current page that a pager links to one by one. */
@@ -46,8 +47,6 @@ export function pageWindow(page: number, lastPage: number): number[] {
 const CELL = "inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 transition-colors duration-150"
 const STEP = `${CELL} border border-view bg-white text-view hover:bg-view-tint active:bg-view-line`
 const HERE = `${CELL} border border-view bg-view font-semibold text-white`
-
-const UNITS = { patients: ["patient", "patients"], samples: ["sample", "samples"] } as const satisfies Record<View, readonly [string, string]>
 
 /**
  * The rows of the current page among all rows, and the links to the other pages of the

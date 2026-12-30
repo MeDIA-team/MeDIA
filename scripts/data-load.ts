@@ -2,10 +2,10 @@
 //
 // Usage: npm run data:load -- <config file> <entry file>
 
-import { once } from "node:events"
-
 import { loadFiles } from "../app/database/load.server"
 import { DATABASE_FILE } from "../app/database/schema"
+
+import { writeLine } from "./output"
 
 const args = process.argv.slice(2)
 const [configPath, entryPath] = args
@@ -15,11 +15,7 @@ if (configPath === undefined || entryPath === undefined || args.length !== 2) {
   process.exitCode = 1
 } else {
   try {
-    const loaded = await loadFiles(configPath, entryPath, DATABASE_FILE, async (line) => {
-      // If the reader of the output is slow, then the command waits, so that the command
-      // does not keep the lines in memory.
-      if (!process.stdout.write(`${line}\n`)) await once(process.stdout, "drain")
-    })
+    const loaded = await loadFiles(configPath, entryPath, DATABASE_FILE, writeLine)
     // The command sets the exit status and does not call `process.exit`, because
     // `process.exit` can end the process before the output reaches a pipe.
     process.exitCode = loaded ? 0 : 1

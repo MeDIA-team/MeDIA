@@ -1,4 +1,4 @@
-import { dataTypeNodes, type Config, type Field } from "../data-files/config"
+import { dataTypeIds, type Config, type Field } from "../data-files/config"
 import { isDate } from "../data-files/entry"
 import { fieldColumns } from "../database/schema"
 
@@ -26,11 +26,6 @@ export function tableColumn(config: Config, view: View, fieldId: string): TableC
   const column = fieldColumns(config).find((candidate) => candidate.field.id === fieldId)
   if (column === undefined) throw new Error(`The field ${JSON.stringify(fieldId)} has no column.`)
   return { field, name: column.column, list: true }
-}
-
-/** The `id` values of the data types of the config file, without the groups. */
-export function dataTypeIds(config: Config): string[] {
-  return dataTypeNodes(config.selector.dataType).filter((node) => node.child === undefined).map((node) => node.id)
 }
 
 function valueTest(config: Config, condition: ValueCondition, parameters: Parameters): string | null {

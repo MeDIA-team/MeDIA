@@ -6,8 +6,8 @@ import type { Counts, FieldValues, ValueSearch } from "./counts.server"
 import type { Cell, Page, PatientRow, SampleRow } from "./rows.server"
 
 /**
- * The expected results of the search, from the data entries and the rules of
- * `docs/search.md`. The functions use no query and no code of the search.
+ * The expected results of the search, counted from the data entries. The functions use
+ * no query and no code of the search.
  */
 
 type Value = string | number

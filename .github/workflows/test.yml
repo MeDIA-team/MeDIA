@@ -1,6 +1,6 @@
-# The checks of a change, with the commands and the containers of docs/development.md:
+# The checks of a change, in the containers of Docker Compose:
 #
-#   1. The lint, the type check and the unit tests, in the dev container.
+#   1. The type check, the lint, and the unit tests, in the dev container.
 #   2. The end-to-end tests, against the production image.
 #   3. The release files, and the start of the app from the release files alone.
 name: test
@@ -76,7 +76,7 @@ jobs:
           docker compose --profile e2e run --rm -T --no-deps \
             -e "MEDIA_E2E_BASIC_USER=${BASIC_USER}" -e "MEDIA_E2E_BASIC_PASS=${BASIC_PASS}" e2e
 
-      # The tests of the authentication have tests that run only without credentials.
+      # Some tests in auth.spec.ts run only without credentials.
       - name: Run the tests of the authentication against the production image without Basic authentication
         run: |
           cp env.dev .env

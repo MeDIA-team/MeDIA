@@ -1,8 +1,10 @@
+import { dataTypeIds } from "../data-files/config"
 import type { Database } from "../database/open.server"
 
 import type { Conditions, View } from "./conditions"
-import { dataTypeIds, dataTypeTests, fieldTests, matchedSamples, tableColumn, withoutField } from "./matched.server"
+import { dataTypeTests, fieldTests, matchedSamples, tableColumn, withoutField } from "./matched.server"
 import { createParameters, type Parameters } from "./parameters.server"
+import { valueFields } from "./state"
 
 export interface Counts {
   /** The number of patients that have at least one sample that matches the conditions. */
@@ -15,7 +17,7 @@ export interface Counts {
   allSamples: number
 }
 
-/** The counts that a view shows above the table. */
+/** The counts that a view shows in the Conditions pane. */
 export async function counts(database: Database, view: View, conditions: Conditions): Promise<Counts> {
   const parameters = createParameters()
   const [row] = await parameters.run(database, `
@@ -133,8 +135,7 @@ export async function fieldValues(database: Database, view: View, conditions: Co
  */
 export async function fieldsWithoutValue(database: Database): Promise<string[]> {
   const { config } = database
-  const columns = config.filter.fields
-    .filter((field) => field.type === "string" && field.id !== "dataType")
+  const columns = valueFields(config)
     .map((field) => tableColumn(config, "samples", field.id))
     .filter((column) => column.list)
   if (columns.length === 0) return []
