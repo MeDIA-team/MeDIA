@@ -1,6 +1,6 @@
 # Commands
 
-This document describes the commands that validate and load the data files. [data-files.md](data-files.md) defines the formats of the config file and the entry file.
+This document describes the commands that validate and load the data files, and the command that writes the data files of a deployment that uses Elasticsearch. [data-files.md](data-files.md) defines the formats of the config file and the entry file.
 
 Run the commands in the `app` container. A path in the arguments is a path in the container. The container mounts the directory `data/`, which is next to `compose.yml`, on `/app/data`. Therefore, put the files into `data/`, and write a path in the form `data/<file>`.
 
@@ -13,7 +13,7 @@ docker compose exec app npm run data:validate -- data/config.json data/data.json
 |---|---|---|
 | `data:validate` | `<config file> <entry file>` | Check the two files. The command does not change the data of the app. |
 | `data:load` | `<config file> <entry file>` | Replace all data of the app with the content of the two files. |
-| `es:export` | `<Elasticsearch URL> <output directory>` | Move the data of a deployment that uses Elasticsearch. The command writes a config file and an entry file from the Elasticsearch indices. |
+| `es:export` | `<Elasticsearch URL> <output directory> [--force]` | Move the data of a deployment that uses Elasticsearch. The command writes a config file and an entry file from the Elasticsearch indices. |
 
 If a command succeeds, then the exit status is 0. If a command fails, then the exit status is not 0.
 
@@ -40,7 +40,17 @@ The load follows these rules:
 
 A MeDIA deployment that uses Elasticsearch keeps the data in Elasticsearch indices. To move the data of such a deployment into the database file, run `es:export`, and then load the two files that the command writes.
 
+```bash
+docker compose exec app npm run es:export -- http://<Elasticsearch host>:9200 data/export
+docker compose exec app npm run data:load -- data/export/config.json data/export/data.jsonl
+```
+
 `es:export` reads the `config` index and the `data` index. The command writes `config.json` and `data.jsonl` into the output directory, in the formats of [data-files.md](data-files.md). The export follows these rules:
 
+- The command runs in the `app` container, so the Elasticsearch URL is an address that the `app` container can reach. The command sends no user name and no password, so Elasticsearch must answer without authentication.
 - The command does not read the `sample` index and the `patient` index, because the load command creates the samples and the patients from the data entries.
+- In the `config` index, each field has the key `form`. The config file has no `form`, so the command removes `form` from each field. The command does not change the other parts of the config.
 - The command does not change the values of the data entries. If the data entries have placeholders for unknown values, then the placeholders stay. To remove the placeholders, change the data parser and create the entry file again.
+- The command does not validate the two files, because the load command validates the two files. Elasticsearch accepts a data entry that the entry file does not accept, for example a meta field with a list of values. The load command reports such a data entry.
+- If `config.json` or `data.jsonl` is in the output directory, then the command fails and does not change the two files. To replace the two files, add `--force`.
+- The command writes the two files under temporary names. After the command writes every data entry of the `data` index, the command gives the two files the names `config.json` and `data.jsonl`. Therefore, if the command fails, then the output directory has no incomplete `config.json` and no incomplete `data.jsonl`.

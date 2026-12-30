@@ -40,6 +40,8 @@ The unit tests have no browser. Therefore, a unit test of code that runs in a br
 
 The unit tests have no build of the app. Therefore, a unit test of the web server gives the web server a request handler of the test in place of the app. The e2e tests check the web server together with the app.
 
+The unit tests have no Elasticsearch. Therefore, a unit test of `es:export` starts an HTTP server of the test in place of Elasticsearch (`app/elasticsearch/_elasticsearch.ts`). The HTTP server answers in the form of the responses of Elasticsearch 7.13.1, the version of a MeDIA deployment that uses Elasticsearch. No test runs `es:export` with a real Elasticsearch. Therefore, if you change a request that `es:export` sends, then run `es:export` by hand with a real Elasticsearch.
+
 A test does not replace DuckDB with a mock. The conditions and the counts are queries on the database file, so a test with a mock cannot find a wrong query. A test that needs data writes a real database file.
 
 ## Independence of the tests

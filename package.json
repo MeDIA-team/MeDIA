@@ -14,7 +14,8 @@
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "data:validate": "tsx scripts/data-validate.ts",
-    "data:load": "tsx scripts/data-load.ts"
+    "data:load": "tsx scripts/data-load.ts",
+    "es:export": "tsx scripts/es-export.ts"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.2",
