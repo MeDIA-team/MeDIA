@@ -6,29 +6,36 @@ import { storedTexts } from "../browser-storage"
 import { BODY_LIMIT, bodyOf, readSelectionBody, readViewBody, requestMatchingIds, requestStoredView, requestValues, requestView, resultPath } from "./view-request"
 
 const NO_PATIENTS = { selectedPatients: [] }
+/** The body of a request of a browser without stored columns and without a selected row. */
+const NO_COLUMNS = { columns: null, ...NO_PATIENTS, selectedRows: [] }
 
 describe("readViewBody", () => {
   it("reads the texts of the columns", () => {
-    expect(readViewBody({ columns: ["f:sex", "a:bloodTest"] })).toEqual({ columns: ["f:sex", "a:bloodTest"], selectedPatients: [] })
-    expect(readViewBody({ columns: [] })).toEqual({ columns: [], selectedPatients: [] })
+    expect(readViewBody({ columns: ["f:sex", "a:bloodTest"] })).toEqual({ columns: ["f:sex", "a:bloodTest"], selectedPatients: [], selectedRows: [] })
+    expect(readViewBody({ columns: [] })).toEqual({ columns: [], selectedPatients: [], selectedRows: [] })
   })
 
   it("reads no columns from a body without columns, which is a person who chose no columns", () => {
-    expect(readViewBody({ columns: null })).toEqual({ columns: null, selectedPatients: [] })
-    expect(readViewBody({})).toEqual({ columns: null, selectedPatients: [] })
+    expect(readViewBody({ columns: null })).toEqual({ columns: null, selectedPatients: [], selectedRows: [] })
+    expect(readViewBody({})).toEqual({ columns: null, selectedPatients: [], selectedRows: [] })
   })
 
   it("reads the ids of the selected patients, and no id from a body without ids", () => {
-    expect(readViewBody({ columns: ["f:sex"], selectedPatients: ["P2", "P1"] })).toEqual({ columns: ["f:sex"], selectedPatients: ["P2", "P1"] })
-    expect(readViewBody({ selectedPatients: [] })).toEqual({ columns: null, selectedPatients: [] })
-    expect(readViewBody({ selectedPatients: null })).toEqual({ columns: null, selectedPatients: [] })
+    expect(readViewBody({ columns: ["f:sex"], selectedPatients: ["P2", "P1"] })).toEqual({ columns: ["f:sex"], selectedPatients: ["P2", "P1"], selectedRows: [] })
+    expect(readViewBody({ selectedPatients: [] })).toEqual({ columns: null, selectedPatients: [], selectedRows: [] })
+    expect(readViewBody({ selectedPatients: null })).toEqual({ columns: null, selectedPatients: [], selectedRows: [] })
     // A person who chose no columns also has selected patients.
-    expect(readViewBody({ columns: null, selectedPatients: ["P1"] })).toEqual({ columns: null, selectedPatients: ["P1"] })
-    expect(readViewBody({ selectedPatients: ["P1"] })).toEqual({ columns: null, selectedPatients: ["P1"] })
+    expect(readViewBody({ columns: null, selectedPatients: ["P1"] })).toEqual({ columns: null, selectedPatients: ["P1"], selectedRows: [] })
+    expect(readViewBody({ selectedPatients: ["P1"] })).toEqual({ columns: null, selectedPatients: ["P1"], selectedRows: [] })
+  })
+
+  it("reads the ids of the selected rows, and no id from a body without ids", () => {
+    expect(readViewBody({ selectedRows: ["S2", "S1"], selectedPatients: ["P1"] })).toEqual({ columns: null, selectedPatients: ["P1"], selectedRows: ["S2", "S1"] })
+    expect(readViewBody({ selectedRows: null })).toEqual(NO_COLUMNS)
   })
 
   it("ignores another part of the body", () => {
-    expect(readViewBody({ columns: ["f:sex"], other: 1 })).toEqual({ columns: ["f:sex"], selectedPatients: [] })
+    expect(readViewBody({ columns: ["f:sex"], other: 1 })).toEqual({ columns: ["f:sex"], selectedPatients: [], selectedRows: [] })
   })
 
   it.each([
@@ -48,6 +55,9 @@ describe("readViewBody", () => {
     [{ selectedPatients: ["P1", null] }],
     [{ selectedPatients: { 0: "P1" } }],
     [{ selectedPatients: true }],
+    [{ selectedRows: "S1" }],
+    [{ selectedRows: [1] }],
+    [{ selectedRows: { 0: "S1" } }],
   ])("reads no body from the value %j, which the app does not send", (value) => {
     expect(readViewBody(value)).toBeNull()
   })
@@ -154,10 +164,10 @@ describe("a request to the web server", () => {
     expect(resultPath("samples")).toBe("/result/samples")
   })
 
-  it("sends the query of the view in the URL, and the columns and the selected patients in the body, and returns the answer", async () => {
+  it("sends the query of the view in the URL, and the columns, the selected patients, and the selected rows in the body, and returns the answer", async () => {
     const requests = answer(() => Response.json({ status: "missing", view: "samples" }))
     const signal = new AbortController().signal
-    const body = { columns: ["f:sex", "m:[\"bloodTest\",\"IgE\"]"], selectedPatients: ["P1", "P 2"] }
+    const body = { columns: ["f:sex", "m:[\"bloodTest\",\"IgE\"]"], selectedPatients: ["P1", "P 2"], selectedRows: ["S1", "S 2"] }
     const data = await requestView("samples", "?v.sex=male&s.page=2", body, signal)
     expect(data).toEqual({ status: "missing", view: "samples" })
     expect(requests).toHaveLength(1)
@@ -170,21 +180,21 @@ describe("a request to the web server", () => {
 
   it.each([400, 503])("returns the answer with the status %i, which has the reason for no result", async (status) => {
     answer(() => Response.json({ status: "invalidUrl", view: "patients", problems: ["a problem"] }, { status }))
-    expect(await requestView("patients", "", { columns: null, ...NO_PATIENTS }, new AbortController().signal)).toEqual({ status: "invalidUrl", view: "patients", problems: ["a problem"] })
+    expect(await requestView("patients", "", NO_COLUMNS, new AbortController().signal)).toEqual({ status: "invalidUrl", view: "patients", problems: ["a problem"] })
   })
 
   it("fails for an answer that is not JSON, which is not an answer of the app", async () => {
     answer(() => new Response("Bad Gateway", { status: 502, headers: { "Content-Type": "text/plain" } }))
-    await expect(requestView("patients", "", { columns: null, ...NO_PATIENTS }, new AbortController().signal)).rejects.toThrow("502")
+    await expect(requestView("patients", "", NO_COLUMNS, new AbortController().signal)).rejects.toThrow("502")
     await expect(requestValues("/values?view=samples&field=sex&text=m", NO_PATIENTS, new AbortController().signal)).rejects.toThrow("502")
     await expect(requestMatchingIds("/matching-ids/samples", NO_PATIENTS, new AbortController().signal)).rejects.toThrow("502")
     answer(() => new Response(null, { status: 500 }))
-    await expect(requestView("patients", "", { columns: null, ...NO_PATIENTS }, new AbortController().signal)).rejects.toThrow("500")
+    await expect(requestView("patients", "", NO_COLUMNS, new AbortController().signal)).rejects.toThrow("500")
   })
 
   it("fails with the status of an answer that is not of the app, so that a view can tell the reason", async () => {
     answer(() => new Response(null, { status: 431 }))
-    await expect(requestView("patients", "", { columns: null, ...NO_PATIENTS }, new AbortController().signal)).rejects.toMatchObject({ status: 431 })
+    await expect(requestView("patients", "", NO_COLUMNS, new AbortController().signal)).rejects.toMatchObject({ status: 431 })
   })
 
   it("sends the selected patients in the body of a request for the values of a field, to the given address", async () => {
@@ -231,8 +241,8 @@ describe("requestStoredView", () => {
   it("sends the query of the address of the router, and no columns and no selected patient from a storage without a text", async () => {
     const requests = answer()
     const request = new Request("http://localhost:8080/patients?v.sex=male&dt=a%26b")
-    expect(await requestStoredView("patients", request, stored())).toEqual({ data: { status: "missing", view: "patients" }, patientsText: null })
-    expect(requests).toEqual([{ url: `${PAGE_ORIGIN}/result/patients?v.sex=male&dt=a%26b`, body: { columns: null, selectedPatients: [] }, signal: request.signal }])
+    expect(await requestStoredView("patients", request, stored())).toEqual({ data: { status: "missing", view: "patients" }, patientsText: null, selectedText: null })
+    expect(requests).toEqual([{ url: `${PAGE_ORIGIN}/result/patients?v.sex=male&dt=a%26b`, body: NO_COLUMNS, signal: request.signal }])
   })
 
   it("sends the columns of the view of the request", async () => {
@@ -240,7 +250,7 @@ describe("requestStoredView", () => {
     const texts = { "media.columns.samples": "[\"f:sex\"]", "media.columns.patients": "[\"f:age\"]" }
     await requestStoredView("samples", new Request("http://localhost:8080/samples"), stored(texts))
     await requestStoredView("patients", new Request("http://localhost:8080/patients"), stored(texts))
-    expect(requests.map((request) => request.body)).toEqual([{ columns: ["f:sex"], selectedPatients: [] }, { columns: ["f:age"], selectedPatients: [] }])
+    expect(requests.map((request) => request.body)).toEqual([{ ...NO_COLUMNS, columns: ["f:sex"] }, { ...NO_COLUMNS, columns: ["f:age"] }])
   })
 
   it("sends the selected patients for the Samples view with the active condition, and returns the text of the storage", async () => {
@@ -255,7 +265,7 @@ describe("requestStoredView", () => {
     const requests = answer()
     const sent = await requestStoredView("samples", new Request("http://localhost:8080/samples?selected=1"), stored())
     expect(sent.patientsText).toBeNull()
-    expect(requests[0]?.body).toEqual({ columns: null, selectedPatients: [] })
+    expect(requests[0]?.body).toEqual(NO_COLUMNS)
   })
 
   it.each([
@@ -265,12 +275,23 @@ describe("requestStoredView", () => {
     const requests = answer()
     const sent = await requestStoredView(view, new Request(`http://localhost:8080/${view}${search}`), stored({ "media.selected.patients": PATIENTS }))
     expect(sent.patientsText).toBeNull()
-    expect(requests[0]?.body).toEqual({ columns: null, selectedPatients: [] })
+    expect(requests[0]?.body).toMatchObject({ selectedPatients: [] })
+  })
+
+  it.each([
+    ["samples", ["S1"], "[\"S1\"]"],
+    ["patients", ["P2", "P1"], PATIENTS],
+  ] as const)("sends the selected rows of the view %s, also without the condition on the selected patients, and returns the text of the storage", async (view, ids, text) => {
+    const requests = answer()
+    const texts = { "media.selected.patients": PATIENTS, "media.selected.samples": "[\"S1\"]" }
+    const sent = await requestStoredView(view, new Request(`http://localhost:8080/${view}?v.sex=male`), stored(texts))
+    expect(sent).toMatchObject({ patientsText: null, selectedText: text })
+    expect(requests[0]?.body).toEqual({ columns: null, selectedPatients: [], selectedRows: ids })
   })
 
   it("uses the storage of the browser, which has no text on a server", async () => {
     const requests = answer()
-    expect(await requestStoredView("samples", new Request("http://localhost:8080/samples?selected=1"))).toEqual({ data: { status: "missing", view: "patients" }, patientsText: null })
-    expect(requests[0]?.body).toEqual({ columns: null, selectedPatients: [] })
+    expect(await requestStoredView("samples", new Request("http://localhost:8080/samples?selected=1"))).toEqual({ data: { status: "missing", view: "patients" }, patientsText: null, selectedText: null })
+    expect(requests[0]?.body).toEqual(NO_COLUMNS)
   })
 })

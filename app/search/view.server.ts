@@ -3,7 +3,7 @@ import type { Database, DatabaseFile } from "../database/open.server"
 
 import { chosenColumns, type MetaFields } from "./columns"
 import { VIEWS, type Column, type Conditions, type View } from "./conditions"
-import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue, type Counts, type FieldValues, type ValueCount } from "./counts.server"
+import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue, notMatchingCount, samplesOfPatients, type Counts, type FieldValues, type ValueCount } from "./counts.server"
 import { metaFields } from "./meta-fields.server"
 import { matchingIds, patientRows, sampleRows, type Page, type PatientRow, type SampleRow } from "./rows.server"
 import { VALUES_REQUEST, conditionsOf, readState, valueFields, type UrlState } from "./state"
@@ -76,6 +76,10 @@ export async function valueCounts(database: Database, view: View, conditions: Co
 interface Shown {
   counts: Counts
   valueCounts: ValueCounts
+  /** The number of the selected rows of the request that do not match the conditions. */
+  selectedNotMatching: number
+  /** The number of all samples of the selected patients, or `null` for a result without the condition on the selected patients. */
+  samplesOfSelectedPatients: number | null
   /** The columns of the table, in the order of the cells of a row. */
   columns: readonly Column[]
   /** The number of the page of the rows, from 1. */
@@ -98,8 +102,9 @@ export type ViewResult =
  *
  * @param columns The columns of the table, in the order of the cells of a row.
  * @param selectedPatients The ids of the selected patients, for the condition on the selected patients.
+ * @param selectedRows The ids of the selected rows of the view, for the number of the selected rows that do not match.
  */
-export async function viewResult(database: Database, view: View, state: UrlState, columns: readonly Column[], selectedPatients: readonly string[]): Promise<ViewResult> {
+export async function viewResult(database: Database, view: View, state: UrlState, columns: readonly Column[], selectedPatients: readonly string[], selectedRows: readonly string[] = []): Promise<ViewResult> {
   const conditions = conditionsOf(state, view, selectedPatients)
   const table = state[view]
 
@@ -108,13 +113,20 @@ export async function viewResult(database: Database, view: View, state: UrlState
   const lastPage = Math.max(1, Math.ceil(total / table.pageSize))
   const page = Math.min(table.page, lastPage)
   const request: Page = { columns, sort: table.sort, limit: table.pageSize, offset: (page - 1) * table.pageSize }
-  const shown = (values: ValueCounts): Shown => ({ counts: counted, valueCounts: values, columns, page, lastPage })
-  if (view === "patients") {
-    const [rows, values] = await allEnded<[PatientRow[], ValueCounts]>([patientRows(database, conditions, request), valueCounts(database, view, conditions)])
-    return { ...shown(values), view, rows }
+  const shown = async (): Promise<Shown> => {
+    const [values, selectedNotMatching, samplesOfSelectedPatients] = await allEnded<[ValueCounts, number, number | null]>([
+      valueCounts(database, view, conditions),
+      notMatchingCount(database, view, conditions, selectedRows),
+      conditions.selectedPatients === null ? Promise.resolve(null) : samplesOfPatients(database, conditions.selectedPatients),
+    ])
+    return { counts: counted, valueCounts: values, selectedNotMatching, samplesOfSelectedPatients, columns, page, lastPage }
   }
-  const [rows, values] = await allEnded<[SampleRow[], ValueCounts]>([sampleRows(database, conditions, request), valueCounts(database, view, conditions)])
-  return { ...shown(values), view, rows }
+  if (view === "patients") {
+    const [rows, others] = await allEnded<[PatientRow[], Shown]>([patientRows(database, conditions, request), shown()])
+    return { ...others, view, rows }
+  }
+  const [rows, others] = await allEnded<[SampleRow[], Shown]>([sampleRows(database, conditions, request), shown()])
+  return { ...others, view, rows }
 }
 
 /** Why a request gets no answer from the data. */
@@ -201,7 +213,7 @@ async function answerFrom<T>(file: DatabaseFile, params: URLSearchParams, answer
 export async function loadView(file: DatabaseFile, view: View, params: URLSearchParams, body: ViewBody): Promise<ViewResponse> {
   const response = await answerFrom(file, params, async ({ database, metaFields: fields, state }): Promise<ViewData> => {
     const columns = chosenColumns(database.config, fields, view, body.columns)
-    const result = await viewResult(database, view, state, columns, body.selectedPatients)
+    const result = await viewResult(database, view, state, columns, body.selectedPatients, body.selectedRows)
     return { status: "ready", view, config: database.config, metaFields: fields, state, result }
   })
   if (response.answered) return { httpStatus: 200, data: response.answer }

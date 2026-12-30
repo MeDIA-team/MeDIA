@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest"
 
 import { world } from "./_arbitraries"
 import { withDatabase } from "./_database"
-import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedFieldsWithoutValue, expectedMatchingIds, expectedPatientRows, expectedSampleRows, expectedTsv, modelSamples } from "./_model"
+import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedFieldsWithoutValue, expectedMatchingIds, expectedNotMatching, expectedPatientRows, expectedSampleRows, expectedSamplesOf, expectedTsv, modelSamples } from "./_model"
 import { joined } from "./_text"
-import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue } from "./counts.server"
+import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue, notMatchingCount, samplesOfPatients } from "./counts.server"
 import { matchingIds, patientRows, sampleRows } from "./rows.server"
 import { tsv } from "./tsv.server"
 
@@ -23,12 +23,14 @@ describe("the search", () => {
             expect(await fieldValues(database, view, conditions, fieldId, valueSearch), of(`values of the field in the ${view} view`)).toEqual(expectedFieldValues(samples, view, conditions, fieldId, valueSearch))
             expect(await dataTypeCounts(database, view, conditions), of(`counts of the data types in the ${view} view`)).toEqual(expectedDataTypeCounts(config, samples, view, conditions))
             expect(await matchingIds(database, view, conditions), of(`ids of the ${view} view`)).toEqual(expectedMatchingIds(samples, view, conditions))
+            expect(await notMatchingCount(database, view, conditions, selectedRows[view]), of(`selected rows of the ${view} view that do not match`)).toBe(expectedNotMatching(samples, view, conditions, selectedRows[view]))
             const sort = view === "patients" ? patientSort : sampleSort
             for (const selected of [null, selectedRows[view]]) {
               expect(await joined(tsv(database, { view, conditions, selected, columns, sort })), of(`TSV of the ${selected === null ? "matching" : "selected"} rows of the ${view} view`))
                 .toBe(expectedTsv(config, samples, view, conditions, selected, columns, sort))
             }
           }
+          expect(await samplesOfPatients(database, selectedRows.patients), of("samples of the selected patients")).toBe(expectedSamplesOf(samples, selectedRows.patients))
           const samplePage = { columns, sort: sampleSort, limit, offset }
           expect(await sampleRows(database, conditions, samplePage), of("rows of the samples view")).toEqual(expectedSampleRows(config, samples, conditions, samplePage))
           const patientPage = { columns, sort: patientSort, limit, offset }

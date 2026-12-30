@@ -52,15 +52,17 @@ In the Patients view, you select patients. In the Samples view, you select sampl
 
 You select one row, the rows of the current page, or all rows that match the conditions. If you select all matching rows, then the view adds the rows of every page to the selection, and the rows that you selected before stay selected.
 
+Next to the number of selected rows, each view shows how many of the selected rows do not match the conditions. The table does not show these rows, but the TSV export of the selected rows has them. The number also includes each selected ID that is not in the database file, for example after a load command removes a sample.
+
 | Selection | Use |
 |---|---|
 | Selected patients | A condition of the Samples view, and the TSV export of the Patients view |
 | Selected samples | The TSV export of the Samples view |
 
-The Samples view has one more condition: only the samples of the selected patients. The web server combines this condition with the other conditions (AND). If no patient is selected, then no sample matches this condition. The Patients view does not have this condition. Therefore, while this condition is active, the counts of the Samples view differ from the counts of the Patients view.
+The Samples view has one more condition: only the samples of the selected patients. The web server combines this condition with the other conditions (AND). If no patient is selected, then no sample matches this condition. The Patients view does not have this condition. Therefore, while this condition is active, the counts of the Samples view differ from the counts of the Patients view. If another condition is also active, then the Samples view shows how many of all samples of the selected patients match the other conditions, because the table does not have every sample of the selected patients.
 
 - The browser stores the IDs of the selected patients and the IDs of the selected samples in the local storage. The web server does not store the IDs. Therefore, the two selections are the same in every tab of the browser, and the two selections stay after you close the browser.
-- The browser sends the IDs in the body of a request. While the condition on the selected patients is active, each request has the IDs of the selected patients. A request for a TSV export of the selected rows has the IDs of the selected rows.
+- The browser sends the IDs in the body of a request. While the condition on the selected patients is active, each request has the IDs of the selected patients. A request for the result of a view has the IDs of the selected rows of the view, because the web server counts the selected rows that do not match. A request for a TSV export of the selected rows also has the IDs of the selected rows.
 - The IDs are in the body and not in the URL, because the maximum length of a URL would limit the number of selected rows.
 - The web server reads at most 64 MiB of the body of a request, and answers a larger body with the status 413. Without this limit, one large request can use all the memory of the web server. The limit does not decide the number of selected rows, because the local storage of a browser holds much less than 64 MiB.
 
@@ -83,7 +85,7 @@ Next to each value of a condition, each view shows a count. The Patients view co
 
 A row of the Patients view includes the samples that do not match the conditions, because the row describes the patient. If a cell has more than one value, then the cell has each different value one time. The table shortens a cell that has more than three values. For an `integer` field or a `date` field, the cell shows the smallest value and the largest value. For another column, the cell shows three values, and you open the other values.
 
-To copy a text value, press the value. If a text value is long, then the cell shows only the start of the value, and the copy has the whole value. A text value is a value of a `string` field or a value of a meta field.
+To copy a text value, press the value. If a text value is long, then the cell shows only the start and the end of the value, because long values such as file paths often differ only at the end. For `patientId`, the cell shows only the start of a long value. The copy always has the whole value. A text value is a value of a `string` field or a value of a meta field.
 
 The Patients view always shows the number of matching samples of each patient. You choose the other columns of each view. A column is one of three kinds:
 
@@ -92,6 +94,10 @@ The Patients view always shows the number of matching samples of each patient. Y
 | Field | The values of the field |
 | Data availability of a data type | Whether the row has at least one data entry of the data type |
 | Meta field of a data type | The values of the meta field in the data entries of the data type |
+
+The `patientId` column of the Patients view and the `sampleId` column of the Samples view stay in sight while you scroll the table to the right, so that you see which patient or which sample a row is.
+
+To find a column, enter text in the list of the columns. The list then has only the columns whose name, or whose data type or group of data types, contains the text. The search does not compare the case of the letters `A` to `Z`. While the list has only these columns, the checkbox of a data type or of a group changes only the columns in the list.
 
 You sort the rows by one column, in ascending order or in descending order. In the Patients view, you can also sort the rows by the number of matching samples. The default order is `patientId` in the Patients view, and `patientId` and then `sampleId` in the Samples view. The table shows the rows in pages.
 

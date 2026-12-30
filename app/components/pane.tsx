@@ -64,11 +64,12 @@ export function Pane({ id: paneId, title, icon, count = 0, countName = "", note,
  * @param note A short text at the end of the line of the name, for example a count.
  * @param action Controls at the end of the line of the name, for example the buttons that open and close every item of a tree.
  * @param marked Whether the section has the light color of the view, for a section that a person must not miss.
+ * @param hidden Whether the section is out of the pane for now. The items of the section keep their state.
  */
-export function PaneSection({ label, note, action, marked = false, children }: { label: string, note?: string, action?: ReactNode, marked?: boolean, children: ReactNode }) {
+export function PaneSection({ label, note, action, marked = false, hidden = false, children }: { label: string, note?: string, action?: ReactNode, marked?: boolean, hidden?: boolean, children: ReactNode }) {
   const id = useId()
   return (
-    <div role="group" aria-labelledby={id} className={`border-b border-gray-100 px-3 pt-2 pb-2.5 last:border-b-0 ${marked ? "bg-view-tint" : ""}`}>
+    <div role="group" aria-labelledby={id} hidden={hidden} className={`border-b border-gray-100 px-3 pt-2 pb-2.5 last:border-b-0 ${marked ? "bg-view-tint" : ""}`}>
       <div className="mb-1 flex items-center gap-2">
         <h3 id={id} className="min-w-0 flex-1 font-semibold">{label}</h3>
         {note !== undefined && <span className="flex-none text-fs-tiny text-gray-500 tabular-nums">{note}</span>}

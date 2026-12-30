@@ -143,7 +143,7 @@ test("the button in the line of the selected rows saves a file with every select
   await openScreen(page, "/patients?v.sex=Male&p.sort=n&p.desc=1")
 
   const button = exportButton(page, "selected")
-  await expect(button).toHaveText("Export TSV")
+  await expect(button).toHaveText("Export TSV (4 selected)")
   await expect(button).toHaveAccessibleName("Export TSV (4 selected patients)")
   const [request, download] = await Promise.all([
     page.waitForRequest((one) => new URL(one.url()).pathname === "/tsv/patients"),
@@ -172,7 +172,7 @@ test("the Samples view saves a file with the selected samples, in the default or
   await openScreen(page, "/samples?selected=1")
 
   const button = exportButton(page, "selected")
-  await expect(button).toHaveText("Export TSV")
+  await expect(button).toHaveText("Export TSV (3 selected)")
   await expect(button).toHaveAccessibleName("Export TSV (3 selected samples)")
   const text = await textOf(await saved(page, button))
   expect(text).toBe(expectedTsv(CONFIG, SAMPLES, "samples", conditions({ selectedPatients: ["no such patient"] }), selected, FIRST_OF_SAMPLES, null))
@@ -225,7 +225,7 @@ test("the line of the selected rows has the button only with a selected row", as
   // The button is in the line of the selected rows, and the button of the matching rows is not.
   await expect(selectionBar(page, "patients").getByRole("button", { name: /^Export TSV/ })).toHaveCount(1)
 
-  await selectionBar(page, "patients").getByRole("button", { name: "Clear the selection" }).click()
+  await selectionBar(page, "patients").getByRole("button", { name: "Clear selection" }).click()
   await expect(exportButton(page, "selected")).toHaveCount(0)
 })
 
@@ -316,6 +316,34 @@ test("the view tells if the web server answers without a file, the page stays, a
   await exportButton(page, "matching").click()
   await expect(page.getByRole("alert")).toHaveText(PROBLEM)
   await expect(page.locator("tbody tr")).toHaveCount(rows)
+})
+
+test("the button shows a turning mark for a moment after a press, because the browser saves the file without a change of the page", async ({ page }) => {
+  await openScreen(page, "/samples?v.sex=Male")
+  const button = exportButton(page, "matching")
+  const icon = button.locator("svg")
+  await expect(icon).toHaveAttribute("data-icon", "download")
+  await saved(page, button)
+  await expect(icon).toHaveAttribute("data-icon", "loader")
+  await expect(icon).toHaveAttribute("data-icon", "download")
+})
+
+test("a view does not tell a problem with the export of the other view", async ({ page }) => {
+  let answered = false
+  await page.route((url) => url.pathname === "/tsv/patients", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    await route.fulfill({ status: 500, contentType: "text/plain", body: "Unexpected Server Error" })
+    answered = true
+  })
+  await openScreen(page, "/patients")
+  await exportButton(page, "matching").click()
+  await viewLink(page, "Samples").click()
+  await expect(viewLink(page, "Samples")).toHaveAttribute("aria-current", "page")
+  await expect.poll(() => answered).toBe(true)
+  // The answer reaches the frame of the page a short time after the route answers.
+  await expect.poll(() => page.locator("iframe[name=tsv-export-patients-matching]").evaluate((frame: HTMLIFrameElement) => frame.contentWindow?.location.pathname)).toBe("/tsv/patients")
+  await page.waitForTimeout(300)
+  await expect(page.getByRole("alert")).toHaveCount(0)
 })
 
 test("an export that starts before the web server answers another export saves its file, and the other export also saves its file", async ({ page }) => {

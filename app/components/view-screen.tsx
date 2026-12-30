@@ -15,7 +15,7 @@ import { Button, ButtonLink } from "./button"
 import { ColumnsPane } from "./columns-pane"
 import { ConditionsPane } from "./conditions-pane"
 import { DataTable } from "./data-table"
-import { EXPORT_PROBLEM_TEXT, ExportTsv, NO_COLUMN_TEXT, exportText, noRowText } from "./export-tsv"
+import { EXPORT_PROBLEM_TEXT, ExportTsv, NO_COLUMN_TEXT, exportSelectedText, exportText, noRowText } from "./export-tsv"
 import { formatCount } from "./counts"
 import { UNITS } from "./labels"
 import { Problem } from "./problem"
@@ -64,6 +64,26 @@ export function linkState(data: Ready, next: { pathname: string, search: string 
 }
 
 /**
+ * Asks for the result of a view again after a text of the storage of the browser changes
+ * that the result depends on. The view asks one time for one text, also if the answer
+ * does not fit the text.
+ *
+ * @param fits Whether the result on the page is the result for the text.
+ */
+function useAskAgain(fits: boolean, text: string | null, ask: () => void): void {
+  const asked = useRef<{ text: string | null } | null>(null)
+  useEffect(() => {
+    if (fits) {
+      asked.current = null
+      return
+    }
+    if (asked.current?.text === text) return
+    asked.current = { text }
+    ask()
+  }, [fits, text, ask])
+}
+
+/**
  * The result of a view: the Conditions pane, the table with its counts and with the
  * selected rows, and the Columns pane.
  *
@@ -71,7 +91,8 @@ export function linkState(data: Ready, next: { pathname: string, search: string 
  * columns of its request. After the columns in the storage change, in this tab or in
  * another tab, the view asks for the result again. The view also asks again after the
  * selected patients change in another tab, while the result has only the samples of the
- * selected patients.
+ * selected patients, and after a change of the selected rows that makes the number of the
+ * selected rows without a match unknown (`useSelection`).
  *
  * Each of the two TSV exports has its button next to the number of its rows: all
  * matching rows next to the counts in the Conditions pane, and the selected rows in the
@@ -84,8 +105,9 @@ export function linkState(data: Ready, next: { pathname: string, search: string 
  * and below the table.
  *
  * @param patientsText The text of the storage with the selected patients whose ids the request of the result had, or `null` for a request without ids.
+ * @param selectedText The text of the storage with the selected rows of the view whose ids the request of the result had.
  */
-function Result({ data, result, state, patientsText }: { data: Ready, result: ViewResult, state: UrlState, patientsText: string | null }) {
+function Result({ data, result, state, patientsText, selectedText }: { data: Ready, result: ViewResult, state: UrlState, patientsText: string | null, selectedText: string | null }) {
   const { view, config, metaFields } = data
   const navigate = useNavigate()
   const { revalidate } = useRevalidator()
@@ -93,21 +115,12 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
   const chosen = useMemo(() => chosenColumns(config, metaFields, view, parseColumns(stored)), [config, metaFields, view, stored])
   const [refused, setRefused] = useState(false)
 
-  const inTable = sameColumns(result.columns, chosen)
-  // The stored text of the last request for other columns. The view asks one time for one text, also if the answer has other columns.
-  const asked = useRef<{ stored: string | null } | null>(null)
-  useEffect(() => {
-    if (inTable) {
-      asked.current = null
-      return
-    }
-    if (asked.current?.stored === stored) return
-    asked.current = { stored }
+  useAskAgain(sameColumns(result.columns, chosen), stored, () => {
     const href = hrefAfterColumns(view, state, chosen)
     if (href === null) void revalidate()
     // The change of the columns is not a step of the history, so the change of the sort order is not a step either.
     else void navigate(href, { replace: true })
-  }, [inTable, stored, view, state, chosen, revalidate, navigate])
+  })
 
   const choose = (columns: readonly Column[]): void => {
     setRefused(!writeColumns(browserTexts, view, tokensOf(config, view, columns)))
@@ -116,21 +129,16 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
   const patients = useStoredSelection("patients")
   // The condition of the result, and not of the URL that the app moves to: the request for that URL has the ids of the storage.
   const onlySelectedPatients = view === "samples" && data.state.selectedPatients
-  // The text of the last request for other patients. The view asks one time for one text.
-  const askedPatients = useRef<{ text: string | null } | null>(null)
-  useEffect(() => {
-    if (!onlySelectedPatients || patients.text === patientsText) {
-      askedPatients.current = null
-      return
-    }
-    if (askedPatients.current?.text === patients.text) return
-    askedPatients.current = { text: patients.text }
+  useAskAgain(!onlySelectedPatients || patients.text === patientsText, patients.text, () => {
     void revalidate()
-  }, [onlySelectedPatients, patients.text, patientsText, revalidate])
+  })
 
   const selection = useSelection(view, (signal) => {
     const selectedPatients = view === "samples" && state.selectedPatients ? [...patients.ids] : []
     return requestMatchingIds(matchingIdsHref(view, state), { selectedPatients }, signal)
+  }, { of: result, text: selectedText, count: result.selectedNotMatching })
+  useAskAgain(selection.counted, selection.text, () => {
+    void revalidate()
   })
 
   const matching = view === "patients" ? result.counts.patients : result.counts.samples
@@ -140,7 +148,6 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
     if (failedView === view) setExportFailed(rows)
   }), [view])
   const exportOf = (rows: TsvRows): ReactNode => {
-    const text = exportText(view, rows, rows === "matching" ? matching : selection.ids.size)
     return (
       <ExportTsv
         view={view}
@@ -151,11 +158,11 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
         onPress={() => {
           setExportFailed(null)
         }}
-        // The button of the selected rows is next to the number of selected rows, so its text is short.
-        label={rows === "selected" ? text : undefined}
+        // The button of the selected rows is next to the number of selected rows with its unit, so its text has no unit.
+        label={rows === "selected" ? exportText(view, rows, selection.ids.size) : undefined}
       >
         {rows === "selected"
-          ? "Export TSV"
+          ? exportSelectedText(selection.ids.size)
           : (
               // One element has the text, because a button puts a space between its parts. The number belongs to the result before a change of the conditions while the view waits for the next result.
               <span>
@@ -169,12 +176,13 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
 
   return (
     <div className="grid h-full grid-cols-[20rem_minmax(0,1fr)_16rem] grid-rows-[minmax(0,1fr)] items-start gap-3">
-      <ConditionsPane view={view} config={config} state={state} counts={result.counts} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} today={localDate(new Date())} exportMatching={exportOf("matching")} exportProblem={exportFailed === "matching" ? <Problem>{EXPORT_PROBLEM_TEXT}</Problem> : null} />
+      <ConditionsPane view={view} config={config} state={state} counts={result.counts} valueCounts={result.valueCounts} selectedPatients={patients.ids.size} samplesOfSelectedPatients={result.samplesOfSelectedPatients} today={localDate(new Date())} exportMatching={exportOf("matching")} exportProblem={exportFailed === "matching" ? <Problem>{EXPORT_PROBLEM_TEXT}</Problem> : null} />
       {/* The part can be higher than its place in a low window, and the view then scrolls. Without this, the lines above and below the table use the whole height of a low window, and the table has no height. */}
       <section id={TABLE_ID} tabIndex={-1} aria-label={view === "patients" ? "Table of patients" : "Table of samples"} className="flex max-h-[max(100%,36rem)] flex-col rounded-lg border border-gray-200 bg-white focus-visible:-outline-offset-2">
         <SelectionBar
           view={view}
           count={selection.ids.size}
+          notMatching={selection.notMatching}
           matching={matching}
           selectingAll={selection.selectingAll}
           canUndo={selection.canUndo}
@@ -195,7 +203,7 @@ function Result({ data, result, state, patientsText }: { data: Ready, result: Vi
   )
 }
 
-function Content({ data, state, patientsText }: { data: ViewData, state: UrlState | null, patientsText: string | null }) {
+function Content({ data, state, ...texts }: { data: ViewData, state: UrlState | null, patientsText: string | null, selectedText: string | null }) {
   switch (data.status) {
     case "missing":
       return (
@@ -228,7 +236,7 @@ function Content({ data, state, patientsText }: { data: ViewData, state: UrlStat
         </Notice>
       )
     case "ready":
-      return <Result data={data} result={data.result} state={state ?? data.state} patientsText={patientsText} />
+      return <Result data={data} result={data.result} state={state ?? data.state} {...texts} />
   }
 }
 
@@ -285,8 +293,9 @@ function Frame({ view, hrefs, busy, skips = false, children }: { view: View, hre
  * A view: the bar at the top, and the result of the request or the reason for no result.
  *
  * @param patientsText The text of the storage with the selected patients whose ids the request had, or `null` for a request without ids.
+ * @param selectedText The text of the storage with the selected rows of the view whose ids the request had.
  */
-export function ViewScreen({ data, patientsText }: { data: ViewData, patientsText: string | null }) {
+export function ViewScreen({ data, patientsText, selectedText }: { data: ViewData, patientsText: string | null, selectedText: string | null }) {
   const navigation = useNavigation()
   const revalidator = useRevalidator()
   const state = data.status === "ready" ? linkState(data, navigation.location) : null
@@ -296,7 +305,7 @@ export function ViewScreen({ data, patientsText }: { data: ViewData, patientsTex
     : { patients: "/patients", samples: "/samples" }
   return (
     <Frame view={data.view} hrefs={hrefs} busy={navigation.state === "loading" || revalidator.state === "loading"} skips={data.status === "ready"}>
-      <Content data={data} state={state} patientsText={patientsText} />
+      <Content data={data} state={state} patientsText={patientsText} selectedText={selectedText} />
     </Frame>
   )
 }

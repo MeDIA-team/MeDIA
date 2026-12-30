@@ -25,12 +25,22 @@ export interface SelectionBody {
 }
 
 /**
- * The state of the browser that a request for the result of a view has in its body. The
+ * The state of the browser that a request for the rows of a view has in its body. The
  * web server has no other way to get this state, because the state is not in the URL.
  */
-export interface ViewBody extends SelectionBody {
+export interface TableBody extends SelectionBody {
   /** The texts of the chosen columns of the view, or `null` for a person who chose no columns. */
   columns: readonly string[] | null
+}
+
+/** The state of the browser that a request for the result of a view has in its body. */
+export interface ViewBody extends TableBody {
+  /**
+   * The ids of the selected rows of the view, of which the web server counts the rows that
+   * do not match the conditions: patient ids for the Patients view, and sample ids for the
+   * Samples view.
+   */
+  selectedRows: readonly string[]
 }
 
 /** Whether the value of a body is a list of texts. */
@@ -46,13 +56,22 @@ export function readSelectionBody(value: unknown): SelectionBody | null {
   return isTexts(selectedPatients) ? { selectedPatients } : null
 }
 
-/** The body of a request for the result of a view, or `null` for a value that the app does not send. */
-export function readViewBody(value: unknown): ViewBody | null {
+/** The part of the body of a request that has the state of a table, or `null` for a value that the app does not send. */
+export function readTableBody(value: unknown): TableBody | null {
   const selection = readSelectionBody(value)
   if (selection === null) return null
   const { columns = null } = value as { columns?: unknown }
   if (columns === null) return { ...selection, columns: null }
   return isTexts(columns) ? { ...selection, columns } : null
+}
+
+/** The body of a request for the result of a view, or `null` for a value that the app does not send. A body without ids of rows has no selected row. */
+export function readViewBody(value: unknown): ViewBody | null {
+  const table = readTableBody(value)
+  if (table === null) return null
+  const { selectedRows = null } = value as { selectedRows?: unknown }
+  if (selectedRows === null) return { ...table, selectedRows: [] }
+  return isTexts(selectedRows) ? { ...table, selectedRows } : null
 }
 
 /** The largest body of a request that the web server reads, in bytes. */
@@ -172,6 +191,11 @@ export interface StoredView {
    * a view with another text in the storage shows the result of other patients.
    */
   patientsText: string | null
+  /**
+   * The text of the storage with the selected rows of the view whose ids the request had.
+   * The result has the number of these rows that do not match the conditions.
+   */
+  selectedText: string | null
 }
 
 /**
@@ -182,6 +206,7 @@ export interface StoredView {
 export async function requestStoredView(view: View, request: Request, stored: StoredTexts = browserTexts): Promise<StoredView> {
   const { search } = new URL(request.url)
   const patientsText = needsSelectedPatients(view, new URLSearchParams(search)) ? stored.read(SELECTED_KEY.patients) : null
-  const body: ViewBody = { columns: readColumns(stored, view), selectedPatients: parseSelected(patientsText) }
-  return { data: await requestView(view, search, body, request.signal), patientsText }
+  const selectedText = stored.read(SELECTED_KEY[view])
+  const body: ViewBody = { columns: readColumns(stored, view), selectedPatients: parseSelected(patientsText), selectedRows: parseSelected(selectedText) }
+  return { data: await requestView(view, search, body, request.signal), patientsText, selectedText }
 }

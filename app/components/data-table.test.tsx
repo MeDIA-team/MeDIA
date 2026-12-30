@@ -18,12 +18,15 @@ const field = (id: string): Column => ({ kind: "field", field: id })
 const BLOOD_TEST: Column = { kind: "availability", dataType: "bloodTest" }
 const FILEPATH: Column = { kind: "meta", dataType: "16sSequencing", key: "filepath" }
 
+/** The parts of a result that the table does not show. */
+const OTHERS = { counts: COUNTS, valueCounts: VALUE_COUNTS, selectedNotMatching: 0, samplesOfSelectedPatients: null }
+
 function patients(columns: Column[], rows: PatientRow[]): ViewResult {
-  return { view: "patients", counts: COUNTS, valueCounts: VALUE_COUNTS, columns, page: 1, lastPage: 1, rows }
+  return { ...OTHERS, view: "patients", columns, page: 1, lastPage: 1, rows }
 }
 
 function samples(columns: Column[], rows: SampleRow[]): ViewResult {
-  return { view: "samples", counts: COUNTS, valueCounts: VALUE_COUNTS, columns, page: 1, lastPage: 1, rows }
+  return { ...OTHERS, view: "samples", columns, page: 1, lastPage: 1, rows }
 }
 
 /** @param selected The ids of the selected rows. */
@@ -58,8 +61,8 @@ function headerBox(html: string) {
   return checkButtonsIn(/<thead>.*<\/thead>/s.exec(html)?.[0] ?? "")[0]
 }
 
-function content(cell: Cell, type: "string" | "integer" | "date" = "string"): string {
-  return renderToStaticMarkup(<CellContent cell={cell} type={type} />)
+function content(cell: Cell, type: "string" | "integer" | "date" = "string", startOnly = false): string {
+  return renderToStaticMarkup(<CellContent cell={cell} type={type} startOnly={startOnly} />)
 }
 
 /** The buttons of the HTML that copy a text, in the order of the HTML. */
@@ -158,10 +161,18 @@ describe("CellContent", () => {
     expect(classes).not.toContain("border")
   })
 
-  it("has the whole text in the title, because a long text ends with an ellipsis", () => {
-    const long = "/data/microbiome/".repeat(20)
-    expect(copiesIn(content([long]))[0]?.title).toBe(long)
-    expect(content([long])).toMatch(/<span class="[^"]*\btruncate\b[^"]*">\/data/)
+  it("shows the start and the end of a long text, and has the whole text in the title and in the name of the copy", () => {
+    const long = `/data/microbiome/${"run/".repeat(20)}R0001_R1.fastq.gz`
+    const [copy] = copiesIn(content([long]))
+    expect(copy).toMatchObject({ name: `Copy ${long}`, text: "/data/microbiome/…/run/R0001_R1.fastq.gz", title: long })
+    // Also in the texts after the first three, which a person opens.
+    expect(content([long])).not.toContain("truncate")
+  })
+
+  it("shows only the start of a long text in a narrow column, and keeps the whole text in the page, so that the browser finds the text", () => {
+    const id = "0a1b2c3d".repeat(8)
+    expect(copiesIn(content([id], "string", true))[0]).toMatchObject({ name: `Copy ${id}`, text: id, title: id })
+    expect(content([id], "string", true)).toMatch(/<span class="max-w-28 truncate">0a1b/)
   })
 
   it("shows a text with a character of HTML as text", () => {
@@ -307,11 +318,19 @@ describe("DataTable", () => {
     })
   })
 
+  it("has only the start of a long patient id in both views, and the start and the end of another long text", () => {
+    const long = "0a1b2c3d".repeat(8)
+    const shown = (html: string): string[] => copiesIn(html).map((copy) => copy.text)
+    const short = `${long.slice(0, 17)}…${long.slice(-22)}`
+    expect(shown(table(patients([field("patientId"), field("sampleId")], [{ patientId: long, matchingSamples: 1, samples: 1, cells: [[long], [long]] }])))).toEqual([long, short])
+    expect(shown(table(samples([field("patientId"), field("sampleId"), FILEPATH], [{ patientId: long, sampleId: long, cells: [[long], [long], [long]] }])))).toEqual([long, short, short])
+  })
+
   describe("the columns that stay at the left edge", () => {
     /** For each cell of the first line of a part of the table, the place at the left edge at which the cell stays, or `null` for a cell that scrolls to the left. A cell of the header also stays at the top. */
     function stays(html: string, part: "thead" | "tbody"): (string | null)[] {
       const line = new RegExp(`<${part}[^>]*><tr[^>]*>(.*?)</tr>`, "s").exec(html)?.[1] ?? ""
-      return [...line.matchAll(/<t[hd]\b[^>]*class="([^"]*)"/g)].map(([, classes = ""]) => (/\bsticky\b/.test(classes) ? /\bleft-[0-9]+\b/.exec(classes)?.[0] ?? null : null))
+      return [...line.matchAll(/<t[hd]\b[^>]*class="([^"]*)"/g)].map(([, classes = ""]) => (/\bsticky\b/.test(classes) ? /\bleft-(?:[0-9]+\b|\(--stays\))/.exec(classes)?.[0] ?? null : null))
     }
     const patientRows: PatientRow[] = [{ patientId: "P1", matchingSamples: 1, samples: 2, cells: [[30], ["male"]] }]
     const sampleRows: SampleRow[] = [{ patientId: "P1", sampleId: "S1", cells: [[30], ["male"]] }]
@@ -324,7 +343,18 @@ describe("DataTable", () => {
       expect(/<th\b[^>]*class="([^"]*)"/.exec(html)?.[1]).toContain("w-8")
     })
 
-    it("is only the column of the checkboxes in the Samples view", () => {
+    it("have the column of the ids of the rows at its place among the chosen columns: the patient ids in the Patients view, and the sample ids in the Samples view", () => {
+      const inPatients = table(patients([field("sex"), field("patientId"), field("sampleId")], [{ patientId: "P1", matchingSamples: 1, samples: 1, cells: [["male"], ["P1"], ["S1"]] }]))
+      expect(stays(inPatients, "thead")).toEqual(["left-0", "left-8", null, "left-(--stays)", null])
+      expect(stays(inPatients, "tbody")).toEqual(["left-0", "left-8", null, "left-(--stays)", null])
+      const inSamples = table(samples([field("patientId"), field("sampleId"), field("sex")], [{ patientId: "P1", sampleId: "S1", cells: [["P1"], ["S1"], ["male"]] }]))
+      expect(stays(inSamples, "thead")).toEqual(["left-0", null, "left-(--stays)", null])
+      expect(stays(inSamples, "tbody")).toEqual(["left-0", null, "left-(--stays)", null])
+      // The part that scrolls has the width of the columns before the ids.
+      expect(inPatients).toMatch(/data-table-scroller="true"[^>]*style="[^"]*--stays:/)
+    })
+
+    it("is only the column of the checkboxes in the Samples view without the column of the sample ids", () => {
       const html = table(samples([field("age"), field("sex")], sampleRows))
       expect(stays(html, "thead")).toEqual(["left-0", null, null])
       expect(stays(html, "tbody")).toEqual(["left-0", null, null])
@@ -424,10 +454,10 @@ describe("DataTable", () => {
     })
   })
 
-  it("marks the cells of the header that do not move to the left, and no other cell", () => {
-    const marked = (markup: string): boolean[] => [...markup.matchAll(/<th\b([^>]*)>/g)].map(([, attributes = ""]) => attributes.includes("data-stays"))
-    expect(marked(table(patients([field("patientId"), field("age")], [{ patientId: "P1", matchingSamples: 1, samples: 1, cells: [["P1"], [3]] }])))).toEqual([true, true, false, false])
-    expect(marked(table(samples([field("sampleId"), field("age")], [{ patientId: "P1", sampleId: "S1", cells: [["S1"], [3]] }])))).toEqual([true, false, false])
+  it("marks the cells of the header that always stay, the cell that stays after the table scrolls to it, and no other cell", () => {
+    const marked = (markup: string): (string | null)[] => [...markup.matchAll(/<th\b([^>]*)>/g)].map(([, attributes = ""]) => /data-stays="([^"]*)"/.exec(attributes)?.[1] ?? null)
+    expect(marked(table(patients([field("patientId"), field("age")], [{ patientId: "P1", matchingSamples: 1, samples: 1, cells: [["P1"], [3]] }])))).toEqual(["always", "always", "after", null])
+    expect(marked(table(samples([field("sampleId"), field("age")], [{ patientId: "P1", sampleId: "S1", cells: [["S1"], [3]] }])))).toEqual(["always", "after", null])
   })
 
   it("has the kind of row of the view as the name of the table", () => {

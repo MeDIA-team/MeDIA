@@ -20,7 +20,7 @@ export function HydrateFallback() {
 }
 
 export default function Patients({ loaderData }: Route.ComponentProps) {
-  return <ViewScreen data={loaderData.data} patientsText={loaderData.patientsText} />
+  return <ViewScreen data={loaderData.data} patientsText={loaderData.patientsText} selectedText={loaderData.selectedText} />
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

@@ -2,16 +2,16 @@ import { useEffect, useRef, type RefObject } from "react"
 
 /**
  * Keeps the focus of the keyboard in a part of a view after the control with the focus
- * leaves the page or closes.
+ * leaves the page.
  *
  * A press removes some controls, for example the chip of a condition, or the button that
  * clears the selected rows. A browser then gives the focus to no control, and a person
  * who uses the keyboard starts again at the top of the page. The part moves the focus to
  * a control that stays.
  *
- * The part acts only while no control has the focus, and only after the control that had
- * the focus is not in the page or cannot be pressed. A person who moves the focus to
- * another place keeps the focus there.
+ * The part acts only after the control of the part that got the focus last is not in the
+ * page any more. A person who moves the focus to a control outside the part keeps the
+ * focus there.
  *
  * @param fallback Returns the control of the part that gets the focus, or `null` for a part that has no such control now.
  * @returns The ref of the part.
@@ -35,9 +35,9 @@ export function useKeptFocus<T extends HTMLElement>(fallback: (part: T) => HTMLE
     const element = part.current
     const focused = last.current
     if (element === null || focused === null) return
-    if (focused.isConnected && !focused.matches(":disabled")) return
+    if (focused.isConnected) return
     last.current = null
-    if (document.activeElement === null || document.activeElement === document.body) fallback(element)?.focus()
+    fallback(element)?.focus()
   })
   return part
 }

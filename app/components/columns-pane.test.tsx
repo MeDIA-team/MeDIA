@@ -269,7 +269,7 @@ describe("ColumnsPane", () => {
   })
 
   it("has the number of columns of the table among all columns of the data in the line of its title", () => {
-    const title = (html: string): string => textOf(/<aside[^>]*><div[^>]*>(.*?)<\/div><div class="relative/s.exec(html)?.[1] ?? "")
+    const title = (html: string): string => textOf(/<aside[^>]*><div[^>]*>(.*?)<\/div><div class="flex-none/s.exec(html)?.[1] ?? "")
     const all = allColumns(CONFIG, META_FIELDS).length
     expect(all).toBeGreaterThan(defaultColumns(CONFIG, "samples").length)
     expect(title(pane(defaultColumns(CONFIG, "samples")))).toBe(`Columns ${String(defaultColumns(CONFIG, "samples").length)} of ${String(all)}`)
@@ -293,9 +293,20 @@ describe("ColumnsPane", () => {
   })
 
   it("tells first that the table and the TSV file have the columns, and in the Patients view also that a row has the values of every sample of the patient", () => {
-    const first = (view: View): string => textOf(/<p\b[^>]*>(.*?)<\/p>/s.exec(pane([], { view }))?.[1] ?? "")
+    const first = (view: View): string => textOf(/data-pane-scroller="true"[^>]*><div><p\b[^>]*>(.*?)<\/p>/s.exec(pane([], { view }))?.[1] ?? "")
     expect(first("samples")).toBe("The table and the TSV file have these columns.")
     expect(first("patients")).toBe("The table and the TSV file have these columns. A row has the values of all samples of the patient, not only of the matching samples.")
+  })
+
+  it("has an input that finds a column below the title, before the part that scrolls, with an empty status and every section", () => {
+    const html = pane([])
+    const input = /<input\b[^>]*>/.exec(html)
+    expect(input?.[0]).toMatch(/type="search".*aria-label="Find a column"/)
+    expect(input?.index).toBeGreaterThan(html.indexOf("</h2>"))
+    expect(input?.index).toBeLessThan(html.indexOf("data-pane-scroller"))
+    // The status is in the page from the start, because a reader may not hear a status that enters the page together with its text.
+    expect(html).toMatch(/<p role="status"[^>]*><\/p>/)
+    expect(html).not.toContain(" hidden=\"\"")
   })
 
   it("tells the two marks of a data availability column at the start of the section of the data availability", () => {

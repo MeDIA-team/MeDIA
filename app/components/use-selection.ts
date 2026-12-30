@@ -27,8 +27,21 @@ export function useStoredSelection(view: View): StoredSelection {
   return { text, ids }
 }
 
+/** The number of the selected rows that do not match the conditions of a result. */
+export interface NotMatching {
+  /** The result with the number. Another object stands for another result. */
+  of: object
+  /** The text of the storage with the selected rows of the number. */
+  text: string | null
+  count: number
+}
+
 /** The selected rows of a view, and the changes that the view offers. */
 export interface Selection extends StoredSelection {
+  /** The number of selected rows that do not match the conditions of the result. */
+  notMatching: number
+  /** Whether `notMatching` is the number for the selected rows of now. If not, then the view asks for the result again. */
+  counted: boolean
   /** Why the last change did not happen, or `null` after a change that happened. */
   problem: SelectionProblem | null
   /** Whether the view waits for the ids of the matching rows. */
@@ -51,9 +64,15 @@ export interface Selection extends StoredSelection {
  * the ids of the last render. Therefore, a change in another tab, or a press during the
  * request of "Select all", is not lost.
  *
+ * Only the web server knows which selected rows do not match the conditions. A checkbox
+ * of the table and "Select all" change only rows that match, so their changes keep the
+ * number of the other rows, and "Clear" leaves no row. After another change, for example
+ * "Undo" or a change in another tab, the number is not known, and `counted` is false.
+ *
  * @param requestMatchingIds Asks the web server for the ids of all rows that match the conditions of the view.
+ * @param result The number of the selected rows that do not match, from the result on the page.
  */
-export function useSelection(view: View, requestMatchingIds: (signal: AbortSignal) => Promise<MatchingIdsData>): Selection {
+export function useSelection(view: View, requestMatchingIds: (signal: AbortSignal) => Promise<MatchingIdsData>, result: NotMatching): Selection {
   const key = SELECTED_KEY[view]
   const stored = useStoredSelection(view)
   const [problem, setProblem] = useState<SelectionProblem | null>(null)
@@ -62,19 +81,31 @@ export function useSelection(view: View, requestMatchingIds: (signal: AbortSigna
   const [undone, setUndone] = useState<{ before: string | null, after: string | null } | null>(null)
   // Another change after the change of many rows, in this tab or in another tab, ends the offer. The undo itself is such a change.
   if (undone !== null && undone.after !== stored.text) setUndone(null)
+  // The number of the result, with the text of the storage after each change that keeps the number.
+  const [known, setKnown] = useState(result)
+  if (known.of !== result.of) setKnown(result)
 
   const request = useRef<AbortController | null>(null)
   useEffect(() => () => {
     request.current?.abort()
   }, [])
 
-  /** @param many Whether the change is a change of many rows, which a person can undo. */
-  const store = (ids: readonly string[], many: boolean): void => {
+  /**
+   * Stores the ids after a change of rows that match the conditions of the result on the
+   * page at the time of the press. The result can be another result after the wait of
+   * "Select all", and its number is then not the number for the new ids.
+   *
+   * @param many Whether the change is a change of many rows, which a person can undo.
+   * @returns Whether the browser stored the ids.
+   */
+  const store = (ids: readonly string[], many: boolean): boolean => {
     const before = browserTexts.read(key)
     const after = selectedText(ids)
     const done = browserTexts.write(key, after)
     setProblem(done ? null : "refused")
     setUndone(done && many && after !== before ? { before, after } : null)
+    if (done) setKnown((now) => (now.of === result.of && now.text === before ? { ...now, text: after } : now))
+    return done
   }
   const current = (): string[] => parseSelected(browserTexts.read(key))
   /** Ends the wait of "Select all". The rows of the answer would come back after a change that removes the rows. */
@@ -85,6 +116,9 @@ export function useSelection(view: View, requestMatchingIds: (signal: AbortSigna
 
   return {
     ...stored,
+    // Another tab can leave fewer selected rows than the number of the result.
+    notMatching: Math.min(known.count, stored.ids.size),
+    counted: stored.ids.size === 0 || known.text === stored.text,
     problem,
     selectingAll,
     canUndo: undone !== null,
@@ -113,7 +147,7 @@ export function useSelection(view: View, requestMatchingIds: (signal: AbortSigna
     },
     clear: () => {
       endSelectAll()
-      store([], true)
+      if (store([], true)) setKnown((now) => ({ ...now, text: null, count: 0 }))
     },
     undo: () => {
       if (undone === null) return

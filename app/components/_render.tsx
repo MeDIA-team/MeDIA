@@ -17,6 +17,11 @@ export function textOf(html: string): string {
   return decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim()
 }
 
+/** The HTML without the parts that only keep the place of controls that no person sees (`SelectionBar`). */
+export function seenIn(html: string): string {
+  return html.replace(/<div data-kept-place="true"[^>]*>.*?<\/div>/gs, "")
+}
+
 export interface RenderedLink {
   text: string
   href: string

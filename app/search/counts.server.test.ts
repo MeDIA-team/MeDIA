@@ -5,8 +5,8 @@ import type { Database } from "../database/open.server"
 
 import { openTestDatabase, withDatabase, type TestDatabase } from "./_database"
 import { ENTRIES, conditions } from "./_example"
-import type { Conditions, DataTypeMode } from "./conditions"
-import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue } from "./counts.server"
+import type { Conditions, DataTypeMode, View } from "./conditions"
+import { counts, dataTypeCounts, fieldValues, fieldsWithoutValue, notMatchingCount, samplesOfPatients } from "./counts.server"
 import { matchingIds } from "./rows.server"
 
 /** A database of its own for each test, with `ENTRIES`. */
@@ -223,6 +223,52 @@ describe("counts", () => {
       expect(await fieldValues(database, "samples", conditions(), "sex", { contains: "", limit: 10 })).toEqual({ values: [], total: 0, selected: [], noValue: 0 })
       expect(await dataTypeCounts(database, "patients", conditions())).toEqual(new Map([["16sSequencing", 0], ["metagenomeSequencing", 0], ["bloodTest", 0]]))
     })
+  })
+})
+
+describe("notMatchingCount", () => {
+  const female = conditions({ values: [{ field: "sex", values: ["female"], noValue: false }] })
+  const count = (view: View, searched: Conditions, ids: readonly string[]): Promise<number> => example((database) => notMatchingCount(database, view, searched, ids))
+
+  it("counts the selected samples that do not match the conditions in the Samples view", async () => {
+    expect(await count("samples", female, ["S1", "S3", "S4", "S7"])).toBe(2)
+    expect(await count("samples", female, ["S1", "S7"])).toBe(0)
+    expect(await count("samples", conditions(), ["S1", "S3"])).toBe(0)
+  })
+
+  it("counts the selected patients without a matching sample in the Patients view, and a patient with two matching samples one time", async () => {
+    // P1 and P4 have two female samples each.
+    expect(await count("patients", female, ["P1", "P2", "P4"])).toBe(1)
+    // P4 has a sample with the age 9 and a sample with the ages 30 and 35, so the patient matches.
+    expect(await count("patients", conditions({ ranges: [{ field: "age", min: 35, max: 35 }] }), ["P4", "P1", "P2"])).toBe(2)
+  })
+
+  it("counts an id that the database file does not have as a row that does not match, also without a condition", async () => {
+    expect(await count("samples", conditions(), ["S1", "S99", "\uD800", ""])).toBe(3)
+    // A patient id is not the id of a row of the Samples view.
+    expect(await count("samples", conditions(), ["P1"])).toBe(1)
+  })
+
+  it("counts an id that is in the list two times as one row", async () => {
+    expect(await count("samples", female, ["S3", "S3", "S1", "S1"])).toBe(1)
+  })
+
+  it("counts no row for no id", async () => {
+    expect(await count("samples", female, [])).toBe(0)
+  })
+
+  it("uses the condition on the selected patients only in the Samples view", async () => {
+    const ofP1 = conditions({ selectedPatients: ["P1"] })
+    expect(await count("samples", ofP1, ["S1", "S3"])).toBe(1)
+    expect(await count("patients", ofP1, ["P1", "P2"])).toBe(0)
+  })
+})
+
+describe("samplesOfPatients", () => {
+  it("counts every sample of the patients, and no sample for a patient that the database file does not have", async () => {
+    expect(await samplesOfPatients(opened.database, ["P1", "P3"])).toBe(3)
+    expect(await samplesOfPatients(opened.database, ["P3", "P3", "P99"])).toBe(1)
+    expect(await samplesOfPatients(opened.database, [])).toBe(0)
   })
 })
 

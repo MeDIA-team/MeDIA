@@ -12,6 +12,11 @@ export function exportText(view: View, rows: TsvRows, count: number): string {
   return `Export TSV (${formatCount(count)} ${rows} ${UNITS[view][count === 1 ? 0 : 1]})`
 }
 
+/** The text on the button that exports the selected rows, next to the number of selected rows with its unit, for example `Export TSV (5 selected)`. */
+export function exportSelectedText(count: number): string {
+  return `Export TSV (${formatCount(count)} selected)`
+}
+
 /** The text that a view shows after the web server answered a request for a TSV export with something other than a file. */
 export const EXPORT_PROBLEM_TEXT = "The web server did not create the TSV file. Reload the page, and export again."
 
@@ -47,7 +52,7 @@ const STARTED_MS = 1500
  * @param body Returns the body of the request. The button calls the function at a press, so the body has the state of the browser at that time, and the page does not keep the ids of the selected rows as a text.
  * @param closed The reason why a person cannot press the button, or `false`. A table without a column gives a file with empty lines, and a view without a matching row gives a file without a row.
  * @param onPress Runs at a press, before the browser sends the request.
- * @param label A longer name of the button for a reader who does not see the page, for a button with a short text next to the number of its rows.
+ * @param label A longer name of the button for a reader who does not see the page, for a button whose text does not have the unit of its rows.
  */
 export function ExportTsv({ view, rows, href, body, closed, onPress, label, children }: {
   view: View

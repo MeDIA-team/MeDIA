@@ -1,7 +1,7 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { ALL_PATIENTS, ALL_SAMPLES, count } from "./_data"
-import { chip, columnsPane, condition, currentPage, openScreen, pageLink, selectionBar, tableScroller, viewLink } from "./_screen"
+import { chip, columnsPane, condition, currentPage, openScreen, pageLink, selectionBar, viewLink } from "./_screen"
 
 /** The name of the control with the focus, or its text for a control without a name. The empty text tells that no control has the focus. */
 function focused(page: Page): Promise<string> {
@@ -39,7 +39,7 @@ test("the first two stops of the Tab key are the buttons that move the focus to 
   await page.keyboard.press("Enter")
   await expect(columnsPane(page)).toBeFocused()
   await page.keyboard.press("Tab")
-  await expect(columnsPane(page).getByRole("checkbox").first()).toBeFocused()
+  await expect(columnsPane(page).getByRole("searchbox", { name: "Find a column" })).toBeFocused()
 })
 
 test("after a press removes the control with the focus, a control next to it has the focus", async ({ page }) => {
@@ -61,10 +61,37 @@ test("after a press removes the control with the focus, a control next to it has
   await page.keyboard.press("Enter")
   await expect(bar.getByRole("status")).toHaveText(`${count(ALL_PATIENTS)} patients selected`)
   await expect(selectAll).toBeFocused()
-  await bar.getByRole("button", { name: "Clear the selection" }).focus()
+  await bar.getByRole("button", { name: "Clear selection" }).focus()
   await page.keyboard.press("Enter")
   await expect(bar.getByRole("status")).toHaveText("0 patients selected")
   await expect(selectAll).toBeFocused()
+})
+
+test("a person who moved the focus to another part keeps the focus there after a control of the first part leaves the page", async ({ page }) => {
+  await openScreen(page, "/patients?v.sex=Male")
+  const nextPage = pageLink(page, "next")
+  await chip(page, "Sex").focus()
+  await nextPage.focus()
+  // The press of a script does not move the focus.
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("a[aria-label='Remove the condition of Sex']")?.click()
+  })
+  await expect.poll(() => queryOf(page)).toBe("")
+  await expect(chip(page, "Sex")).toHaveCount(0)
+  await expect(nextPage).toBeFocused()
+})
+
+test("no control has the focus after a view opens, also while the view waits for its first result", async ({ page }) => {
+  await page.route((url) => url.pathname === "/result/patients", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    await route.continue()
+  })
+  await page.goto("/patients")
+  await expect(page.getByText("Loading the patients…")).toBeVisible()
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" })
+  expect(await focused(page)).toBe("")
+  await expect(page.locator("tbody tr")).toHaveCount(30)
+  expect(await focused(page)).toBe("")
 })
 
 test("on the last page, the number of the page has the focus after the link to the next page leaves the list", async ({ page }) => {
@@ -111,6 +138,13 @@ test("the arrow keys move the mode of the condition on data types, and the modes
   await page.keyboard.press("ArrowLeft")
   await expect.poll(() => queryOf(page)).toBe("?dt=microbiome&dt=RNAseq")
   await expect(modes.nth(0)).toBeFocused()
+  // The first mode is next to the last mode.
+  await page.keyboard.press("ArrowLeft")
+  await expect.poll(() => queryOf(page)).toBe("?dt=microbiome&dt=RNAseq&mode=any")
+  await expect(modes.nth(2)).toBeFocused()
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(() => queryOf(page)).toBe("?dt=microbiome&dt=RNAseq")
+  await expect(modes.nth(0)).toBeFocused()
   // The Tab key leaves the modes.
   await page.keyboard.press("Tab")
   expect(await modes.evaluateAll((radios) => radios.some((radio) => radio === document.activeElement))).toBe(false)
@@ -118,24 +152,48 @@ test("the arrow keys move the mode of the condition on data types, and the modes
   await expect(condition(page, "Data type").getByText("One sample has all selected data types.", { exact: true })).toBeVisible()
 })
 
-test("a value that gets the focus behind the columns that stay scrolls into sight", async ({ page }) => {
+/**
+ * Scrolls the table until a value is in the part of the table at the place, in pixels from
+ * the left edge and from the top. The browser scrolls to a value outside the part in
+ * another way than to a value that is in the part and behind a cell that stays.
+ */
+async function placeValue(value: Locator, left: number, top: number): Promise<void> {
+  await value.evaluate((element, place) => {
+    const part = element.closest("[data-table-scroller]")
+    if (part === null) throw new Error("The value is not in the table.")
+    const [box, around] = [element.getBoundingClientRect(), part.getBoundingClientRect()]
+    part.scrollLeft += box.left - around.left - place.left
+    part.scrollTop += box.top - around.top - place.top
+  }, { left, top })
+}
+
+/** The place of an edge of an element in the window. */
+function edgeOf(element: Locator, edge: "left" | "right" | "top" | "bottom"): Promise<number> {
+  return element.evaluate((one, name) => Math.round(one.getBoundingClientRect()[name]), edge)
+}
+
+test("a value that gets the focus behind the columns that stay, or behind the header, scrolls into sight", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await openScreen(page, "/patients")
-  const scroller = tableScroller(page)
-  await scroller.evaluate((part) => {
-    part.scrollLeft = 400
-    part.scrollTop = 300
-  })
-  // The edges of the part of the table that the columns and the header that stay do not cover.
-  const edges = await page.evaluate(() => {
-    const stays = document.querySelector("thead th:nth-child(2)")?.getBoundingClientRect()
-    const header = document.querySelector("thead")?.getBoundingClientRect()
-    return { left: stays?.right ?? Number.NaN, top: header?.bottom ?? Number.NaN }
-  })
-  // The first value of a row above the part in sight, in the column next to the columns that stay.
-  const value = page.locator("tbody tr").nth(2).locator("td").nth(2).getByRole("button").first()
+  const stays = page.locator("thead th").nth(1)
+  const value = page.locator("tbody tr").nth(6).locator("td").nth(2).getByRole("button").first()
+  await placeValue(value, 20, 4)
+  expect(await edgeOf(value, "left")).toBeLessThan(await edgeOf(stays, "right"))
+  expect(await edgeOf(value, "top")).toBeLessThan(await edgeOf(stays, "bottom"))
   await value.focus()
-  const box = await value.evaluate((element) => element.getBoundingClientRect().toJSON() as { left: number, top: number })
-  expect(box.left).toBeGreaterThanOrEqual(Math.floor(edges.left))
-  expect(box.top).toBeGreaterThanOrEqual(Math.floor(edges.top))
+  expect(await edgeOf(value, "left")).toBeGreaterThanOrEqual(await edgeOf(stays, "right"))
+  expect(await edgeOf(value, "top")).toBeGreaterThanOrEqual(await edgeOf(stays, "bottom"))
+})
+
+test("a value that gets the focus behind the column of the ids scrolls into sight", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await openScreen(page, "/patients")
+  // The column of the research ids is the column after the patient ids. The other columns that stay end before the place of the value.
+  const aid = page.locator("thead th").nth(3)
+  const value = page.locator("tbody tr").first().locator("td").nth(4).getByRole("button").first()
+  await placeValue(value, 130, 50)
+  expect(await edgeOf(value, "left")).toBeLessThan(await edgeOf(aid, "right"))
+  expect(await edgeOf(value, "left")).toBeGreaterThan(await edgeOf(page.locator("thead th").nth(1), "right"))
+  await value.focus()
+  expect(await edgeOf(value, "left")).toBeGreaterThanOrEqual(await edgeOf(aid, "right"))
 })

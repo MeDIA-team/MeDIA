@@ -916,6 +916,7 @@ test("a lower limit after the upper limit shows a message and does not search", 
   await expect(age.getByRole("alert")).toHaveText("The number in \"from\" is larger than the number in \"to\".")
   await expect(to).toHaveAttribute("aria-invalid", "true")
   await expect(page.getByLabel("Age: from")).toHaveAttribute("aria-invalid", "true")
+  await expect(to).toHaveAccessibleDescription("The number in \"from\" is larger than the number in \"to\".")
   // Longer than a search.
   await page.waitForTimeout(500)
   expect(queryOf(page)).toBe("?v.sex=Male&min.age=60")
@@ -926,6 +927,15 @@ test("a lower limit after the upper limit shows a message and does not search", 
   await to.press("Enter")
   await expect.poll(() => queryOf(page)).toBe("?v.sex=Male&min.age=60&max.age=70")
   await expect(age.getByRole("alert")).toHaveCount(0)
+
+  // Two equal limits are a range of one number.
+  await to.fill("60")
+  await to.press("Enter")
+  await expect.poll(() => queryOf(page)).toBe("?v.sex=Male&min.age=60&max.age=60")
+  await expect(age.getByRole("alert")).toHaveCount(0)
+  await to.fill("70")
+  await to.press("Enter")
+  await expect.poll(() => queryOf(page)).toBe("?v.sex=Male&min.age=60&max.age=70")
 
   // Two whole days in the wrong order show the message without a key, because a person chooses a day in the calendar of the browser.
   const date = condition(page, "Sampling date")
@@ -956,4 +966,26 @@ test("the Enter key in the input that finds values chooses the only found value"
   await input.press("Enter")
   await expect.poll(() => queryOf(page)).toBe(`?v.patientId=${id}`)
   await expectCounts(page, conditions({ values: [{ field: "patientId", values: [id], noValue: false }] }))
+
+  // The value is in the condition already, so another press of the key does not ask for the same result.
+  let asked = 0
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/result/samples") asked += 1
+  })
+  await expect(list.getByRole("checkbox")).toBeChecked()
+  await input.press("Enter")
+  await page.waitForTimeout(500)
+  expect(asked).toBe(0)
+  expect(queryOf(page)).toBe(`?v.patientId=${id}`)
+})
+
+test("the message of a wrong order leaves after a person removes the condition of the range", async ({ page }) => {
+  await openScreen(page, "/patients?min.age=60")
+  const age = condition(page, "Age")
+  await page.getByLabel("Age: to").fill("30")
+  await page.getByLabel("Age: to").press("Enter")
+  await expect(age.getByRole("alert")).toHaveCount(1)
+  await page.getByRole("link", { name: "Remove the condition of Age", exact: true }).click()
+  await expect(page.getByLabel("Age: from")).toHaveValue("")
+  await expect(age.getByRole("alert")).toHaveCount(0)
 })

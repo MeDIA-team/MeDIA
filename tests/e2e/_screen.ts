@@ -172,11 +172,11 @@ export interface Choice {
   checked: boolean
 }
 
-/** The choices that a person sees in a part of the Conditions pane, in the order of the pane. A choice in a closed group is not in sight. */
+/** The choices that a person sees in a part of the Conditions pane, in the order of the pane. A choice in a closed group is not in sight. The count of a choice is a `span`, and a text below a choice is not a count. */
 export async function choicesOf(part: Locator): Promise<Choice[]> {
   return part.getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => ({
     text: box.textContent,
-    count: box.nextElementSibling?.textContent ?? "",
+    count: box.nextElementSibling?.matches("span") === true ? box.nextElementSibling.textContent : "",
     checked: box.getAttribute("aria-checked") === "true",
   })))
 }

@@ -583,6 +583,9 @@ test("the column of the checkboxes and the column of the matching samples stay a
   const matching = page.locator("thead th").nth(1)
   const firstCell = page.locator("tbody tr").first().locator("td").nth(1)
   const research = page.locator("thead th").nth(2)
+  const scrollTo = (left: number): Promise<void> => scroller.evaluate((part, x) => {
+    part.scrollLeft = x
+  }, left)
   const x = async (part: typeof box): Promise<number> => Math.round((await part.boundingBox())?.x ?? Number.NaN)
   const right = async (part: typeof box): Promise<number> => Math.round(await part.evaluate((element) => element.getBoundingClientRect().right))
   // The line and the shadow at the right edge of a cell are a part that the cell draws after its content: "none" for a cell without the part.
@@ -595,6 +598,8 @@ test("the column of the checkboxes and the column of the matching samples stay a
   expect(await shadow(firstCell)).toBe("none")
 
   await wheelOver(page, scroller, "right")
+  // The column of the patient ids is not at the left edge yet.
+  await scrollTo(100)
   expect(await x(box)).toBe(before.box)
   expect(await x(matching)).toBe(before.matching)
   expect(await x(firstCell)).toBe(before.firstCell)
@@ -609,12 +614,10 @@ test("the column of the checkboxes and the column of the matching samples stay a
   // The cells that stay cover the cells behind them: a cell that stays is not see-through, also in a selected row.
   expect(await firstCell.evaluate((cell) => getComputedStyle(cell).backgroundColor)).not.toMatch(/rgba\(.*, 0\)|transparent/)
 
-  await scroller.evaluate((part) => {
-    part.scrollLeft = 0
-  })
+  await scrollTo(0)
   await expect.poll(() => shadow(matching)).toBe("none")
 
-  // The Samples view has only the column of the checkboxes at the left edge.
+  // The Samples view has only the column of the checkboxes at the left edge, until the table scrolls to the column of the sample ids.
   await viewLink(page, "Samples").click()
   await expect(viewLink(page, "Samples")).toHaveAttribute("aria-current", "page")
   const sampleBox = page.locator("thead th").first()
@@ -624,6 +627,96 @@ test("the column of the checkboxes and the column of the matching samples stay a
   expect(await x(sampleBox)).toBe(boxBefore)
   expect(await x(sampleFirst)).toBeLessThan(firstBefore)
   await expect.poll(() => shadow(sampleBox)).not.toBe("none")
+})
+
+for (const { view, header, id, others } of [{ view: "patients", header: "AID", id: "f:patientId", others: 2 }, { view: "samples", header: "Sample ID", id: "f:sampleId", others: 1 }] as const) {
+  test(`the column ${header} of the ids of the rows moves with the table to the left edge of the ${view} view, stays there with the shadow, and moves back`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await openScreen(page, `/${view}`)
+    // The table is wide enough to scroll far past the column.
+    await storeColumns(page, view, ["f:research", id, "f:samplingDate", ...ALL_COLUMNS.filter((column) => column.kind === "availability").map(tokenOf)])
+    await openScreen(page, `/${view}`)
+    const scroller = tableScroller(page)
+    const index = (await headerTexts(page)).indexOf(header) + 1
+    const [head, cell] = [page.locator("thead th").nth(index), page.locator("tbody tr").nth(3).locator("td").nth(index)]
+    const [last, next] = [page.locator("thead th").nth(others - 1), page.locator("thead th").nth(index + 1)]
+    const edges = async (part: typeof head): Promise<{ left: number, right: number }> => part.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      return { left: Math.round(box.left), right: Math.round(box.right) }
+    })
+    const shadow = (part: typeof head): Promise<string> => part.evaluate((element) => getComputedStyle(element, "::after").content)
+    const scrollTo = (left: number): Promise<void> => scroller.evaluate((part, x) => {
+      part.scrollLeft = x
+    }, left)
+    // The columns before the ids that stay end here. The ids have their place among the chosen columns, after the column of the research.
+    const place = (await edges(last)).right
+    const before = await edges(head)
+    const distance = before.left - place
+    expect(distance).toBeGreaterThan(100)
+
+    await scrollTo(distance - 40)
+    expect((await edges(head)).left).toBe(place + 40)
+    await expect.poll(() => shadow(last)).not.toBe("none")
+    expect(await shadow(head)).toBe("none")
+
+    await scrollTo(distance + 30)
+    expect((await edges(head)).left).toBe(place)
+    expect((await edges(cell)).left).toBe(place)
+    await expect.poll(() => shadow(head)).not.toBe("none")
+    expect(await shadow(cell)).not.toBe("none")
+    // Only the last column that stays has the shadow.
+    expect(await shadow(last)).toBe("none")
+    // The cell of the next column is behind the ids, and the color of the ids covers it.
+    expect((await edges(next)).left).toBeLessThan((await edges(head)).right)
+    expect(await cell.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toMatch(/rgba\(.*, 0\)|transparent/)
+    const { left, right } = await edges(cell)
+    expect(await cell.evaluate((element, x) => element.contains(document.elementFromPoint(x, element.getBoundingClientRect().top + 8)), Math.round((left + right) / 2))).toBe(true)
+
+    // The rows of another page have other widths, and the ids are still next to the other columns that stay.
+    await pageLink(page, "next").click()
+    await expect(currentPage(page)).toHaveText("2")
+    await expect.poll(async () => (await edges(head)).left - (await edges(last)).right).toBe(0)
+
+    await scrollTo(0)
+    await expect.poll(async () => (await edges(head)).left - (await edges(last)).right).toBeGreaterThan(100)
+    await expect.poll(() => shadow(head)).toBe("none")
+  })
+}
+
+test("the column of the patient ids is narrow, and a table without the column of the ids has only the other columns at the left edge", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  for (const view of ["patients", "samples"] as const) {
+    await openScreen(page, `/${view}`)
+    const width = (await page.getByRole("columnheader", { name: "AID", exact: true }).boundingBox())?.width ?? Number.NaN
+    expect(width).toBeGreaterThan(120)
+    expect(width).toBeLessThan(150)
+  }
+  await columnBox(page, "Sample ID").click()
+  await expect.poll(() => headerTexts(page)).not.toContain("Sample ID")
+  await tableScroller(page).evaluate((part) => {
+    part.scrollLeft = part.scrollWidth
+  })
+  // The patient ids are not the ids of the rows of the Samples view.
+  const right = await page.locator("thead th").first().evaluate((element) => element.getBoundingClientRect().right)
+  expect(await page.getByRole("columnheader", { name: "AID", exact: true }).evaluate((element) => element.getBoundingClientRect().left)).toBeLessThan(right)
+})
+
+test("a long value shows its start and its end, and a press copies the whole value", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  const path: Column = { kind: "meta", dataType: "clinicalLabData", key: "File Path" }
+  const searched = conditions({ dataTypes: { ids: ["clinicalLabData"], mode: "sample" } })
+  const value = (expectedSampleRows(CONFIG, SAMPLES, searched, { columns: [path], sort: null, limit: 1, offset: 0 })[0]?.cells[0] as string[])[0] ?? ""
+  expect(value.length).toBeGreaterThan(40)
+  await openScreen(page, "/samples")
+  await storeColumns(page, "samples", ["f:sampleId", tokenOf(path)])
+  await openScreen(page, "/samples?dt=clinicalLabData")
+  const shown = copyValue(page, value)
+  // For example, "/data/clinicalLabData/R00099908-20200321.txt" is "/data/clinicalLab…0099908-20200321.txt".
+  await expect(shown).toHaveText(`${value.slice(0, 17)}…${value.slice(-22)}`)
+  await expect(shown).toHaveAttribute("title", value)
+  expect(await shown.locator("span").first().evaluate((text) => text.scrollWidth <= text.clientWidth || text.clientWidth === 0)).toBe(true)
+  await shown.click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(value)
 })
 
 test("a press on a text value copies the whole value, also a value that the cell cuts, and the value shows a check mark for a short time", async ({ page, context }) => {

@@ -35,6 +35,30 @@ export async function counts(database: Database, view: View, conditions: Conditi
   }
 }
 
+/**
+ * The number of the given rows of a view that do not match the conditions. The database
+ * file does not have every id: a load command can remove a row that a person selected
+ * before. Such a row does not match.
+ *
+ * @param ids The ids of the rows: patient ids for the Patients view, and sample ids for the Samples view.
+ */
+export async function notMatchingCount(database: Database, view: View, conditions: Conditions, ids: readonly string[]): Promise<number> {
+  if (ids.length === 0) return 0
+  const parameters = createParameters()
+  const id = view === "patients" ? "patient_id" : "sample_id"
+  const [row] = await parameters.run(database, `
+    WITH matched AS (${matchedSamples(database.config, view, conditions, parameters)})
+    SELECT count(DISTINCT ${id}) AS matching FROM matched WHERE ${id} IN ${parameters.ids(ids)}`)
+  return new Set(ids).size - Number(row?.matching)
+}
+
+/** The number of all samples of the given patients, also of the samples that do not match the conditions of a view. */
+export async function samplesOfPatients(database: Database, patientIds: readonly string[]): Promise<number> {
+  const parameters = createParameters()
+  const [row] = await parameters.run(database, `SELECT count(*) AS samples FROM sample WHERE patient_id IN ${parameters.ids(patientIds)}`)
+  return Number(row?.samples)
+}
+
 export interface ValueCount {
   value: string
   /** The number of rows of the view that match if the value is the only value in the condition of the field. */

@@ -8,7 +8,7 @@ import { readState, type UrlState } from "~/search/state"
 import type { FieldCounts, ValueCounts } from "~/search/view.server"
 
 import { buttonsIn, checkboxesIn, chipTextsIn, groupOf, headingLineOf, hrefOfLabel, hrefOfLink, linksIn, radiosIn, render, textOf } from "./_render"
-import { ConditionsPane, FIRST_VALUES } from "./conditions-pane"
+import { ConditionsPane, FIRST_VALUES, otherConditionsText } from "./conditions-pane"
 import { TreeMark } from "./tree-mark"
 
 const CONFIG = exampleConfig()
@@ -175,6 +175,39 @@ describe("the condition on the selected patients", () => {
     expect(textOf(html)).toBe("Selected patients 1,234 Only the samples of the selected patients")
     expect(html.indexOf("1,234")).toBeLessThan(html.indexOf("role=\"checkbox\""))
     expect(textOf(selected("", 0))).toBe("Selected patients 0 Only the samples of the selected patients No patient is selected. Select patients in the Patients view.")
+  })
+
+  describe("the number of samples that match the other conditions", () => {
+    /** The text of the section after the choice. The result has 34 matching samples. */
+    const note = (query: string, count = 5, samples: number | null = 40): string => {
+      const html = render(<ConditionsPane view="samples" config={CONFIG} state={stateOf(query)} counts={COUNTS} valueCounts={VALUE_COUNTS} selectedPatients={count} samplesOfSelectedPatients={samples} today={TODAY} exportMatching={null} />, "/samples")
+      return textOf(groupOf(html, "Selected patients")).split("Only the samples of the selected patients")[1]?.trim() ?? ""
+    }
+
+    it("is below the choice while the condition and another condition are active", () => {
+      const text = "34 of 40 samples of the selected patients match the other conditions."
+      expect(note("selected=1&v.sex=male")).toBe(text)
+      expect(note("selected=1&min.age=3")).toBe(text)
+      expect(note("selected=1&dt=bloodTest")).toBe(text)
+    })
+
+    it("is pale while the view waits for another result, because the number belongs to the result before", () => {
+      const html = render(<ConditionsPane view="samples" config={CONFIG} state={stateOf("selected=1&v.sex=male")} counts={COUNTS} valueCounts={VALUE_COUNTS} selectedPatients={5} samplesOfSelectedPatients={40} today={TODAY} exportMatching={null} />, "/samples")
+      expect(html).toMatch(/<p class="[^"]*group-aria-busy\/view:opacity-60[^"]*">34 of 40 samples/)
+    })
+
+    it("is not there without another condition, without the condition, without a selected patient, and for a result from before the condition", () => {
+      expect(note("selected=1")).toBe("")
+      expect(note("v.sex=male")).toBe("")
+      expect(note("selected=1&v.sex=male", 0, 0)).toBe("No patient is selected. Select patients in the Patients view.")
+      expect(note("selected=1&v.sex=male", 5, null)).toBe("")
+    })
+
+    it("has the words for one sample", () => {
+      expect(otherConditionsText(1, 40)).toBe("1 of 40 samples of the selected patients matches the other conditions.")
+      expect(otherConditionsText(0, 1)).toBe("0 of 1 sample of the selected patients match the other conditions.")
+      expect(otherConditionsText(1234, 5678)).toBe("1,234 of 5,678 samples of the selected patients match the other conditions.")
+    })
   })
 
   it("has the light color of the view only while the condition is active, so that a person does not miss the condition", () => {

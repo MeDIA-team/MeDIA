@@ -98,6 +98,17 @@ export function expectedCounts(samples: readonly ModelSample[], view: View, cond
   return { patients: patientIds(matched).length, samples: matched.length, allPatients: patientIds(samples).length, allSamples: samples.length }
 }
 
+/** The number of the different ids that are not the id of a row that matches the conditions, also of the ids that no row has. */
+export function expectedNotMatching(samples: readonly ModelSample[], view: View, conditions: Conditions, ids: readonly string[]): number {
+  const matched = new Set(expectedMatchingIds(samples, view, conditions))
+  return [...new Set(ids)].filter((id) => !matched.has(id)).length
+}
+
+/** The number of all samples of the patients. */
+export function expectedSamplesOf(samples: readonly ModelSample[], patients: readonly string[]): number {
+  return samples.filter((sample) => patients.includes(sample.patientId)).length
+}
+
 function lowerAscii(text: string): string {
   return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
 }

@@ -12,14 +12,55 @@ export interface ScrollReach {
   barBottom: number
   /** The height of the header of a table in the part, in pixels, or 0 for a part without a table. */
   head: number
-  /** The width of the columns of a table in the part that stay at the left edge, in pixels, or 0 for a part without such a column. The header cells of these columns have the attribute `data-stays`. */
+  /** The width of the columns of a table in the part that always stay at the left edge (`STAYS_ALWAYS`), in pixels, or 0 for a part without such a column. */
+  always: number
+  /** The width of every column that can stay at the left edge, in pixels: the columns of `always`, and the column that stays after the part scrolls to it (`STAYS_AFTER`). */
   stays: number
+  /** Whether the part scrolled to the column that stays after the part scrolls to it. */
+  after: boolean
 }
 
-const NOTHING: ScrollReach = { left: false, right: false, up: false, down: false, barRight: 0, barBottom: 0, head: 0, stays: 0 }
+/**
+ * The values of the attribute `data-stays` of the header cell of a column that stays at
+ * the left edge of a part.
+ *
+ * - `STAYS_ALWAYS`: The column is one of the first columns, so the column never moves.
+ * - `STAYS_AFTER`: The column moves with the other columns until it reaches the columns that always stay.
+ */
+export const STAYS_ALWAYS = "always"
+export const STAYS_AFTER = "after"
+
+const NOTHING: ScrollReach = { left: false, right: false, up: false, down: false, barRight: 0, barBottom: 0, head: 0, always: 0, stays: 0, after: false }
+
+/** The header cells of the table in a part. */
+function headersOf(part: HTMLElement): HTMLElement[] {
+  return [...part.querySelectorAll<HTMLElement>("thead th")]
+}
+
+function widthOf(cells: readonly HTMLElement[]): number {
+  return cells.reduce((width, cell) => width + cell.getBoundingClientRect().width, 0)
+}
+
+/**
+ * The place of a column in a part before the part scrolls, in pixels from the left edge
+ * of the first column. The place of a cell that stays changes with the scroll, so the
+ * function adds the widths of the columns before the column.
+ *
+ * @param index The place of the header cell of the column among the header cells.
+ * @returns `left` and `right` are the edges of the column, and `stays` is the width of the columns before the column that can cover the column.
+ */
+export function columnPlace(part: HTMLElement, index: number): { left: number, right: number, stays: number } {
+  const headers = headersOf(part)
+  const before = headers.slice(0, index)
+  const left = widthOf(before)
+  return { left, right: left + widthOf(headers.slice(index, index + 1)), stays: widthOf(before.filter((cell) => cell.dataset.stays !== undefined)) }
+}
 
 function reachOf(part: HTMLElement): ScrollReach {
   const head = part.querySelector("thead")
+  const headers = headersOf(part)
+  const always = widthOf(headers.filter((cell) => cell.dataset.stays === STAYS_ALWAYS))
+  const after = headers.findIndex((cell) => cell.dataset.stays === STAYS_AFTER)
   return {
     left: part.scrollLeft > 1,
     right: part.scrollLeft < part.scrollWidth - part.clientWidth - 1,
@@ -28,12 +69,14 @@ function reachOf(part: HTMLElement): ScrollReach {
     barRight: part.offsetWidth - part.clientWidth,
     barBottom: part.offsetHeight - part.clientHeight,
     head: head === null ? 0 : head.offsetHeight,
-    stays: [...part.querySelectorAll<HTMLElement>("thead [data-stays]")].reduce((width, cell) => width + cell.offsetWidth, 0),
+    always,
+    stays: widthOf(headers.filter((cell) => cell.dataset.stays !== undefined)),
+    after: after >= 0 && part.scrollLeft >= columnPlace(part, after).left - always - 1,
   }
 }
 
 function same(a: ScrollReach, b: ScrollReach): boolean {
-  return a.left === b.left && a.right === b.right && a.up === b.up && a.down === b.down && a.barRight === b.barRight && a.barBottom === b.barBottom && a.head === b.head && a.stays === b.stays
+  return a.left === b.left && a.right === b.right && a.up === b.up && a.down === b.down && a.barRight === b.barRight && a.barBottom === b.barBottom && a.head === b.head && a.always === b.always && a.stays === b.stays && a.after === b.after
 }
 
 /**

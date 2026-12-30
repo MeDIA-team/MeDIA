@@ -75,6 +75,18 @@ export function shownText(value: string): string {
   return value.replace(/[\t\n\r ]+/g, " ")
 }
 
+/** The number of characters of the longest text that a cell shows as it is, and of the start and the end of a longer text. */
+const LONGEST = 40
+const START = 17
+const END = 22
+
+/** A text value as a cell of the table shows it: a long text is its start and its end. The long texts of the data have only half-width characters, and a wide character would need another count. */
+export function shortened(value: string): string {
+  if (value.length <= LONGEST) return shownText(value)
+  if (!/^[ -~]*$/.test(value)) throw new Error(`The value ${JSON.stringify(value)} has a character that is not ASCII.`)
+  return `${value.slice(0, START)}…${value.slice(-END)}`
+}
+
 /**
  * The text of a cell of the table for the values of the cell, in the form of the views.
  *
@@ -83,6 +95,7 @@ export function shownText(value: string): string {
  * - A cell of an `integer` field or a `date` field with more values than the table shows has the smallest value and the largest value.
  * - A cell of another column has each value in a line, and the number of the values that the table does not show.
  *   A browser shows a tab character and a newline character of a value as one space.
+ *   A long value is its start and its end. The cell of a patient id has the whole text, and the browser cuts the end.
  */
 export function cellText(column: Column, cell: Cell): string {
   if (typeof cell === "boolean") return cell ? "Available" : "Not available"
@@ -90,7 +103,8 @@ export function cellText(column: Column, cell: Cell): string {
   const values = cell.map(String)
   const type = column.kind === "field" ? CONFIG.filter.fields.find((field) => field.id === column.field)?.type : "string"
   if (type !== "string") return values.length > SHOWN ? `${values[0] ?? ""} – ${values.at(-1) ?? ""}` : values.join(", ")
-  return [...values.slice(0, SHOWN).map(shownText), ...(values.length > SHOWN ? [`${String(values.length - SHOWN)} more`] : [])].join("\n")
+  const text = column.kind === "field" && column.field === "patientId" ? shownText : shortened
+  return [...values.slice(0, SHOWN).map(text), ...(values.length > SHOWN ? [`${String(values.length - SHOWN)} more`] : [])].join("\n")
 }
 
 /**

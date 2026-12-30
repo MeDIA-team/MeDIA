@@ -22,10 +22,10 @@ const CONFIG = exampleConfig()
 const field = (id: string): Column => ({ kind: "field", field: id })
 /** The columns of a view for a person who chose no columns. */
 const first = (view: View): Column[] => defaultColumns(CONFIG, view)
-/** The body of a request without ids of selected patients. */
-const NO_PATIENTS = { selectedPatients: [] }
+/** The part of the body of a request of a browser without a selected row. */
+const NO_SELECTION = { selectedPatients: [], selectedRows: [] }
 /** The body of a request of a browser without stored columns. */
-const NO_COLUMNS = { columns: null, ...NO_PATIENTS }
+const NO_COLUMNS = { columns: null, ...NO_SELECTION }
 
 /** 25 patients `P01` to `P25`. The patient `P<n>` has the age `n` and one sample `S<n>`. */
 const MANY = Array.from({ length: 25 }, (_, index) => {
@@ -159,6 +159,8 @@ describe("viewResult", () => {
       columns: [field("patientId"), field("sex"), field("age"), field("samplingDate")],
       page: 1,
       lastPage: 1,
+      selectedNotMatching: 0,
+      samplesOfSelectedPatients: null,
       rows: [
         { patientId: "P1", matchingSamples: 2, samples: 2, cells: [["P1"], ["female"], [30, 31], ["2019-06-01", "2020-03-01"]] },
         { patientId: "P4", matchingSamples: 2, samples: 2, cells: [["P4"], ["female"], [9, 30, 35], ["2018-05-05", "2020-01-01"]] },
@@ -176,6 +178,8 @@ describe("viewResult", () => {
       columns: [field("patientId"), field("sampleId"), field("sex"), field("age"), field("samplingDate")],
       page: 1,
       lastPage: 1,
+      selectedNotMatching: 0,
+      samplesOfSelectedPatients: null,
       rows: [
         { patientId: "P2", sampleId: "S3", cells: [["P2"], ["S3"], ["male"], [40], ["2021-01-15"]] },
         { patientId: "P2", sampleId: "S4", cells: [["P2"], ["S4"], ["male"], [41], ["2021-02-01"]] },
@@ -221,6 +225,33 @@ describe("viewResult", () => {
     // The counts next to the values use the same conditions as the rows.
     expect(results.samples.valueCounts.fields[2]).toMatchObject({ values: [{ value: "female", count: 2 }, { value: "male", count: 0 }], noValue: 1 })
     expect(results.patients.valueCounts.fields[2]).toMatchObject({ values: [{ value: "female", count: 2 }, { value: "male", count: 1 }], noValue: 1 })
+  })
+
+  it("counts the selected rows of the view that do not match the conditions of the view", async () => {
+    const female: UrlState = { ...emptyState(), values: [{ field: "sex", values: ["female"], noValue: false }] }
+    const [samples, patients, none] = await withDatabase(CONFIG, ENTRIES, async (database) => [
+      await viewResult(database, "samples", female, [], [], ["S3", "S1", "S99"]),
+      await viewResult(database, "patients", female, [], [], ["P3", "P1"]),
+      await viewResult(database, "samples", female, [], []),
+    ])
+    expect([samples.selectedNotMatching, patients.selectedNotMatching, none.selectedNotMatching]).toEqual([2, 1, 0])
+    // The selected rows are not a condition.
+    expect(samples.counts.samples).toBe(4)
+  })
+
+  it("has the number of all samples of the selected patients, also of the samples that do not match, only with the condition on the selected patients", async () => {
+    const state: UrlState = { ...emptyState(), selectedPatients: true, dataTypes: { ids: ["bloodTest"], mode: "sample" } }
+    const results = await withDatabase(CONFIG, ENTRIES, async (database) => ({
+      active: await viewResult(database, "samples", state, [], ["P1", "P4"]),
+      noPatient: await viewResult(database, "samples", state, [], []),
+      inactive: await viewResult(database, "samples", { ...state, selectedPatients: false }, [], ["P1", "P4"]),
+      patients: await viewResult(database, "patients", state, [], ["P1", "P4"]),
+    }))
+    // P1 and P4 have two samples each, and one of the two samples has a blood test.
+    expect([results.active.counts.samples, results.active.samplesOfSelectedPatients]).toEqual([2, 4])
+    expect([results.noPatient.counts.samples, results.noPatient.samplesOfSelectedPatients]).toEqual([0, 0])
+    expect(results.inactive.samplesOfSelectedPatients).toBeNull()
+    expect(results.patients.samplesOfSelectedPatients).toBeNull()
   })
 
   it("returns the rows of the page, and the number of the last page", async () => {
@@ -297,7 +328,7 @@ describe("loadView", () => {
   it("answers with the columns of the body of the request, in the order of the columns of a table", async () => {
     await load()
     const columns = ["m:[\"bloodTest\",\"IgE\"]", "f:sex", "a:bloodTest"]
-    const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams("v.sex=male"), { columns, ...NO_PATIENTS })
+    const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams("v.sex=male"), { columns, ...NO_SELECTION })
     expect(httpStatus).toBe(200)
     if (data.status !== "ready" || data.result.view !== "samples") throw new Error(data.status)
     expect(data.result.columns).toEqual([field("sex"), { kind: "availability", dataType: "bloodTest" }, { kind: "meta", dataType: "bloodTest", key: "IgE" }])
@@ -309,19 +340,19 @@ describe("loadView", () => {
 
   it("uses the columns of the body for the view of the request, and has no column for the choice of no column", async () => {
     await load()
-    const patients = await loadView(file, "patients", new URLSearchParams(), { columns: ["f:sampleId"], ...NO_PATIENTS })
+    const patients = await loadView(file, "patients", new URLSearchParams(), { columns: ["f:sampleId"], ...NO_SELECTION })
     expect(patients.data).toMatchObject({ result: { columns: [field("sampleId")], rows: [{ patientId: "P1", cells: [["S1", "S2"]] }, {}, {}, {}] } })
-    const none = await loadView(file, "samples", new URLSearchParams("v.sex=male"), { columns: [], ...NO_PATIENTS })
+    const none = await loadView(file, "samples", new URLSearchParams("v.sex=male"), { columns: [], ...NO_SELECTION })
     expect(none.data).toMatchObject({ result: { columns: [], rows: [{ sampleId: "S3", cells: [] }, { sampleId: "S4", cells: [] }] } })
   })
 
   it("ignores a column of the body that the data do not have, and answers with the status 200, because the columns come from the storage of a browser", async () => {
     await load()
     const columns = ["f:height", "f:sex", "f:dataType", "a:microbiome", "n", "m:[\"bloodTest\",\"filepath\"]", ""]
-    const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams(), { columns, ...NO_PATIENTS })
+    const { httpStatus, data } = await loadView(file, "samples", new URLSearchParams(), { columns, ...NO_SELECTION })
     expect(httpStatus).toBe(200)
     expect(data).toMatchObject({ status: "ready", result: { columns: [field("sex")] } })
-    const unknown = await loadView(file, "samples", new URLSearchParams(), { columns: ["f:height"], ...NO_PATIENTS })
+    const unknown = await loadView(file, "samples", new URLSearchParams(), { columns: ["f:height"], ...NO_SELECTION })
     expect(unknown).toMatchObject({ httpStatus: 200, data: { result: { columns: [] } } })
   })
 
@@ -334,7 +365,7 @@ describe("loadView", () => {
   })
 
   it("shows a column of a meta field only while the loaded data entries have the meta field", async () => {
-    const body = { columns: ["m:[\"bloodTest\",\"IgE\"]"], ...NO_PATIENTS }
+    const body = { columns: ["m:[\"bloodTest\",\"IgE\"]"], ...NO_SELECTION }
     await load([{ patientId: "P1", sampleId: "S1", dataType: "bloodTest" }])
     expect(await loadView(file, "samples", new URLSearchParams(), body)).toMatchObject({ httpStatus: 200, data: { result: { columns: [] } } })
     await load()
@@ -366,12 +397,12 @@ describe("loadView", () => {
   it("answers with the samples of the selected patients of the body for the active condition on the selected patients", async () => {
     await load()
     const active = new URLSearchParams("selected=1")
-    const withIds = await loadView(file, "samples", active, { columns: ["f:sampleId"], selectedPatients: ["P2", "P4"] })
+    const withIds = await loadView(file, "samples", active, { columns: ["f:sampleId"], selectedPatients: ["P2", "P4"], selectedRows: [] })
     expect(withIds.httpStatus).toBe(200)
     expect(withIds.data).toMatchObject({ status: "ready", state: { selectedPatients: true }, result: { counts: { patients: 2, samples: 4 } } })
     expect(withIds.data).toMatchObject({ result: { rows: [{ sampleId: "S3" }, { sampleId: "S4" }, { sampleId: "S6" }, { sampleId: "S7" }] } })
     // The condition joins the other conditions: the male patient of the two patients is P2.
-    const male = await loadView(file, "samples", new URLSearchParams("selected=1&v.sex=male"), { columns: null, selectedPatients: ["P1", "P2"] })
+    const male = await loadView(file, "samples", new URLSearchParams("selected=1&v.sex=male"), { columns: null, selectedPatients: ["P1", "P2"], selectedRows: [] })
     expect(male.data).toMatchObject({ result: { counts: { patients: 1, samples: 2 } } })
   })
 
@@ -384,14 +415,23 @@ describe("loadView", () => {
 
   it("does not use the selected patients of the body without the active condition, and in the Patients view", async () => {
     await load()
-    const body = { columns: null, selectedPatients: ["P2"] }
+    const body = { columns: null, selectedPatients: ["P2"], selectedRows: [] }
     expect((await loadView(file, "samples", new URLSearchParams(), body)).data).toMatchObject({ status: "ready", result: { counts: { samples: 7 } } })
     expect((await loadView(file, "patients", new URLSearchParams("selected=1"), body)).data).toMatchObject({ status: "ready", result: { counts: { patients: 4 } } })
   })
 
+  it("answers with the number of the selected rows of the body that do not match the conditions of the URL", async () => {
+    await load()
+    const body = { ...NO_COLUMNS, selectedRows: ["S1", "S3", "S4"] }
+    expect((await loadView(file, "samples", new URLSearchParams("v.sex=female"), body)).data).toMatchObject({ result: { selectedNotMatching: 2, counts: { samples: 4 } } })
+    expect((await loadView(file, "samples", new URLSearchParams("v.sex=female"), NO_COLUMNS)).data).toMatchObject({ result: { selectedNotMatching: 0 } })
+    // The selected rows of the body are not the selected patients of the condition.
+    expect((await loadView(file, "samples", new URLSearchParams("selected=1"), { columns: null, selectedPatients: ["P2"], selectedRows: ["S1", "S3"] })).data).toMatchObject({ result: { selectedNotMatching: 1, samplesOfSelectedPatients: 2 } })
+  })
+
   it("ignores a selected patient that the data do not have", async () => {
     await load()
-    const { data } = await loadView(file, "samples", new URLSearchParams("selected=1"), { columns: null, selectedPatients: ["P0", "P3", "p1"] })
+    const { data } = await loadView(file, "samples", new URLSearchParams("selected=1"), { columns: null, selectedPatients: ["P0", "P3", "p1"], selectedRows: [] })
     expect(data).toMatchObject({ status: "ready", result: { counts: { patients: 1, samples: 1 } } })
   })
 
@@ -399,11 +439,11 @@ describe("loadView", () => {
     await load()
     await loadView(file, "patients", new URLSearchParams(), NO_COLUMNS)
     await loadView(file, "patients", new URLSearchParams("v.height=1"), NO_COLUMNS)
-    await loadValues(file, new URLSearchParams("view=samples&field=sex&text=m"), NO_PATIENTS)
-    await loadValues(file, new URLSearchParams("view=samples&field=age"), NO_PATIENTS)
-    await loadMatchingIds(file, "samples", new URLSearchParams("v.sex=male"), NO_PATIENTS)
-    await loadMatchingIds(file, "samples", new URLSearchParams("v.height=1"), NO_PATIENTS)
-    await expect(loadView(file, "samples", new URLSearchParams("selected=1"), { columns: null, selectedPatients: ["\uD800"] })).resolves.toMatchObject({ httpStatus: 200 })
+    await loadValues(file, new URLSearchParams("view=samples&field=sex&text=m"), NO_SELECTION)
+    await loadValues(file, new URLSearchParams("view=samples&field=age"), NO_SELECTION)
+    await loadMatchingIds(file, "samples", new URLSearchParams("v.sex=male"), NO_SELECTION)
+    await loadMatchingIds(file, "samples", new URLSearchParams("v.height=1"), NO_SELECTION)
+    await expect(loadView(file, "samples", new URLSearchParams("selected=1"), { columns: null, selectedPatients: ["\uD800"], selectedRows: [] })).resolves.toMatchObject({ httpStatus: 200 })
     await load(MANY)
     const { data } = await loadView(file, "patients", new URLSearchParams(), NO_COLUMNS)
     expect(data).toMatchObject({ status: "ready", result: { counts: { allPatients: 25 } } })

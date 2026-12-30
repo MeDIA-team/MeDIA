@@ -4,13 +4,20 @@ import type { View } from "~/search/conditions"
 import type { TsvRows } from "~/search/tsv-request"
 
 import { attributeOf, reasonIn, render, textOf } from "./_render"
-import { EXPORT_PROBLEM_TEXT, ExportFrame, ExportTsv, NO_COLUMN_TEXT, exportText, noRowText } from "./export-tsv"
+import { EXPORT_PROBLEM_TEXT, ExportFrame, ExportTsv, NO_COLUMN_TEXT, exportSelectedText, exportText, noRowText } from "./export-tsv"
 
 const BODY = { columns: null, selectedPatients: [], rows: null, time: "2026-12-30T093005" }
 
 function button(closed: string | false = false, label?: string, view: View = "samples", rows: TsvRows = "matching"): string {
   return render(<ExportTsv view={view} rows={rows} href="/tsv/samples?v.sex=male&s.sort=f%3Aage" body={() => BODY} closed={closed} onPress={() => undefined} label={label}>{label === undefined ? "Export TSV (2 matching samples)" : "Export TSV"}</ExportTsv>)
 }
+
+describe("exportSelectedText", () => {
+  it("has the number of selected rows without the kind of row, which the number of selected rows next to the button has", () => {
+    expect(exportSelectedText(5)).toBe("Export TSV (5 selected)")
+    expect(exportSelectedText(1234)).toBe("Export TSV (1,234 selected)")
+  })
+})
 
 describe("exportText", () => {
   it("has the number and the kind of the rows of the export, in the singular for one row", () => {

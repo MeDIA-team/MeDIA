@@ -3,7 +3,7 @@ import { browserTexts, type StoredTexts } from "../browser-storage"
 import type { View } from "./conditions"
 import { readColumns } from "./stored-columns"
 import { readSelected } from "./stored-selection"
-import { isTexts, readBody, readViewBody, type ViewBody } from "./view-request"
+import { isTexts, readBody, readTableBody, type TableBody } from "./view-request"
 
 /**
  * The name of the field of the form that has the body of a request for a TSV export, as
@@ -30,7 +30,7 @@ export function tsvFrameName(view: View, rows: TsvRows): string {
 }
 
 /** The state of the browser that a request for a TSV export has in its body. */
-export interface TsvBody extends ViewBody {
+export interface TsvBody extends TableBody {
   /**
    * The ids of the selected rows of the view for an export of only the selected rows:
    * patient ids for the Patients view, and sample ids for the Samples view. `null` for
@@ -65,7 +65,7 @@ export function tsvFileName(view: View, rows: TsvRows, time: string): string {
 
 /** The body of a request for a TSV export, or `null` for a value that the app does not send. */
 export function readTsvBody(value: unknown): TsvBody | null {
-  const body = readViewBody(value)
+  const body = readTableBody(value)
   if (body === null) return null
   const { rows = null, time } = value as { rows?: unknown, time?: unknown }
   if (rows !== null && !isTexts(rows)) return null

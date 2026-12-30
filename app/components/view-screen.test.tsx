@@ -5,7 +5,7 @@ import { emptyState, withTable, withValue, type UrlState } from "~/search/state"
 import { ResponseError } from "~/search/view-request"
 import type { ViewData, ViewResult } from "~/search/view.server"
 
-import { buttonsIn, checkButtonsIn, checkboxesIn, groupOf, hrefOfLink, linksIn, reasonIn, render, textOf } from "./_render"
+import { buttonsIn, checkButtonsIn, checkboxesIn, groupOf, hrefOfLink, linksIn, reasonIn, render, seenIn, textOf } from "./_render"
 import { ViewFailed, ViewLoading, ViewScreen, linkState } from "./view-screen"
 
 const STATE: UrlState = { ...withTable(emptyState(), "samples", { pageSize: 10 }), values: [{ field: "sex", values: ["male"], noValue: false }] }
@@ -17,6 +17,8 @@ const RESULT: ViewResult = {
     dataTypes: [{ id: "16sSequencing", count: 1 }, { id: "metagenomeSequencing", count: 1 }, { id: "bloodTest", count: 1 }],
     fields: [{ field: "sex", values: [{ value: "female", count: 5 }, { value: "male", count: 2 }], selected: [{ value: "male", count: 2 }], noValue: null }],
   },
+  selectedNotMatching: 0,
+  samplesOfSelectedPatients: null,
   columns: [{ kind: "field", field: "sampleId" }],
   page: 1,
   lastPage: 1,
@@ -27,8 +29,9 @@ function ready(result: ViewResult, state: UrlState = STATE): Extract<ViewData, {
   return { status: "ready", view: result.view, config: exampleConfig(), metaFields: [], state, result }
 }
 
+/** The HTML of a view that a person sees before the browser reads its storage. */
 function screen(data: ViewData): string {
-  return render(<ViewScreen data={data} patientsText={null} />, `/${data.view}`)
+  return seenIn(render(<ViewScreen data={data} patientsText={null} selectedText={null} />, `/${data.view}`))
 }
 
 const PATIENTS: ViewResult = { ...RESULT, view: "patients", columns: [], rows: [{ patientId: "P2", matchingSamples: 2, samples: 2, cells: [] }] }

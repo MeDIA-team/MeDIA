@@ -15,6 +15,7 @@ import { CheckLink } from "./check-link"
 import { FIRST_LINE } from "./check-mark"
 import { ConditionChips, chipsOf, hrefWithout } from "./condition-chips"
 import { CountsSummary, formatCount } from "./counts"
+import { FindInput, INPUT, INPUT_LINE } from "./find-input"
 import { Icon } from "./icon"
 import { pressWithSpace } from "./keys"
 import { MODE_NAMES, NO_VALUE, UNITS, fieldLabel, labelOf, valueText } from "./labels"
@@ -33,21 +34,6 @@ const SEARCH_DELAY = 200
 
 /** The time without a change of a date after which the pane searches with the date, in milliseconds. */
 const DATE_DELAY = 500
-
-/** The classes of an input of the pane. */
-// The line of the focus is on the line of the input. A line of the focus outside the input is a second line next to the first line.
-const INPUT = "rounded-[5px] border bg-white py-[3px] text-fs-small transition-colors duration-150 placeholder:text-gray-500 focus-visible:-outline-offset-1"
-
-/**
- * The classes of the line of an input: gray, and red for an input with a problem. The
- * gray line is dark enough on white for a person who sees little contrast. The line of
- * the focus of an input with a problem is also red, so that the input differs from an
- * input without a problem while the input has the focus.
- */
-const INPUT_LINE = {
-  plain: "border-gray-500/80 hover:border-gray-600",
-  problem: "border-red-600 hover:border-red-700 focus-visible:outline-red-600",
-} as const
 
 interface Shown {
   view: View
@@ -305,22 +291,17 @@ function SearchedValues(props: Values) {
           : ""
   return (
     <>
-      <div className="relative mb-1">
-        <Icon name="search" className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-fs-small text-gray-500" />
-        <input
-          type="search"
+      <div className="mb-1">
+        <FindInput
+          label={`Find a value of ${label}`}
+          placeholder="Find a value…"
           value={typed}
-          onChange={(event) => {
-            setTyped(event.target.value)
-          }}
-          onKeyDown={(event) => {
+          onChange={setTyped}
+          onEnter={() => {
             // The Enter key chooses the only value of the list, so that a person who enters a whole id does not need the pointer.
             const only = answer?.values.length === 1 ? answer.values[0] : undefined
-            if (event.key === "Enter" && only !== undefined && !chosen.has(only.value)) void navigate(hrefOf(view, withValue(config, state, field.id, only.value, true)))
+            if (only !== undefined && !chosen.has(only.value)) void navigate(hrefOf(view, withValue(config, state, field.id, only.value, true)))
           }}
-          aria-label={`Find a value of ${label}`}
-          placeholder="Find a value…"
-          className={`w-full pr-2 pl-7 ${INPUT} ${INPUT_LINE.plain}`}
         />
       </div>
       {/* The text is in the page also while it is empty, because a reader may not hear a status that enters the page together with its text. */}
@@ -550,6 +531,11 @@ function RangeField({ view, config, state, field, today }: Shown & { field: Fiel
   )
 }
 
+/** The text that tells how many samples of the selected patients the other conditions leave, for example `25 of 40 samples of the selected patients match the other conditions.` */
+export function otherConditionsText(matching: number, all: number): string {
+  return `${formatCount(matching)} of ${formatCount(all)} ${UNITS.samples[all === 1 ? 0 : 1]} of the selected patients ${matching === 1 ? "matches" : "match"} the other conditions.`
+}
+
 /**
  * The condition on the selected patients: only the samples of the selected patients.
  *
@@ -557,14 +543,22 @@ function RangeField({ view, config, state, field, today }: Shown & { field: Fiel
  * samples as the numbers next to the other choices. The choice also works without a
  * selected patient: no sample then matches, as the condition tells. The pane then tells
  * where a person selects patients.
+ *
+ * The other conditions stay after a person opens the samples of the selected patients.
+ * The table then does not have every sample of these patients, so the pane tells how many
+ * of the samples match the other conditions.
+ *
+ * @param count The number of selected patients.
+ * @param samples The number of matching samples and the number of all samples of the selected patients, or `null` for a state without another condition and for a result without the condition.
  */
-function SelectedPatients({ view, state, count }: Pick<Shown, "view" | "state"> & { count: number }) {
+function SelectedPatients({ view, state, count, samples }: Pick<Shown, "view" | "state"> & { count: number, samples: { matching: number, all: number } | null }) {
   const active = state.selectedPatients
   return (
     <PaneSection label="Selected patients" note={formatCount(count)} marked={active}>
       <CheckLink to={hrefOf(view, withSelectedPatients(state, !active))} checked={active} muted={count === 0}>Only the samples of the selected patients</CheckLink>
       {/* The gray choice alone does not tell why no sample matches the choice, and where a person selects patients. */}
       {count === 0 && <p className="mt-0.5 pl-5 text-fs-tiny text-gray-500">No patient is selected. Select patients in the Patients view.</p>}
+      {active && count > 0 && samples !== null && <p className={`mt-0.5 pl-5 text-fs-tiny text-gray-500 ${STALE}`}>{otherConditionsText(samples.matching, samples.all)}</p>}
     </PaneSection>
   )
 }
@@ -638,12 +632,16 @@ function useHeldDuringPress<T>(value: T): T {
  * @param exportMatching The button that exports every matching row.
  * @param exportProblem The text of a problem with the export of every matching row, below the button, or `null`.
  * @param selectedPatients The number of selected patients.
+ * @param samplesOfSelectedPatients The number of all samples of the selected patients, or `null` for a result without the condition on the selected patients.
  * @param today The date of today in the time zone of the browser, in the form `YYYY-MM-DD`. The periods of a `date` field end today.
  */
-export function ConditionsPane({ view, config, state, counts, valueCounts, selectedPatients, today, exportMatching, exportProblem = null }: Shown & { counts: Counts, valueCounts: ValueCounts, selectedPatients: number, today: string, exportMatching: ReactNode, exportProblem?: ReactNode }) {
+export function ConditionsPane({ view, config, state, counts, valueCounts, selectedPatients, samplesOfSelectedPatients = null, today, exportMatching, exportProblem = null }: Shown & { counts: Counts, valueCounts: ValueCounts, selectedPatients: number, samplesOfSelectedPatients?: number | null, today: string, exportMatching: ReactNode, exportProblem?: ReactNode }) {
   const countsOf = new Map(valueCounts.fields.map((counts) => [counts.field, counts]))
   // The chips that do not change during a press still have the addresses of the state of now, so that a press on a chip keeps a limit that the press itself applies.
-  const chips = useHeldDuringPress(chipsOf(view, config, state, selectedPatients))
+  const conditions = chipsOf(view, config, state, selectedPatients)
+  // The chip of the condition on the selected patients has no field.
+  const hasOther = conditions.some((chip) => chip.field !== null)
+  const chips = useHeldDuringPress(conditions)
     .map((chip) => ({ ...chip, href: hrefWithout(view, state, chip.field) }))
   // "Clear all" also empties an input with a text that is not a condition. The URL does not have such a text, so each range starts again with another key.
   const [cleared, setCleared] = useState(0)
@@ -681,7 +679,7 @@ export function ConditionsPane({ view, config, state, counts, valueCounts, selec
           <ConditionChips chips={chips} />
         </div>
       )}
-      {view === "samples" && <SelectedPatients view={view} state={state} count={selectedPatients} />}
+      {view === "samples" && <SelectedPatients view={view} state={state} count={selectedPatients} samples={hasOther && samplesOfSelectedPatients !== null ? { matching: counts.samples, all: samplesOfSelectedPatients } : null} />}
       <DataTypes view={view} config={config} state={state} counts={valueCounts.dataTypes} />
       {config.filter.fields.map((field) => {
         if (field.id === "dataType") return null

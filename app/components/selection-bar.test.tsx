@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest"
 
 import type { View } from "~/search/conditions"
 
-import { buttonsIn as renderedButtons, hrefOfLink, linksIn, reasonIn, render, textOf } from "./_render"
-import { SelectionBar, noMatchText, problemText, selectAllText, selectedCountText, type SelectionProblem } from "./selection-bar"
+import { attributeOf, buttonsIn as renderedButtons, hrefOfLink, linksIn, reasonIn, render, seenIn, textOf } from "./_render"
+import { SelectionBar, noMatchText, notMatchingText, problemText, selectAllText, selectedCountText, type SelectionProblem } from "./selection-bar"
 
 interface Shown {
   view?: View
   count?: number
+  notMatching?: number
   matching?: number
   selectingAll?: boolean
   canUndo?: boolean
@@ -19,9 +20,15 @@ interface Shown {
 /** The text of the button that exports the selected rows, in the tests. */
 const EXPORT = "Export the selected rows"
 
-function bar({ view = "patients", count = 0, matching = 83, selectingAll = false, canUndo = false, problem = null, samplesHref = null, exportProblem = null }: Shown = {}): string {
+/** The HTML of the line, with the parts that only keep the place of controls. */
+function wholeBar({ view = "patients", count = 0, notMatching = 0, matching = 83, selectingAll = false, canUndo = false, problem = null, samplesHref = null, exportProblem = null }: Shown = {}): string {
   const nothing = (): void => undefined
-  return render(<SelectionBar view={view} count={count} matching={matching} selectingAll={selectingAll} canUndo={canUndo} problem={problem} samplesHref={samplesHref} exportSelected={<button type="submit">{EXPORT}</button>} exportProblem={exportProblem} onSelectAll={nothing} onClear={nothing} onUndo={nothing} />)
+  return render(<SelectionBar view={view} count={count} notMatching={notMatching} matching={matching} selectingAll={selectingAll} canUndo={canUndo} problem={problem} samplesHref={samplesHref} exportSelected={<button type="submit">{EXPORT}</button>} exportProblem={exportProblem} onSelectAll={nothing} onClear={nothing} onUndo={nothing} />)
+}
+
+/** The HTML of the line that a person sees. */
+function bar(shown: Shown = {}): string {
+  return seenIn(wholeBar(shown))
 }
 
 /** The buttons of the HTML: the text, and whether a person can press the button. */
@@ -42,6 +49,14 @@ describe("selectedCountText", () => {
     expect(selectedCountText("patients", 2)).toBe("2 patients selected")
     expect(selectedCountText("samples", 1)).toBe("1 sample selected")
     expect(selectedCountText("samples", 12345)).toBe("12,345 samples selected")
+  })
+})
+
+describe("notMatchingText", () => {
+  it("has the number, with the verb for one row and for more rows", () => {
+    expect(notMatchingText(1)).toBe("(1 does not match the conditions)")
+    expect(notMatchingText(3)).toBe("(3 do not match the conditions)")
+    expect(notMatchingText(1234)).toBe("(1,234 do not match the conditions)")
   })
 })
 
@@ -72,13 +87,13 @@ describe("SelectionBar", () => {
   })
 
   it("has the button that removes every selected row, and the button that exports the selected rows, only for a selected row", () => {
-    expect(buttonsIn(bar({ count: 1 }))).toEqual([{ text: "Select all 83", enabled: true }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
-    expect(textOf(bar({ view: "samples", count: 1 }))).toBe(`1 sample selected Select all 83 Clear ${EXPORT}`)
+    expect(buttonsIn(bar({ count: 1 }))).toEqual([{ text: "Select all 83", enabled: true }, { text: "Clear selection", enabled: true }, { text: EXPORT, enabled: true }])
+    expect(textOf(bar({ view: "samples", count: 1 }))).toBe(`1 sample selected Select all 83 Clear selection ${EXPORT}`)
     expect(bar({ count: 0, canUndo: true, samplesHref: "/samples?selected=1" })).not.toContain(EXPORT)
   })
 
   it("has the button that exports the selected rows before the link to the samples of the selected patients", () => {
-    expect(textOf(bar({ count: 2, samplesHref: "/samples?selected=1" }))).toBe(`2 patients selected Select all 83 Clear ${EXPORT} Show samples`)
+    expect(textOf(bar({ count: 2, samplesHref: "/samples?selected=1" }))).toBe(`2 patients selected Select all 83 Clear selection ${EXPORT} Show samples`)
   })
 
   it("has the light color of the view only for a selected row", () => {
@@ -89,7 +104,7 @@ describe("SelectionBar", () => {
 
   it("offers to undo only after a change of many rows, also after the change removed every selected row", () => {
     expect(buttonsIn(bar({ count: 0, canUndo: true })).map((button) => button.text)).toEqual(["Select all 83", "Undo"])
-    expect(buttonsIn(bar({ count: 5, canUndo: true })).map((button) => button.text)).toEqual(["Select all 83", "Clear", "Undo", EXPORT])
+    expect(buttonsIn(bar({ count: 5, canUndo: true })).map((button) => button.text)).toEqual(["Select all 83", "Clear selection", "Undo", EXPORT])
     expect(buttonsIn(bar({ count: 5 })).map((button) => button.text)).not.toContain("Undo")
   })
 
@@ -102,7 +117,7 @@ describe("SelectionBar", () => {
 
   it("keeps the button that selects all rows enabled while the view waits for the matching rows, so that the button keeps the focus", () => {
     const html = bar({ count: 1, selectingAll: true })
-    expect(buttonsIn(html)).toEqual([{ text: "Select all 83", enabled: true }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
+    expect(buttonsIn(html)).toEqual([{ text: "Select all 83", enabled: true }, { text: "Clear selection", enabled: true }, { text: EXPORT, enabled: true }])
     expect(html).toContain("aria-busy=\"true\"")
     expect(bar({ count: 1 })).not.toContain(" aria-busy=\"")
   })
@@ -114,7 +129,7 @@ describe("SelectionBar", () => {
 
   it("does not offer to select all rows without a matching row, and still offers to remove the selected rows", () => {
     const html = bar({ count: 2, matching: 0 })
-    expect(buttonsIn(html)).toEqual([{ text: "Select all 0", enabled: false }, { text: "Clear", enabled: true }, { text: EXPORT, enabled: true }])
+    expect(buttonsIn(html)).toEqual([{ text: "Select all 0", enabled: false }, { text: "Clear selection", enabled: true }, { text: EXPORT, enabled: true }])
     // The view does not wait for the matching rows.
     expect(html).not.toContain(" aria-busy=\"")
     // One matching row is a row to add.
@@ -130,9 +145,9 @@ describe("SelectionBar", () => {
     expect(reasonIn(bar({ matching: 5 }))).toBeNull()
   })
 
-  it("has short texts in the buttons, and each short text has its whole name for a reader who does not see the page", () => {
+  it("has a longer name for a reader who does not see the page only for a text that does not tell the whole step", () => {
     const html = bar({ count: 2, samplesHref: "/samples?selected=1" })
-    expect(labelOf(html, "button", "Clear")).toBe("Clear the selection")
+    expect(labelOf(html, "button", "Clear selection")).toBeUndefined()
     expect(labelOf(html, "a", "Show samples")).toBe("Show samples of the selected patients")
     expect(labelOf(html, "button", "Select all 83")).toBe("Select all 83 matching patients")
   })
@@ -173,6 +188,29 @@ describe("SelectionBar", () => {
 
   it("has the number of matching rows in a part that is pale while the view waits for another result", () => {
     expect(bar()).toMatch(/Select all (<!-- -->)?<span class="[^"]*group-aria-busy\/view:opacity-60[^"]*">83<\/span>/)
+  })
+
+  it("tells how many selected rows do not match the conditions, in the status of the number, only for such a row", () => {
+    const status = (html: string): string => textOf(/<p role="status"[^>]*>(.*?)<\/p>/s.exec(html)?.[1] ?? "")
+    expect(status(bar({ view: "samples", count: 5, notMatching: 3 }))).toBe("5 samples selected (3 do not match the conditions)")
+    expect(status(bar({ count: 1, notMatching: 1 }))).toBe("1 patient selected (1 does not match the conditions)")
+    expect(status(bar({ count: 5 }))).toBe("5 patients selected")
+    // The number belongs to the result before a change of the conditions while the view waits for the next result.
+    expect(bar({ count: 5, notMatching: 3 })).toMatch(/<span class="[^"]*group-aria-busy\/view:opacity-60[^"]*"> ?\(3 do not/)
+  })
+
+  it("keeps the place of the controls for the selected rows without a selected row, so that the table does not move after the first press", () => {
+    const kept = (html: string): string[] => [...html.matchAll(/<div data-kept-place="true"([^>]*)>(.*?)<\/div>/gs)].map(([, attributes = "", content = ""]) => {
+      // A person does not see, press, or hear a part that is invisible.
+      expect(attributeOf(`<div${attributes}>`, "div", "class")?.split(" ")).toContain("invisible")
+      return textOf(content)
+    })
+    expect(kept(wholeBar({ samplesHref: "/samples?selected=1" }))).toEqual(["Clear selection", `${EXPORT} Show samples`])
+    expect(kept(wholeBar({ view: "samples" }))).toEqual(["Clear selection", EXPORT])
+    expect(kept(wholeBar({ count: 1, samplesHref: "/samples?selected=1" }))).toEqual([])
+    // The part of the steps has the same place with and without a selected row.
+    const place = /class="(?:invisible )?(ml-auto [^"]*)"/
+    expect(place.exec(wholeBar())?.[1]).toBe(place.exec(wholeBar({ count: 1 }))?.[1])
   })
 
   it("tells a problem of the export of the selected rows as an alert, also without a problem of the selection", () => {
