@@ -44,13 +44,13 @@ test("the Patients view shows the counts of all rows, and the first patients in 
 
   const rows = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [PATIENT_ID, AGE], sort: null, limit: 30, offset: 0 })
   expect(rows).toHaveLength(30)
-  expect(await headerTexts(page)).toEqual(["Samples", "Research", "AID", "Research ID", "Sex", "Age", "Disease category", "Disease", "Sampling date"])
-  expect(await columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
-  expect(await columnTexts(page, "Samples")).toEqual(rows.map((row) => `${row.samples} of ${row.samples}`))
+  await expect.poll(() => headerTexts(page)).toEqual(["Samples", "Research", "AID", "Research ID", "Sex", "Age", "Disease category", "Disease", "Sampling date"])
+  await expect.poll(() => columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
+  await expect.poll(() => columnTexts(page, "Samples")).toEqual(rows.map((row) => `${row.samples} of ${row.samples}`))
   // The ages of the samples of a patient: a cell with more than three ages has the smallest age and the largest age.
   const ages = rows.map((row) => shortened(row.cells[1] as number[]))
   expect(ages.some((text) => text.includes(" – "))).toBe(true)
-  expect(await columnTexts(page, "Age")).toEqual(ages)
+  await expect.poll(() => columnTexts(page, "Age")).toEqual(ages)
   await expect(shownRows(page)).toHaveText(`1–30 / ${count(ALL_PATIENTS)}`)
 })
 
@@ -58,10 +58,10 @@ test("the Samples view shows the counts of all rows, and the first samples in th
   await openScreen(page, "/samples")
   await expectCounts(page, conditions())
 
-  expect(await headerTexts(page)).toEqual(["Research", "AID", "Research ID", "Sex", "Age", "Disease category", "Disease", "Sample ID", "Sampling date"])
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0))
+  await expect.poll(() => headerTexts(page)).toEqual(["Research", "AID", "Research ID", "Sex", "Age", "Disease category", "Disease", "Sample ID", "Sampling date"])
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0))
   const rows = expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [PATIENT_ID], sort: null, limit: 30, offset: 0 })
-  expect(await columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
+  await expect.poll(() => columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
   await expect(shownRows(page)).toHaveText(`1–30 / ${count(ALL_SAMPLES)}`)
 })
 
@@ -74,13 +74,24 @@ test("the link of the open view has a white line below its text, inside the bar 
     const text = document.createRange()
     text.selectNodeContents(link)
     const bottom = link.getBoundingClientRect().bottom - parseFloat(line.bottom)
-    return { color: line.backgroundColor, height: parseFloat(line.height), fromEdge: bar - bottom, fromText: bottom - parseFloat(line.height) - text.getBoundingClientRect().bottom }
+    return {
+      color: line.backgroundColor,
+      height: parseFloat(line.height),
+      fromEdge: bar - bottom,
+      fromText: bottom - parseFloat(line.height) - text.getBoundingClientRect().bottom,
+      width: link.getBoundingClientRect().width - parseFloat(line.left) - parseFloat(line.right),
+      textWidth: text.getBoundingClientRect().width,
+      roundEnd: parseFloat(line.borderTopLeftRadius),
+    }
   })
   const open = await lineOf("Patients")
   expect(open.color).toBe("rgb(255, 255, 255)")
   expect(open.height).toBeGreaterThanOrEqual(3)
   expect(open.fromEdge).toBeGreaterThanOrEqual(4)
   expect(open.fromText).toBeGreaterThanOrEqual(0)
+  // The line is as wide as the text, and has round ends.
+  expect(Math.abs(open.width - open.textWidth)).toBeLessThanOrEqual(1)
+  expect(open.roundEnd).toBeGreaterThanOrEqual(open.height / 2)
   // The link of the other view has no line.
   expect((await lineOf("Samples")).color).toBe("rgba(0, 0, 0, 0)")
 
@@ -104,7 +115,7 @@ test("the two views have the same counts for the same conditions, and a link of 
   await expect(viewLink(page, "Samples")).toHaveAttribute("aria-current", "page")
   await expectCounts(page, MALE_20_TO_60)
   await expect(shownRows(page)).toHaveText(`1–30 / ${count(expected.samples)}`)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, null, 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, null, 0))
 })
 
 test("the Patients view shows the number of matching samples of each patient, and sorts the patients by the number", async ({ page }) => {
@@ -120,8 +131,8 @@ test("the Patients view shows the number of matching samples of each patient, an
   await sortDirection(page).click()
   await expect(page).toHaveURL(/p\.sort=n&p\.desc=1$/)
   await expect(page.locator("th[aria-sort=descending]")).toHaveText("Samples")
-  expect(await columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
-  expect(await columnTexts(page, "Samples")).toEqual(rows.map((row) => `${row.matchingSamples} of ${row.samples}`))
+  await expect.poll(() => columnTexts(page, "AID")).toEqual(rows.map((row) => row.patientId))
+  await expect.poll(() => columnTexts(page, "Samples")).toEqual(rows.map((row) => `${row.matchingSamples} of ${row.samples}`))
 })
 
 test("the sort order keeps the conditions: ascending, then descending, and then the default order", async ({ page }) => {
@@ -130,17 +141,17 @@ test("the sort order keeps the conditions: ascending, then descending, and then 
   await choose(page, "Sort by", "Age")
   await expect(page).toHaveURL(/s\.sort=f%3Aage$/)
   await expect(page.locator("th[aria-sort=ascending]")).toHaveText(/Age/)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, { by: AGE, descending: false }, 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, { by: AGE, descending: false }, 0))
 
   await sortDirection(page).click()
   await expect(page).toHaveURL(/s\.sort=f%3Aage&s\.desc=1$/)
   await expect(page.locator("th[aria-sort=descending]")).toHaveText(/Age/)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, { by: AGE, descending: true }, 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, { by: AGE, descending: true }, 0))
 
   await choose(page, "Sort by", "Default")
   await expect(page).toHaveURL(new RegExp(`${MALE_20_TO_60_QUERY.replaceAll(".", "\\.")}$`))
   await expect(page.locator("th[aria-sort]")).toHaveCount(0)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, null, 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(MALE_20_TO_60, null, 0))
 })
 
 /** The numbers of the pages that the list of pages above the table links to. The links to the page before and to the page after have no number. */
@@ -156,38 +167,38 @@ test("the links of the pages show the rows of the other pages, in the same sort 
   expect(lastPage).toBe(197)
   await expect(currentPage(page)).toHaveText("1")
   // The list has the pages next to the page, then pages at steps that double, and the last page.
-  expect(await pageNumbers(page)).toEqual(["1", "2", "3", "4", "8", "16", "32", "64", "128", "197"])
+  await expect.poll(() => pageNumbers(page)).toEqual(["1", "2", "3", "4", "8", "16", "32", "64", "128", "197"])
   await expect(pageLink(page, "previous")).toHaveCount(0)
 
   await pageLink(page, "next").click()
   await expect(page).toHaveURL(/s\.page=2$/)
   await expect(currentPage(page)).toHaveText("2")
   await expect(shownRows(page)).toHaveText(`31–60 / ${count(ALL_SAMPLES)}`)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), sort, 30))
-  expect(await pageNumbers(page)).toEqual(["1", "2", "3", "4", "5", "9", "17", "33", "65", "129", "197"])
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), sort, 30))
+  await expect.poll(() => pageNumbers(page)).toEqual(["1", "2", "3", "4", "5", "9", "17", "33", "65", "129", "197"])
 
   await pageLink(page, lastPage).click()
   await expect(currentPage(page)).toHaveText("197")
   const lastRows = sampleIds(conditions(), sort, (lastPage - 1) * 30)
   expect(lastRows.length).toBeGreaterThan(0)
-  expect(await columnTexts(page, "Sample ID")).toEqual(lastRows)
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(lastRows)
   await expect(shownRows(page)).toHaveText(`${count((lastPage - 1) * 30 + 1)}–${count(ALL_SAMPLES)} / ${count(ALL_SAMPLES)}`)
   await expect(pageLink(page, "next")).toHaveCount(0)
-  expect(await pageNumbers(page)).toEqual(["1", "70", "134", "166", "182", "190", "194", "195", "196", "197"])
+  await expect.poll(() => pageNumbers(page)).toEqual(["1", "70", "134", "166", "182", "190", "194", "195", "196", "197"])
 
   await pageLink(page, "previous").click()
   await expect(currentPage(page)).toHaveText("196")
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), sort, (lastPage - 2) * 30))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), sort, (lastPage - 2) * 30))
 
   await pageLink(page, 1).click()
   await expect(currentPage(page)).toHaveText("1")
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), sort, 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), sort, 0))
 
   // A page in the middle has three pages on each side, and then the pages at the steps.
   await pageLink(page, 8).click()
   await expect(currentPage(page)).toHaveText("8")
-  expect(await pageNumbers(page)).toEqual(["1", "5", "6", "7", "8", "9", "10", "11", "15", "23", "39", "71", "135", "197"])
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), sort, 7 * 30))
+  await expect.poll(() => pageNumbers(page)).toEqual(["1", "5", "6", "7", "8", "9", "10", "11", "15", "23", "39", "71", "135", "197"])
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), sort, 7 * 30))
 })
 
 test("a table of one page has the rows of the page among all rows, and no link to a page", async ({ page }) => {
@@ -221,7 +232,7 @@ test("the pages are above the table and below the table, and a step in one list 
     await expect(currentPage(page, place)).toHaveText("2")
     await expect(shownRows(page, place)).toHaveText(`31–60 / ${count(ALL_SAMPLES)}`)
   }
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 30))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 30))
 
   await pageLink(page, 3, "above").click()
   for (const place of ["above", "below"] as const) await expect(currentPage(page, place)).toHaveText("3")
@@ -243,11 +254,11 @@ test("the list of the numbers of rows of a page shows that number of rows from t
   await expect(chooser(page, "Rows per page")).toHaveText("100")
   // The list closes after the choice.
   await expect(chooserList(page, "Rows per page")).toBeHidden()
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0, 100))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0, 100))
 
   await choose(page, "Rows per page", "10")
   await expect(shownRows(page)).toHaveText(`1–10 / ${count(ALL_SAMPLES)}`)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0, 10))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0, 10))
 })
 
 test("the list of the sort orders sorts by a column of the table from the first page, the control next to the list turns the direction around, and the default order returns", async ({ page }) => {
@@ -265,17 +276,18 @@ test("the list of the sort orders sorts by a column of the table from the first 
   await expect(chooser(page, "Sort by")).toHaveText("Age")
   await expect(chooserList(page, "Sort by")).toBeHidden()
   await expect(page.locator("th[aria-sort=ascending]")).toHaveText(/Age/)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), byAge(false), 0))
+  // The header shows the order of the next URL before the table shows the rows of the URL.
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), byAge(false), 0))
 
   await expect(sortDirection(page)).toHaveAccessibleName("Sort descending")
   await sortDirection(page).click()
   await expect(page).toHaveURL(/\/samples\?s\.sort=f%3Aage&s\.desc=1$/)
   await expect(page.locator("th[aria-sort=descending]")).toHaveText(/Age/)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), byAge(true), 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), byAge(true), 0))
   await expect(sortDirection(page)).toHaveAccessibleName("Sort ascending")
   await sortDirection(page).click()
   await expect(page).toHaveURL(/\/samples\?s\.sort=f%3Aage$/)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), byAge(false), 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), byAge(false), 0))
 
   // A header of the table shows the sort order, and a press on a header does not change the order.
   await expect(page.locator("thead").getByRole("link")).toHaveCount(0)
@@ -285,7 +297,7 @@ test("the list of the sort orders sorts by a column of the table from the first 
   await choose(page, "Sort by", "Default")
   await expect(page).toHaveURL(/\/samples$/)
   await expect(page.locator("th[aria-sort]")).toHaveCount(0)
-  expect(await columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(sampleIds(conditions(), null, 0))
 
   // The Patients view also sorts by the number of matching samples.
   await viewLink(page, "Patients").click()
@@ -307,6 +319,14 @@ test("the list of a control above the table closes after the Escape key, and aft
   await page.keyboard.press("Escape")
   await expect(list).toBeHidden()
   // The focus returns to the control, so that a person opens the list again with the keyboard.
+  await expect(chooser(page, "Sort by")).toBeFocused()
+  // The focus also returns from a choice of the list, which the browser hides with the list.
+  await page.keyboard.press("Enter")
+  await expect(list).toBeVisible()
+  await page.keyboard.press("Tab")
+  await expect(list.getByRole("link").first()).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(list).toBeHidden()
   await expect(chooser(page, "Sort by")).toBeFocused()
 
   await chooser(page, "Sort by").click()
@@ -449,6 +469,10 @@ test("the column of the checkboxes and the column of the matching samples stay a
 
 test("a press on a text value copies the whole value, also a value that the cell cuts, and the value shows a check mark for a short time", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  // The copy of a selection does not work, so only the Clipboard API copies.
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "execCommand", { value: () => false })
+  })
   const first = expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [], sort: null, limit: 1, offset: 0 })[0]
   const patientId = first?.patientId ?? ""
   const sampleId = first?.sampleId ?? ""
@@ -472,6 +496,7 @@ test("a press on a text value copies the whole value, also a value that the cell
   expect(iconBox.x).toBeGreaterThanOrEqual(ownText.x + ownText.width)
   expect(iconBox.x + iconBox.width).toBeLessThan(nextText.x)
 
+  await page.evaluate(() => navigator.clipboard.writeText("another text"))
   await aid.click()
   await expect(icon).toHaveAttribute("data-icon", "check")
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(patientId)
@@ -492,26 +517,77 @@ test("a press copies the value in a page without the Clipboard API, such as a pa
   // The page keeps a way to read the clipboard, and loses the Clipboard API.
   await page.addInitScript(() => {
     const clipboard = navigator.clipboard
-    Object.assign(window, { readCopiedText: () => clipboard.readText() })
+    Object.assign(window, { readCopiedText: () => clipboard.readText(), writeCopiedText: (text: string) => clipboard.writeText(text) })
     Object.defineProperty(navigator, "clipboard", { value: undefined })
   })
   const sampleId = expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [], sort: null, limit: 1, offset: 0 })[0]?.sampleId ?? ""
   await openScreen(page, "/samples")
   expect(await page.evaluate(() => typeof navigator.clipboard)).toBe("undefined")
   const value = copyValue(page, sampleId)
+  // The clipboard has another text, for example the id that another test copied.
+  await page.evaluate(() => (window as unknown as { writeCopiedText: (text: string) => Promise<void> }).writeCopiedText("another text"))
   await value.click()
   await expect(value.locator("svg")).toHaveAttribute("data-icon", "check")
   expect(await page.evaluate(() => (window as unknown as { readCopiedText: () => Promise<string> }).readCopiedText())).toBe(sampleId)
   await expect(value).toBeFocused()
+  // The text area of the selection is not in the page after the copy.
+  await expect(page.locator("textarea")).toHaveCount(0)
+})
+
+test("the keyboard copies a text value: the icon shows for the focus, and the Enter key copies the value", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  const first = expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [], sort: null, limit: 1, offset: 0 })[0]
+  await openScreen(page, "/samples")
+  await storeColumns(page, "samples", ["f:patientId", "f:sampleId"])
+  await openScreen(page, "/samples")
+  const aid = copyValue(page, first?.patientId ?? "").first()
+  await expect(aid.locator("svg")).toBeHidden()
+  // The value of the first column is the next stop of the Tab key after the checkbox of the row.
+  await rowBox(page, "samples", first?.sampleId ?? "").focus()
+  await page.keyboard.press("Tab")
+  await expect(aid).toBeFocused()
+  await expect(aid.locator("svg")).toBeVisible()
+  await page.evaluate(() => navigator.clipboard.writeText("another text"))
+  await page.keyboard.press("Enter")
+  await expect(aid.locator("svg")).toHaveAttribute("data-icon", "check")
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(first?.patientId)
+})
+
+test("in a browser that cannot copy, a press shows the whole value in a dialog, and the value has no check mark", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined })
+    Object.defineProperty(document, "execCommand", { value: () => false })
+  })
+  const sampleId = expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [], sort: null, limit: 1, offset: 0 })[0]?.sampleId ?? ""
+  await openScreen(page, "/samples")
+  const shown: string[] = []
+  page.on("dialog", (dialog) => {
+    shown.push(`${dialog.type()}: ${dialog.defaultValue()}`)
+    void dialog.dismiss()
+  })
+  const value = copyValue(page, sampleId)
+  await value.click()
+  await expect.poll(() => shown).toEqual([`prompt: ${sampleId}`])
+  // The page runs again after the dialog closes, and then draws the icon after the press. The test reads the icon one time: a check mark would return to the icon of a copy after a short time.
+  await page.waitForTimeout(500)
+  expect(await value.locator("svg").getAttribute("data-icon")).toBe("copy")
+  expect(await page.locator("tbody").getByRole("status").filter({ hasText: "Copied" }).count()).toBe(0)
 })
 
 test("the icon of a text value of the last column is inside the table, and the table does not scroll for the icon", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
   await openScreen(page, "/samples")
-  await storeColumns(page, "samples", ["f:sex", "f:sampleId"])
+  await storeColumns(page, "samples", ["f:research", "f:patientId", "f:researchId", "f:disease", "f:sampleId"])
   await openScreen(page, "/samples")
-  expect(await headerTexts(page)).toEqual(["Sex", "Sample ID"])
+  await expect.poll(() => headerTexts(page)).toEqual(["Research", "AID", "Research ID", "Disease", "Sample ID"])
+  // The table is wider than its place, so the last column ends at the right edge of the table.
   const scroller = tableScroller(page)
-  expect(await scroller.evaluate((part) => part.scrollWidth <= part.clientWidth)).toBe(true)
+  expect(await scroller.evaluate((part) => part.scrollWidth > part.clientWidth)).toBe(true)
+  // An icon outside the table makes the place scroll farther than the table.
+  expect(await scroller.evaluate((part) => part.scrollWidth - (part.querySelector("table")?.offsetWidth ?? Number.NaN))).toBe(0)
+  await scroller.evaluate((part) => {
+    part.scrollLeft = part.scrollWidth
+  })
   const value = page.locator("tbody tr").first().getByRole("button").last()
   await value.hover()
   await expect(value.locator("svg")).toBeVisible()
@@ -598,7 +674,7 @@ test("the table of a view is the same after a visit to the other view", async ({
   await viewLink(page, "Patients").click()
   await expect(shownRows(page)).toHaveText(`1–10 / ${count(ALL_PATIENTS)}`)
   await expect(page.locator("th[aria-sort=descending]")).toHaveText(/Age/)
-  expect(await columnTexts(page, "AID")).toEqual(ids)
+  await expect.poll(() => columnTexts(page, "AID")).toEqual(ids)
 })
 
 test("the first response of a view has no result, because only the browser has the columns of the view", async ({ page }) => {

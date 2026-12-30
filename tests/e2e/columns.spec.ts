@@ -66,8 +66,8 @@ test.beforeEach(async ({ page }) => {
 test("the Columns pane has a checkbox for each field, on for the columns of the table, and each view has its own columns", async ({ page }) => {
   await openScreen(page, "/patients")
   const fields = columnsSection(page, "Fields")
-  expect(await columnBoxesOf(fields)).toEqual(FIELDS.map((column) => ({ name: headerOf(column), state: String(column.field !== "sampleId") })))
-  expect(await headerTexts(page)).toEqual(["Samples", ...headersOf(FIRST_OF_PATIENTS)])
+  await expect.poll(() => columnBoxesOf(fields)).toEqual(FIELDS.map((column) => ({ name: headerOf(column), state: String(column.field !== "sampleId") })))
+  await expect.poll(() => headerTexts(page)).toEqual(["Samples", ...headersOf(FIRST_OF_PATIENTS)])
 
   await columnBox(page, "Sample ID").click()
   await expect(columnBox(page, "Sample ID")).toHaveAttribute("aria-checked", "true")
@@ -75,7 +75,7 @@ test("the Columns pane has a checkbox for each field, on for the columns of the 
   await expectHeaders(page, ["Samples", ...headersOf(FIELDS)])
   const sampleId: Column = { kind: "field", field: "sampleId" }
   const rows = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [sampleId], sort: null, limit: 30, offset: 0 })
-  expect(await columnTexts(page, "Sample ID")).toEqual(rows.map((row) => textCell(row.cells[0] as string[])))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(rows.map((row) => textCell(row.cells[0] as string[])))
   // The columns are not a part of the URL.
   expect(new URL(page.url()).search).toBe("")
 
@@ -102,7 +102,7 @@ test("a press on the checkbox of a field removes the column, the columns stay af
   const shown = headersOf(FIRST_OF_SAMPLES).filter((header) => header !== "AID" && header !== "Research ID")
   await openScreen(page, "/samples")
   await expect(columnsPane(page).getByRole("button", { name: "Reset the columns" })).toHaveCount(0)
-  expect(await storedColumns(page, SAMPLES_KEY)).toBeNull()
+  await expect.poll(() => storedColumns(page, SAMPLES_KEY)).toBeNull()
 
   await columnBox(page, "AID").click()
   await columnBox(page, "Research ID").click()
@@ -110,7 +110,7 @@ test("a press on the checkbox of a field removes the column, the columns stay af
   expect(JSON.parse(await storedColumns(page, SAMPLES_KEY) ?? "null")).toEqual(["f:research", "f:sex", "f:age", "f:diseaseCategory", "f:disease", "f:sampleId", "f:samplingDate"])
 
   await openScreen(page, "/samples")
-  expect(await headerTexts(page)).toEqual(shown)
+  await expect.poll(() => headerTexts(page)).toEqual(shown)
   await expect(columnBox(page, "AID")).toHaveAttribute("aria-checked", "false")
   await expect(columnBox(page, "Research")).toHaveAttribute("aria-checked", "true")
 
@@ -119,7 +119,7 @@ test("a press on the checkbox of a field removes the column, the columns stay af
   await expect(columnBox(page, "AID")).toHaveAttribute("aria-checked", "true")
   await expect(columnsPane(page).getByRole("button", { name: "Reset the columns" })).toHaveCount(0)
   // Without stored columns, the view of a config file with another field shows the other field.
-  expect(await storedColumns(page, SAMPLES_KEY)).toBeNull()
+  await expect.poll(() => storedColumns(page, SAMPLES_KEY)).toBeNull()
 })
 
 test("the tree of the data availability has a checkbox for each data type, and the column shows whether each row has the data", async ({ page }) => {
@@ -131,14 +131,14 @@ test("the tree of the data availability has a checkbox for each data type, and t
   await openScreen(page, "/samples")
   const tree = columnsSection(page, AVAILABILITY)
   // Every group is closed at first, so only the groups are in sight.
-  expect(await columnBoxesOf(tree)).toEqual(CONFIG.selector.dataType.map((node) => ({ name: `Data availability of ${node.label}`, state: "false" })))
+  await expect.poll(() => columnBoxesOf(tree)).toEqual(CONFIG.selector.dataType.map((node) => ({ name: `Data availability of ${node.label}`, state: "false" })))
   await expect(columnBox(page, "Skin image: Data availability")).toHaveCount(0)
 
   await treeToggle(page, AVAILABILITY, "Category A").click()
   await expect(treeToggle(page, AVAILABILITY, "Category A")).toHaveAttribute("aria-expanded", "true")
   // The other tree stays closed.
   await expect(treeToggle(page, META, "Category A")).toHaveAttribute("aria-expanded", "false")
-  expect((await columnBoxesOf(tree)).slice(0, 4)).toEqual([
+  await expect.poll(async () => (await columnBoxesOf(tree)).slice(0, 4)).toEqual([
     { name: "Data availability of Category A", state: "false" },
     { name: "Skin image: Data availability", state: "false" },
     { name: "Microbiome: Data availability", state: "false" },
@@ -147,7 +147,7 @@ test("the tree of the data availability has a checkbox for each data type, and t
 
   await columnBox(page, "Skin image: Data availability").click()
   await expectHeaders(page, [...headersOf(FIRST_OF_SAMPLES), "Skin image"])
-  expect(await availabilityTexts(page, "Skin image")).toEqual(rows.map((row) => row.cells[0]))
+  await expect.poll(() => availabilityTexts(page, "Skin image")).toEqual(rows.map((row) => row.cells[0]))
   await expect(columnBox(page, "Data availability of Category A")).toHaveAttribute("aria-checked", "mixed")
 
   // A press on the name of a group closes the group as a press on the mark, and does not change the columns.
@@ -155,7 +155,7 @@ test("the tree of the data availability has a checkbox for each data type, and t
   await expect(treeToggle(page, AVAILABILITY, "Category A")).toHaveAttribute("aria-expanded", "false")
   await expect(columnBox(page, "Skin image: Data availability")).toHaveCount(0)
   await expect(columnBox(page, "Data availability of Category A")).toHaveAttribute("aria-checked", "mixed")
-  expect(await headerTexts(page)).toEqual([...headersOf(FIRST_OF_SAMPLES), "Skin image"])
+  await expect.poll(() => headerTexts(page)).toEqual([...headersOf(FIRST_OF_SAMPLES), "Skin image"])
 })
 
 test("the tree of the meta fields opens down to the meta fields of a data type, and the column shows the values of the rows", async ({ page }) => {
@@ -165,18 +165,18 @@ test("the tree of the meta fields opens down to the meta fields of a data type, 
 
   await openScreen(page, "/samples?dt=skinImage")
   const tree = columnsSection(page, META)
-  expect(await columnBoxesOf(tree)).toEqual(CONFIG.selector.dataType.map((node) => ({ name: `Meta fields of ${node.label}`, state: "false" })))
+  await expect.poll(() => columnBoxesOf(tree)).toEqual(CONFIG.selector.dataType.map((node) => ({ name: `Meta fields of ${node.label}`, state: "false" })))
 
   await treeToggle(page, META, "Category A").click()
   await expect(columnBox(page, "Skin image: Body Region")).toHaveCount(0)
   await treeToggle(page, META, "Skin image").click()
   const names = META_FIELDS.find((item) => item.dataType === "skinImage")?.keys ?? []
   expect(names).toHaveLength(3)
-  expect((await columnBoxesOf(tree)).filter((box) => box.name.startsWith("Skin image: "))).toEqual(names.map((name) => ({ name: `Skin image: ${name}`, state: "false" })))
+  await expect.poll(async () => (await columnBoxesOf(tree)).filter((box) => box.name.startsWith("Skin image: "))).toEqual(names.map((name) => ({ name: `Skin image: ${name}`, state: "false" })))
 
   await columnBox(page, "Skin image: Body Region").click()
   await expectHeaders(page, [...headersOf(FIRST_OF_SAMPLES), "Skin image: Body Region"])
-  expect(await columnTexts(page, "Skin image: Body Region")).toEqual(rows.map((row) => textCell(row.cells[0] as string[])))
+  await expect.poll(() => columnTexts(page, "Skin image: Body Region")).toEqual(rows.map((row) => textCell(row.cells[0] as string[])))
   await expect(columnBox(page, "Meta fields of Skin image")).toHaveAttribute("aria-checked", "mixed")
   await expect(columnBox(page, "Meta fields of Category A")).toHaveAttribute("aria-checked", "mixed")
   // A meta field does not change the tree of the data availability.
@@ -217,7 +217,7 @@ test("the checkbox of a group shows the data availability of every data type of 
   await expect(box).toHaveAttribute("aria-checked", "false")
   await expect(columnBox(page, "RNA-seq: Data availability")).toHaveAttribute("aria-checked", "false")
   // The table has the default columns again, so the browser stores no columns.
-  expect(await storedColumns(page, SAMPLES_KEY)).toBeNull()
+  await expect.poll(() => storedColumns(page, SAMPLES_KEY)).toBeNull()
 })
 
 test("the checkbox of a data type shows every meta field of the data type, and the checkbox of a group shows the meta fields of its data types", async ({ page }) => {
@@ -274,15 +274,15 @@ test("an item with a part of its columns in the table is open when the view open
   }, SAMPLES_KEY)
   await openScreen(page, "/samples")
   // A table has the columns of a data type next to each other: the data availability, and then the meta fields.
-  expect(await headerTexts(page)).toEqual(["Sex", "Skin image", "RNA-seq", "処方 (Medication data)", "処方 (Medication data): File Path"])
+  await expect.poll(() => headerTexts(page)).toEqual(["Sex", "Skin image", "RNA-seq", "処方 (Medication data)", "処方 (Medication data): File Path"])
   const toggles = (section: string) => columnsSection(page, section).locator("button[aria-expanded]").evaluateAll((buttons) => buttons.map((button) => [button.getAttribute("aria-label"), button.getAttribute("aria-expanded")]))
-  expect(await toggles(AVAILABILITY)).toEqual([
+  await expect.poll(() => toggles(AVAILABILITY)).toEqual([
     ["Category A", "true"],
     // Every data type of this group is in the table, so the checkbox of the group tells the columns.
     ["Category B", "false"],
     ["Category C", "false"],
   ])
-  expect(await toggles(META)).toEqual([
+  await expect.poll(() => toggles(META)).toEqual([
     ["Category A", "false"],
     ["Category B", "true"],
     ["RNA-seq", "false"],
@@ -312,16 +312,16 @@ test("the buttons in the line of the name of a tree of the Columns pane open and
   expect(allMeta.length).toBeGreaterThan(allAvailability.length)
 
   await openScreen(page, "/samples")
-  expect(await names(AVAILABILITY)).toEqual(groups.map((label) => `Data availability of ${label}`))
+  await expect.poll(() => names(AVAILABILITY)).toEqual(groups.map((label) => `Data availability of ${label}`))
 
   await treeButton(page, AVAILABILITY, "Open").click()
   await expect.poll(() => names(AVAILABILITY)).toEqual(allAvailability)
   // The tree of the meta fields stays closed.
-  expect(await names(META)).toEqual(groups.map((label) => `Meta fields of ${label}`))
+  await expect.poll(() => names(META)).toEqual(groups.map((label) => `Meta fields of ${label}`))
 
   await treeButton(page, META, "Open").click()
   await expect.poll(() => names(META)).toEqual(allMeta)
-  expect(await names(AVAILABILITY)).toEqual(allAvailability)
+  await expect.poll(() => names(AVAILABILITY)).toEqual(allAvailability)
 
   // A person still closes one item, and the button opens the item again with the items below it.
   await treeToggle(page, META, "Category A").click()
@@ -331,12 +331,12 @@ test("the buttons in the line of the name of a tree of the Columns pane open and
 
   await treeButton(page, META, "Close").click()
   await expect.poll(() => names(META)).toEqual(groups.map((label) => `Meta fields of ${label}`))
-  expect(await names(AVAILABILITY)).toEqual(allAvailability)
+  await expect.poll(() => names(AVAILABILITY)).toEqual(allAvailability)
   // An item that a person opens after the button closed every item has its items closed.
   await treeToggle(page, META, "Category A").click()
   await expect(treeToggle(page, META, "Category A")).toHaveAttribute("aria-expanded", "true")
   const inCategoryA = CONFIG.selector.dataType[0]?.child ?? []
-  expect(await names(META)).toEqual([`Meta fields of ${groups[0] ?? ""}`, ...inCategoryA.filter((node) => metaNames([node]).length > 0).map((node) => `Meta fields of ${node.label}`), ...groups.slice(1).map((label) => `Meta fields of ${label}`)])
+  await expect.poll(() => names(META)).toEqual([`Meta fields of ${groups[0] ?? ""}`, ...inCategoryA.filter((node) => metaNames([node]).length > 0).map((node) => `Meta fields of ${node.label}`), ...groups.slice(1).map((label) => `Meta fields of ${label}`)])
 
   await treeButton(page, AVAILABILITY, "Close").click()
   await expect.poll(() => names(AVAILABILITY)).toEqual(groups.map((label) => `Data availability of ${label}`))
@@ -349,7 +349,7 @@ test("the header of a data availability column has a short label on one line, an
   await openScreen(page, "/samples")
   await storeColumns(page, "samples", [...FIELDS.map((column) => `f:${column.field}`), "a:skinImage", "a:RNAseq", "a:medicationData"])
   await openScreen(page, "/samples")
-  expect(await headerTexts(page)).toEqual([...headersOf(FIELDS), "Skin image", "RNA-seq", "処方 (Medication data)"])
+  await expect.poll(() => headerTexts(page)).toEqual([...headersOf(FIELDS), "Skin image", "RNA-seq", "処方 (Medication data)"])
   expect(await tableScroller(page).evaluate((part) => part.scrollWidth > part.clientWidth)).toBe(true)
 
   const sizeOf = async (name: string) => await headerLabel(page, name).boundingBox() ?? { width: 0, height: 0 }
@@ -365,21 +365,21 @@ test("the table has the default order from the first page after the column of it
   const byAge: Sort = { by: { kind: "field", field: "age" }, descending: true }
   const ids = (sort: Sort | null, offset: number): string[] => expectedSampleRows(CONFIG, SAMPLES, conditions(), { columns: [], sort, limit: 30, offset }).map((sample) => sample.sampleId)
   await openScreen(page, "/samples?s.sort=f%3Aage&s.desc=1&s.page=2")
-  expect(await columnTexts(page, "Sample ID")).toEqual(ids(byAge, 30))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(ids(byAge, 30))
   const steps = await page.evaluate(() => window.history.length)
 
   // Another column leaves the table, and the table keeps its order and its page.
   await columnBox(page, "Sex").click()
   await expectHeaders(page, headersOf(FIRST_OF_SAMPLES).filter((header) => header !== "Sex"))
   expect(new URL(page.url()).search).toBe("?s.sort=f%3Aage&s.desc=1&s.page=2")
-  expect(await columnTexts(page, "Sample ID")).toEqual(ids(byAge, 30))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(ids(byAge, 30))
   await expect(page.locator("th[aria-sort=descending]")).toHaveText(/Age/)
 
   await columnBox(page, "Age").click()
   await expectHeaders(page, headersOf(FIRST_OF_SAMPLES).filter((header) => header !== "Sex" && header !== "Age"))
   await expect(page).toHaveURL(/\/samples$/)
   await expect(page.locator("th[aria-sort]")).toHaveCount(0)
-  expect(await columnTexts(page, "Sample ID")).toEqual(ids(null, 0))
+  await expect.poll(() => columnTexts(page, "Sample ID")).toEqual(ids(null, 0))
   // A change of the columns is not a step of the history of the browser, also if the sort order changes.
   expect(await page.evaluate(() => window.history.length)).toBe(steps)
 })
@@ -394,7 +394,7 @@ test("the view ignores a stored column that the data do not have, and shows the 
     openScreen(page, "/samples"),
   ])
   expect(response.status()).toBe(200)
-  expect(await headerTexts(page)).toEqual(["Sex", "Genome"])
+  await expect.poll(() => headerTexts(page)).toEqual(["Sex", "Genome"])
   await expect(columnBox(page, "Sex")).toHaveAttribute("aria-checked", "true")
   await expect(columnBox(page, "Age")).toHaveAttribute("aria-checked", "false")
 
@@ -407,7 +407,7 @@ test("the view ignores a stored column that the data do not have, and shows the 
     window.localStorage.setItem(key, "sex,age")
   }, SAMPLES_KEY)
   await openScreen(page, "/samples")
-  expect(await headerTexts(page)).toEqual(headersOf(FIRST_OF_SAMPLES))
+  await expect.poll(() => headerTexts(page)).toEqual(headersOf(FIRST_OF_SAMPLES))
 })
 
 test("the Samples view without a column tells where to choose a column, and the Patients view keeps the number of matching samples", async ({ page }) => {
@@ -426,7 +426,7 @@ test("the Samples view without a column tells where to choose a column, and the 
   await expect(viewLink(page, "Patients")).toHaveAttribute("aria-current", "page")
   await expectHeaders(page, ["Samples"])
   const rows = expectedPatientRows(CONFIG, SAMPLES, conditions(), { columns: [], sort: null, limit: 30, offset: 0 })
-  expect(await columnTexts(page, "Samples")).toEqual(rows.map((one) => `${String(one.matchingSamples)} of ${String(one.samples)}`))
+  await expect.poll(() => columnTexts(page, "Samples")).toEqual(rows.map((one) => `${String(one.matchingSamples)} of ${String(one.samples)}`))
 })
 
 test("a change of the columns in another tab changes the columns of an open view", async ({ page }) => {
@@ -474,5 +474,5 @@ test("the columns do not change, and the pane shows a message, if the browser do
   await columnBox(page, "AID").click()
   await expect(columnsPane(page).getByRole("alert")).toHaveText("The browser did not store the columns, so the columns did not change.")
   await expect(columnBox(page, "AID")).toHaveAttribute("aria-checked", "true")
-  expect(await headerTexts(page)).toEqual(headersOf(FIRST_OF_SAMPLES))
+  await expect.poll(() => headerTexts(page)).toEqual(headersOf(FIRST_OF_SAMPLES))
 })

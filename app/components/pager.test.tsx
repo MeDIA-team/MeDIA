@@ -119,6 +119,9 @@ describe("Pager", () => {
     expect(hrefOfLink(pagesOf(html), "4")).toBe("/samples?v.sex=male&p.page=7&s.page=4")
     expect(hrefOfLink(pagesOf(html), "34")).toBe("/samples?v.sex=male&p.page=7&s.page=34")
     expect(currentOf(html)).toBe("5")
+    // The link of the current page is filled with the color of the view, and the other links are not.
+    const filled = [...pagesOf(html).matchAll(/<a\b[^>]*class="([^"]*)"[^>]*>([^<]*)<\/a>/g)].filter(([, classes = ""]) => classes.split(" ").includes("bg-view")).map(([, , text]) => text)
+    expect(filled).toEqual(["5"])
     // The link of the current page leads to the same page.
     expect(hrefOfLink(pagesOf(html), "5")).toBe("/samples?v.sex=male&p.page=7&s.page=5")
   })
