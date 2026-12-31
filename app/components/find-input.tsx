@@ -19,7 +19,7 @@ export const INPUT_LINE = {
  * An input whose text shortens a list of a pane to the items with the text.
  *
  * @param label The name of the input for a reader who does not see the page.
- * @param onEnter Runs after a press of the Enter key.
+ * @param onEnter Runs after a press of the Enter key, but not after the press that confirms the text of an input method, for example of Japanese.
  */
 export function FindInput({ label, placeholder, value, onChange, onEnter }: { label: string, placeholder: string, value: string, onChange: (value: string) => void, onEnter?: () => void }) {
   return (
@@ -32,7 +32,7 @@ export function FindInput({ label, placeholder, value, onChange, onEnter }: { la
           onChange(event.target.value)
         }}
         onKeyDown={(event) => {
-          if (event.key === "Enter") onEnter?.()
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) onEnter?.()
         }}
         aria-label={label}
         placeholder={placeholder}

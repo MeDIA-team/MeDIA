@@ -115,17 +115,28 @@ function showsResponse(frame: HTMLIFrameElement): boolean {
  * The frames are a part of every page of the app, and not of a view. A frame of a view
  * leaves the page when a person moves to the other view, and the browser then ends a
  * request that has no response yet.
+ *
+ * After a frame shows a response, a new empty frame takes the place of the frame. Each page
+ * of a frame after the first page is a step of the history of the browser. The step back
+ * then goes back only in the frame, and the browser sends the request for the export again.
  */
 export function ExportFrame() {
-  return VIEWS.flatMap((view) => (["matching", "selected"] as const).map((rows) => (
-    <iframe
-      key={tsvFrameName(view, rows)}
-      name={tsvFrameName(view, rows)}
-      title="TSV export"
-      hidden
-      onLoad={(event) => {
-        if (showsResponse(event.currentTarget)) reportTsvProblem(view, rows)
-      }}
-    />
-  )))
+  // The number of responses that each frame showed.
+  const [responses, setResponses] = useState<Readonly<Record<string, number>>>({})
+  return VIEWS.flatMap((view) => (["matching", "selected"] as const).map((rows) => {
+    const name = tsvFrameName(view, rows)
+    return (
+      <iframe
+        key={`${name} ${String(responses[name] ?? 0)}`}
+        name={name}
+        title="TSV export"
+        hidden
+        onLoad={(event) => {
+          if (!showsResponse(event.currentTarget)) return
+          setResponses((now) => ({ ...now, [name]: (now[name] ?? 0) + 1 }))
+          reportTsvProblem(view, rows)
+        }}
+      />
+    )
+  }))
 }

@@ -10,13 +10,12 @@ import { SELECTED_KEY, parseSelected } from "~/search/stored-selection"
 import { requestValues } from "~/search/view-request"
 import type { FieldCounts, ValueCounts, ValuesData } from "~/search/view.server"
 
-import { ButtonLink, MORE, segmentClass } from "./button"
+import { ButtonLink, MoreButton, segmentClass } from "./button"
 import { CheckLink } from "./check-link"
 import { FIRST_LINE } from "./check-mark"
 import { ConditionChips, chipsOf, hrefWithout } from "./condition-chips"
 import { CountsSummary, formatCount } from "./counts"
 import { FindInput, INPUT, INPUT_LINE } from "./find-input"
-import { Icon } from "./icon"
 import { pressWithSpace } from "./keys"
 import { MODE_NAMES, NO_VALUE, UNITS, fieldLabel, labelOf, valueText } from "./labels"
 import { Pane, PaneSection } from "./pane"
@@ -120,11 +119,12 @@ function DataTypeItems({ view, config, state, nodes, counts }: Shown & { nodes: 
 
 /**
  * Moves the choice of a set of radio buttons with the arrow keys, as radio buttons of a
- * browser do. Each radio button is a link, so the move is a press on the next link.
+ * browser do. Each radio button is a link, so the move is a press on the next link. With
+ * another key, for example Alt, an arrow key is a key of the browser.
  */
 function moveWithArrows(event: KeyboardEvent<HTMLElement>): void {
   const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0
-  if (step === 0) return
+  if (step === 0 || event.altKey || event.ctrlKey || event.metaKey) return
   const radios = [...event.currentTarget.querySelectorAll<HTMLElement>("[role=radio]")]
   const at = radios.findIndex((radio) => radio === document.activeElement)
   if (at < 0) return
@@ -218,18 +218,14 @@ function ListedValues(props: Values & { values: readonly Item[] }) {
         {noValue}
       </ul>
       {more > 0 && (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => {
+        <MoreButton
+          open={open}
+          more={more}
+          className="mt-0.5"
+          onPress={() => {
             setOpen(!open)
           }}
-          className={`mt-0.5 ${MORE}`}
-        >
-          {open ? "Show less" : `${more} more`}
-          {/* The arrow of an open list points back to the place where the list was cut. */}
-          <Icon name="chevron-right" className={`transition-transform duration-150 ${open ? "-rotate-90" : ""}`} />
-        </button>
+        />
       )}
     </>
   )
@@ -248,6 +244,8 @@ function SearchedValues(props: Values) {
   const text = typed.trim()
   // The answer to the last request that ended, with the address of the request. The answer is `null` for a request that failed.
   const [last, setLast] = useState<{ href: string, data: ValuesData | null } | null>(null)
+  // Whether a person pressed the Enter key while the pane had no answer for the text.
+  const enterWaits = useRef(false)
   // The counts depend on the conditions, so the address changes with the conditions, and the pane asks again.
   const href = valuesHref(view, state, field.id, text)
   // The counts also depend on the selected patients while the condition on the selected patients is active.
@@ -275,6 +273,17 @@ function SearchedValues(props: Values) {
   const answer = text !== "" && data?.status === "ready" && data.field === field.id && data.text === text ? data.values : null
   // A request without values tells nothing about the next request, which has another address.
   const failed = text !== "" && last?.href === href && data?.status !== "ready"
+  // The Enter key chooses the only value of the list, so that a person who enters a whole id does not need the pointer.
+  const chooseOnly = (): void => {
+    const only = answer?.values.length === 1 ? answer.values[0] : undefined
+    if (only !== undefined && !chosen.has(only.value)) void navigate(hrefOf(view, withValue(config, state, field.id, only.value, true)))
+  }
+  // A person can press the key right after the last character. The key then holds for the answer to the text.
+  useEffect(() => {
+    if (!enterWaits.current || (answer === null && !failed)) return
+    enterWaits.current = false
+    chooseOnly()
+  })
   const found = new Set(answer?.values.map((item) => item.value))
   const known = new Map(counts.selected.map((item) => [item.value, item.count]))
   // The values of a condition are in ascending order in a state.
@@ -296,11 +305,13 @@ function SearchedValues(props: Values) {
           label={`Find a value of ${label}`}
           placeholder="Find a value…"
           value={typed}
-          onChange={setTyped}
+          onChange={(next) => {
+            enterWaits.current = false
+            setTyped(next)
+          }}
           onEnter={() => {
-            // The Enter key chooses the only value of the list, so that a person who enters a whole id does not need the pointer.
-            const only = answer?.values.length === 1 ? answer.values[0] : undefined
-            if (only !== undefined && !chosen.has(only.value)) void navigate(hrefOf(view, withValue(config, state, field.id, only.value, true)))
+            if (answer === null) enterWaits.current = text !== ""
+            else chooseOnly()
           }}
         />
       </div>
@@ -398,11 +409,13 @@ function removeBadInput(input: RefObject<HTMLInputElement | null>): void {
  *
  * A lower limit after the upper limit matches no sample. The pane does not search with
  * such a range, and tells the reason, because a result without rows does not tell a
- * person which input is wrong.
+ * person which input is wrong. During a press, the message does not change.
  *
  * After a limit of the state changes, the input of the limit has the new limit. The other
  * input keeps its text, because a person can enter the other limit while the page shows
- * the search for the first limit.
+ * the search for the first limit. The other input does not keep its text if the pane told
+ * a wrong order: the pane did not search with the text, and the text alone would become a
+ * condition after a person removes the range.
  */
 function RangeField({ view, config, state, field, today }: Shown & { field: Field, today: string }) {
   const label = labelOf(field, field.id)
@@ -420,9 +433,17 @@ function RangeField({ view, config, state, field, today }: Shown & { field: Fiel
   const minInput = useRef<HTMLInputElement>(null)
   const maxInput = useRef<HTMLInputElement>(null)
   const inputs = { min: minInput, max: maxInput }
+
+  const limitsOf = (bad: { min: boolean, max: boolean }) => ({
+    min: bad.min ? undefined : parseLimit(field.type, texts.min.trim()),
+    max: bad.max ? undefined : parseLimit(field.type, texts.max.trim()),
+  })
+  const current = limitsOf(unreadable)
+  // A person who chooses a day in the calendar of the browser presses no key, so the pane tells a wrong order of two whole days at once, and not only after a search.
+  const wrongOrder = reversed || (field.type === "date" && isWholeDay(texts.min) && isWholeDay(texts.max) && isReversed(current.min, current.max))
   // The range of the state changed, for example after a person removed the condition at the top of the pane.
   if (before.min !== min || before.max !== max) {
-    const kept = { min: before.min === min, max: before.max === max }
+    const kept = { min: before.min === min && !wrongOrder, max: before.max === max && !wrongOrder }
     setBefore({ min, max })
     setTexts({ min: kept.min ? texts.min : min, max: kept.max ? texts.max : max })
     setInvalid({ min: kept.min && invalid.min, max: kept.max && invalid.max })
@@ -437,18 +458,11 @@ function RangeField({ view, config, state, field, today }: Shown & { field: Fiel
   }, [max])
   const navigate = useNavigate()
 
-  const limitsOf = (bad: { min: boolean, max: boolean }) => ({
-    min: bad.min ? undefined : parseLimit(field.type, texts.min.trim()),
-    max: bad.max ? undefined : parseLimit(field.type, texts.max.trim()),
-  })
   // The address of the view with the limits, or `null` for a limit that is not a limit, for a lower limit after the upper limit, and for the limits of the state.
   const addressOf = (limits: ReturnType<typeof limitsOf>): string | null => (limits.min === undefined || limits.max === undefined || isReversed(limits.min, limits.max) || (limitText(limits.min) === min && limitText(limits.max) === max)
     ? null
     : hrefOf(view, withRange(config, state, field.id, limits.min, limits.max)))
-  const current = limitsOf(unreadable)
   const entered = addressOf(current)
-  // A person who chooses a day in the calendar of the browser presses no key, so the pane tells a wrong order of two whole days at once, and not only after a search.
-  const wrongOrder = reversed || (field.type === "date" && isWholeDay(texts.min) && isWholeDay(texts.max) && isReversed(current.min, current.max))
 
   const search = (): void => {
     const bad = { min: hasBadInput(inputs.min), max: hasBadInput(inputs.max) }
@@ -479,11 +493,11 @@ function RangeField({ view, config, state, field, today }: Shown & { field: Fiel
     }
   }, [waiting, navigate])
 
-  const problem = invalid.min || invalid.max
+  const problem = useHeldDuringPress(invalid.min || invalid.max
     ? (field.type === "integer" ? "Enter a whole number, or leave the box empty." : "Enter a date from 0001-01-01 to 9999-12-31, or leave the box empty.")
     : wrongOrder
       ? (field.type === "integer" ? "The number in \"from\" is larger than the number in \"to\"." : "The date in \"from\" is after the date in \"to\".")
-      : null
+      : null)
   const input = (side: "min" | "max", name: string): ReactNode => {
     const wrong = invalid[side] || wrongOrder
     // An empty date input of a browser shows the names of the parts of a date, in the color of a value. The gray tells a person that the input has no date.
@@ -546,19 +560,20 @@ export function otherConditionsText(matching: number, all: number): string {
  *
  * The other conditions stay after a person opens the samples of the selected patients.
  * The table then does not have every sample of these patients, so the pane tells how many
- * of the samples match the other conditions.
+ * of the samples match the other conditions. During a press, this text does not change.
  *
  * @param count The number of selected patients.
  * @param samples The number of matching samples and the number of all samples of the selected patients, or `null` for a state without another condition and for a result without the condition.
  */
 function SelectedPatients({ view, state, count, samples }: Pick<Shown, "view" | "state"> & { count: number, samples: { matching: number, all: number } | null }) {
   const active = state.selectedPatients
+  const others = useHeldDuringPress(active && count > 0 && samples !== null ? otherConditionsText(samples.matching, samples.all) : null)
   return (
     <PaneSection label="Selected patients" note={formatCount(count)} marked={active}>
       <CheckLink to={hrefOf(view, withSelectedPatients(state, !active))} checked={active} muted={count === 0}>Only the samples of the selected patients</CheckLink>
       {/* The gray choice alone does not tell why no sample matches the choice, and where a person selects patients. */}
       {count === 0 && <p className="mt-0.5 pl-5 text-fs-tiny text-gray-500">No patient is selected. Select patients in the Patients view.</p>}
-      {active && count > 0 && samples !== null && <p className={`mt-0.5 pl-5 text-fs-tiny text-gray-500 ${STALE}`}>{otherConditionsText(samples.matching, samples.all)}</p>}
+      {others !== null && <p className={`mt-0.5 pl-5 text-fs-tiny text-gray-500 ${STALE}`}>{others}</p>}
     </PaneSection>
   )
 }

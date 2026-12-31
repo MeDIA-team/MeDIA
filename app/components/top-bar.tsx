@@ -8,8 +8,8 @@ const VIEWS: readonly { view: View, name: string }[] = [
   { view: "samples", name: "Samples" },
 ]
 
-/** The view of the bar that the page showed last, or `null` before the first bar. */
-let shown: View | null = null
+/** The view of the bar that the page showed last, and whether the view failed, or `null` before the first bar. */
+let shown: { view: View, failed: boolean } | null = null
 
 /**
  * The bar at the top of a view, in the color of the view: the name of the app, and the
@@ -22,18 +22,20 @@ let shown: View | null = null
  * A move to the other view replaces every control of the page, so the control with the
  * focus leaves the page. The link of the open view then gets the focus, so that a person
  * who uses the keyboard continues from the start of the new view, and a reader who does
- * not see the page hears which view is open.
+ * not see the page hears which view is open. The link also gets the focus after a view
+ * that failed shows its result, because the button that asks again leaves the page.
  *
  * @param hrefs The address of each view. The two addresses have the same conditions, so the conditions stay after a move to the other view.
+ * @param failed Whether the view failed, and shows no result.
  */
-export function TopBar({ view, hrefs }: { view: View, hrefs: Record<View, string> }) {
+export function TopBar({ view, hrefs, failed = false }: { view: View, hrefs: Record<View, string>, failed?: boolean }) {
   const links = useRef<HTMLElement>(null)
   useEffect(() => {
     const before = shown
-    shown = view
-    if (before === null || before === view) return
+    shown = { view, failed }
+    if (before === null || (before.view === view && (failed || !before.failed))) return
     if (document.activeElement === null || document.activeElement === document.body) links.current?.querySelector<HTMLElement>("[aria-current=page]")?.focus()
-  }, [view])
+  }, [view, failed])
   return (
     <header className="flex h-[46px] flex-none items-stretch gap-5 bg-view px-4 text-white">
       <h1 className="self-center text-fs-title font-semibold tracking-wide">MeDIA</h1>

@@ -6,7 +6,7 @@ This document describes how to deploy MeDIA on a host, how to update a deploymen
 
 - A Linux host for x86-64 with Docker and Docker Compose. The command `docker compose version` must print a version. The older command `docker-compose` is not enough.
 - At least 2 GB of memory for the `app` container. The web server and the load command share the memory. With 1 GB, the operating system can stop a load of 100,000 patients, and the web server can fail to answer while several browsers download large TSV files. More patients and more downloads at the same time need more memory.
-- Free space for the directory `data/`: about two times the size of the entry file, in addition to the entry file itself. The load command writes a new database file next to the current one, and the load command and the web server write data that does not fit in the memory into temporary files in `data/`.
+- Free space for the directory `data/`, in addition to the entry file itself: about 4 times the size of the entry file if a data entry has up to 5 meta fields, and about 12 times the size of the entry file if a data entry has more meta fields. The load command writes a new database file next to the current one, and the load command and the web server write data that does not fit in the memory into temporary files in `data/`. The temporary files of the load command have the patient ID and the sample ID one time for each meta field of a data entry.
 
 The host does not need a connection to the internet. If the host has no connection, then download the files on another computer and copy the files to the host.
 
@@ -28,13 +28,13 @@ The host does not need a connection to the internet. If the host has no connecti
 4. Create a directory for the deployment with `compose.yml` and the directory `data/`.
 
    ```bash
-   mkdir <deployment directory>
+   mkdir -m 700 <deployment directory>
    cp compose.yml <deployment directory>/
    cd <deployment directory>
    mkdir -m 700 data
    ```
 
-   Create `data/` before the first start. If `data/` does not exist, then Docker creates the directory. In that case, the owner can be `root`, and then you cannot put files into `data/`. The mode `700` keeps the other users of the host from reading the data.
+   Create `data/` before the first start. If `data/` does not exist, then Docker creates the directory. In that case, the owner can be `root`, and then you cannot put files into `data/`. The mode `700` keeps the other users of the host from reading the files of the deployment: the data, and the password in `.env`.
 
 5. Write the settings into the file `.env` in the deployment directory. For example, these settings turn on Basic authentication:
 
@@ -44,16 +44,16 @@ The host does not need a connection to the internet. If the host has no connecti
    BASIC_AUTH_PASS='<password>'
    ```
 
-   [overview.md](overview.md#settings) defines all settings and their defaults. Without `.env`, the app answers without authentication, and only the host itself can connect to the app at port 8080. Do not write a setting into `compose.yml`, because an update replaces `compose.yml`.
+   [overview.md](overview.md#settings) defines all settings and their defaults. Without `.env`, the app answers without authentication, and only the host itself can connect to the app at port 8080. In that case, every user of the host can read all data through the app, and the mode `700` of step 4 does not prevent this access. Therefore, if other persons can log in to the host, then set `BASIC_ENABLED` to `true`. Do not write a setting into `compose.yml`, because an update replaces `compose.yml`.
 
 6. Start the app.
 
    ```bash
    docker compose up -d
-   docker compose logs app
+   docker compose logs --follow app
    ```
 
-   The log must have a line that starts with `The web server listens on the port 8080`. This port is the port in the container. The port on the host is `MEDIA_PORT`.
+   After a few seconds, the log must have a line with the text `The web server listens on the port 8080`. The port 8080 is the port in the container. The port on the host is `MEDIA_PORT`. To leave the log, press Ctrl+C. The app continues to run.
 
 7. Copy the config file and the entry file of the data parser into `data/`, and load the two files.
 
@@ -73,9 +73,11 @@ Keep the last config file and the last entry file. The database file has only th
 
 With the default settings, only the host itself can connect to the app. To accept requests from other hosts, set `MEDIA_BIND_HOST` ([overview.md](overview.md#settings)).
 
+A firewall on the host does not always protect the port of the app, because Docker can send a request to the container before the firewall applies its rules. Therefore, do not use only a firewall on the host to limit the access. Set `MEDIA_BIND_HOST` to one address of the host and not to `0.0.0.0`, set `BASIC_ENABLED` to `true`, or use a firewall outside the host.
+
 The app uses HTTP without encryption. Basic authentication sends the user name and the password with each request, and a computer on the network between the browser and the app can read the user name, the password, and the data. Therefore, if you do not trust every part of the network, then put a proxy that accepts HTTPS before the app:
 
-- If the proxy runs on the same host, then keep the default `MEDIA_BIND_HOST`, so that nobody can go around the proxy.
+- If the proxy runs on the same host, then keep the default `MEDIA_BIND_HOST`, so that a request from another host reaches the app only through the proxy.
 - Set the maximum size of a request body in the proxy to 64 MiB, which is the limit of the app. A request has the IDs of the selected patients and the selected samples, and many proxies have a smaller limit by default. For example, nginx has a limit of 1 MiB, and the setting is `client_max_body_size`.
 - Give the app a host name of its own, for example `https://media.example.org/`. The app does not work under a path such as `https://example.org/media/`.
 
@@ -145,10 +147,10 @@ You get the data for the new version in one of two ways:
    docker compose down
    ```
 
-7. In the new directory, set `MEDIA_PORT` in `.env` to the port that you want, and start the app again. Docker Compose creates a new container without the connection to the network of the old version. Then remove the network.
+7. In the new directory, set `MEDIA_PORT` in `.env` to the port that you want, and start the app again. With `--force-recreate`, Docker Compose creates a new container without the connection to the network of the old version, also if `.env` did not change. Then remove the network.
 
    ```bash
-   docker compose up -d
+   docker compose up -d --force-recreate
    docker network rm media_network
    ```
 
@@ -165,13 +167,14 @@ docker compose logs --tail 50 app
 
 | Symptom | Reason and solution |
 |---|---|
-| `docker compose ps` shows `Restarting`, or an uptime that stays at a few seconds | The web server does not start, and Docker starts the container again and again. The log has the reason, for example `BASIC_ENABLED is "yes". Set BASIC_ENABLED to true or false.` Correct `.env`, and run `docker compose up -d`. |
+| `docker compose ps` shows `Restarting`, or an uptime that stays at a few seconds | The web server does not start, and Docker starts the container repeatedly. The log has the reason, for example `BASIC_ENABLED is "yes". Set BASIC_ENABLED to true or false.` Correct `.env`, and run `docker compose up -d`. |
 | `docker compose up` ends with `failed to read dockerfile` | Docker does not have the image of `compose.yml` and cannot pull the image. Docker Compose then tries to build the image, and a deployment has no source files. Load the image file of the same release as `compose.yml`. `docker image ls` shows the image tags that Docker has. |
 | `docker compose up` ends with `port is already allocated` or `address already in use` | Another program uses the port. Set `MEDIA_PORT` to another port. |
-| A browser on another host cannot connect | The default address is `127.0.0.1`. Set `MEDIA_BIND_HOST` ([overview.md](overview.md#settings)). If the browser still cannot connect, then check the firewall of the host. |
-| The browser asks for the user name and the password again and again | The password in the container differs from the password that you enter. Enclose the password in `.env` in single quotes, and run `docker compose up -d`. To see the password in the container, run `docker compose exec app printenv BASIC_AUTH_PASS`. |
+| A browser on another host cannot connect | The default address is `127.0.0.1`. Set `MEDIA_BIND_HOST` ([overview.md](overview.md#settings)). If the browser still cannot connect, then check the firewalls on the host and in the network. |
+| The browser repeatedly asks for the user name and the password | The password in the container differs from the password that you enter. Enclose the password in `.env` in single quotes, and run `docker compose up -d`. To see the password in the container, run `docker compose exec app printenv BASIC_AUTH_PASS`. |
 | You cannot copy a file into `data/` (`Permission denied`) | Docker created `data/`, and the owner is `root`. Change the owner with `sudo chown "$(id -u)" data`, and the mode with `chmod 700 data`. |
+| `data:load` fails with `failed to offload data block` or `No space left on device` | The host does not have enough free space for the temporary files in `data/`. The message can tell you to increase the memory limit, but more free space is enough. The data of the app did not change. Free the space of [Requirements](#requirements), and load the files again. |
 | "The app has no data." | No load is complete. Load the config file and the entry file. |
 | "The app cannot read the database file." | Another version of the app wrote the database file. Load the config file and the entry file again. |
-| `data:load` ends without a message about the result, and the exit status is 137 | The operating system stopped the command, because the memory was not enough. The data of the app did not change. Give the container more memory, or run `docker compose restart app` and load the files again. |
+| `data:load` ends without a message about the result, and the exit status is 137 | The operating system stopped the command, because the memory was not enough. The data of the app did not change. The next `data:load` command removes the files that the stopped command left in `data/`. Give the container more memory, or run `docker compose restart app` and load the files again. |
 | A view or a TSV export fails only with many selected rows, and a proxy is before the app | The proxy refuses the request with the status 413. Increase the maximum size of a request body in the proxy. |

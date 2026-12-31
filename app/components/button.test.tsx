@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import { attributeOf, buttonsIn, iconsIn, linksIn, reasonIn, render, textOf } from "./_render"
-import { Button, ButtonLink, MORE, buttonClass, segmentClass } from "./button"
+import { attributeOf, buttonsIn, iconsIn, linksIn, reasonIn, render, textOf, togglesIn } from "./_render"
+import { Button, ButtonLink, MoreButton, buttonClass, segmentClass } from "./button"
 import { Icon } from "./icon"
 
 describe("buttonClass", () => {
@@ -126,12 +126,22 @@ describe("ButtonLink", () => {
   })
 })
 
-describe("MORE", () => {
+describe("MoreButton", () => {
+  const more = (open: boolean): string => render(<MoreButton open={open} more={4} onPress={() => undefined} />)
+
+  it("tells how many items a closed list does not show, and turns the arrow only for an open list", () => {
+    expect(togglesIn(more(false))).toEqual([{ text: "4 more", open: false }])
+    expect(togglesIn(more(true))).toEqual([{ text: "Show less", open: true }])
+    expect(attributeOf(more(false), "svg", "class")).not.toContain("rotate")
+    expect(attributeOf(more(true), "svg", "class")).toContain("-rotate-90")
+  })
+
   it("is a bold text in the color of the view without a line, and has the font of the view also in a cell with another font", () => {
-    expect(MORE).toContain("font-semibold")
-    expect(MORE).toContain("text-view")
-    expect(MORE).toContain("font-sans")
-    expect(MORE).not.toContain("border")
+    const classes = attributeOf(more(false), "button", "class")
+    expect(classes).toContain("font-semibold")
+    expect(classes).toContain("text-view")
+    expect(classes).toContain("font-sans")
+    expect(classes).not.toContain("border")
   })
 })
 

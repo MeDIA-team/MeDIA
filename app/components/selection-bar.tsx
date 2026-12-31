@@ -27,15 +27,6 @@ export function notMatchingText(count: number): string {
   return `(${formatCount(count)} ${count === 1 ? "does" : "do"} not match the conditions)`
 }
 
-/**
- * The text of the button that adds every matching row to the selected rows, for example
- * `Select all 83`. With the number, a person sees that the button stands for the rows of
- * every page, and not for the rows of one page as the checkbox of the header of the table.
- */
-export function selectAllText(matching: number): string {
-  return `Select all ${formatCount(matching)}`
-}
-
 /** The text that tells why the selected rows did not change, and what a person does next. */
 export function problemText(view: View, problem: SelectionProblem): string {
   return problem === "refused"
@@ -73,6 +64,10 @@ function KeptPlace({ className = "", children }: { className?: string, children:
  * buttons after a person selects the first row. Without the kept place, the table moves
  * down at the press, and the pointer is then on another row. For the same reason, the
  * text of the number has the width of a number with three digits.
+ *
+ * "Select all" has the number of matching rows. With the number, a person sees that the
+ * button stands for the rows of every page, and not for the rows of one page as the
+ * checkbox of the header of the table.
  *
  * "Select all" and "Clear selection" change many rows with one press, and the
  * browser keeps the selection. Therefore, the line offers "Undo" after such a press, so

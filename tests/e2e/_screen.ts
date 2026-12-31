@@ -21,6 +21,11 @@ export async function openScreen(page: Page, path: string): Promise<void> {
   await page.locator("main:not([aria-busy=true])").waitFor({ state: "attached" })
 }
 
+/** The query of the URL of the page, with the characters of the conditions as text. */
+export function queryOf(page: Page): string {
+  return decodeURIComponent(new URL(page.url()).search)
+}
+
 /** The headers of the columns of the table. The first cell of the header has the checkbox of the rows, and is not a column. */
 export async function headerTexts(page: Page): Promise<string[]> {
   return (await page.locator("thead th").allInnerTexts()).slice(1).map((text) => text.trim())

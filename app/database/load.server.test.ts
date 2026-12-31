@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { availableParallelism, tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { DuckDBInstance } from "@duckdb/node-api"
@@ -13,7 +13,6 @@ import type { Config } from "../data-files/config"
 import { readDatabase, type DatabaseContent } from "./_database"
 import { expectedContent } from "./_expected"
 import { loadFiles } from "./load.server"
-import { machineLoadDuckdbOptions } from "./settings.server"
 
 let dir: string
 let configPath: string
@@ -326,14 +325,17 @@ describe("loadFiles", () => {
     expect(meta).toEqual([])
   })
 
-  it("creates the database file with the options of DuckDB for a load on the machine, so a large entry file does not use all memory", async () => {
+  it("creates the database file with 40% of the memory of the container and at most two threads, so a large entry file does not use all memory", async () => {
     writeFiles(exampleConfig(), ENTRIES)
+    // A container with 1.5 GiB. The web server has up to three threads with this memory.
+    const memory = vi.spyOn(process, "constrainedMemory").mockReturnValue(1.5 * 2 ** 30)
     const create = vi.spyOn(DuckDBInstance, "create")
     try {
       expect((await load()).loaded).toBe(true)
-      expect(create.mock.calls.map(([, options]) => options)).toEqual([machineLoadDuckdbOptions()])
+      expect(create.mock.calls.map(([, options]) => options)).toEqual([{ memory_limit: "614MiB", threads: String(Math.min(2, availableParallelism())) }])
     } finally {
       create.mockRestore()
+      memory.mockRestore()
     }
   })
 })

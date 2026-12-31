@@ -964,6 +964,20 @@ test("a page whose request for the result fails shows a text, and a view without
   await expectCounts(page, conditions())
 })
 
+test("a view that failed is the open view of the bar at the top, and the links of the bar keep the conditions", async ({ page }) => {
+  await page.route((url) => url.pathname.startsWith("/result/"), async (route) => {
+    await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" })
+  })
+  for (const [view, open, other] of [["patients", "Patients", "Samples"], ["samples", "Samples", "Patients"]] as const) {
+    await page.goto(`/${view}?v.sex=Male`)
+    await expect(page.getByRole("heading", { name: "The view failed to load.", exact: true })).toBeVisible()
+    await expect(viewLink(page, open)).toHaveAttribute("aria-current", "page")
+    await expect(viewLink(page, other)).not.toHaveAttribute("aria-current")
+    await viewLink(page, other).click()
+    await expect(page).toHaveURL(new RegExp(`/${other.toLowerCase()}\\?v\\.sex=Male$`))
+  }
+})
+
 test("after a press on a value makes the URL too long for the web server, the view tells the reason, and the page before has the Conditions pane", async ({ page }) => {
   // The web server refuses a request whose first line and headers have more than 16 KiB. The browser sends a few hundred bytes of headers.
   const query = (length: number): string => `v.disease=${"a".repeat(length)}`

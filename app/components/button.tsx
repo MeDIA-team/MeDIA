@@ -7,16 +7,16 @@ import { pressWithSpace } from "./keys"
 /**
  * The two looks of a control that a person presses.
  *
- * - `fill`: The color of the view fills the control. The look is for the selected choice of a set, and for the step to the other view.
+ * - `fill`: The color of the view fills the control. The look is for the selected choice of a set, for the step to the other view, and for the first step after a view fails.
  * - `outline`: The control is white, with a line in the color of the view. The look is for every other control.
  *
  * A button is never only a text. A person sees the line or the color before the pointer
  * is on the button, and knows that the text is a button. The control that opens the rest
- * of a list is not a button (`MORE`).
+ * of a list does not have the look of a button (`MoreButton`).
  */
 export type ButtonLook = "fill" | "outline"
 
-/** `sm` is for a line above the table, `xs` is for a pane, and `2xs` is for a cell of the table. */
+/** `sm` is for a line above the table, `xs` is for a pane, and `2xs` is for the line of the name of a section of a pane. */
 export type ButtonSize = "sm" | "xs" | "2xs"
 
 const LOOK: Record<ButtonLook, string> = {
@@ -45,12 +45,27 @@ export function buttonClass(look: ButtonLook, size: ButtonSize, open = true): st
 }
 
 /**
- * The classes of a control that opens and closes the rest of a list in its place, for
- * example the other values of a field. The control is a bold text in the color of the
- * view with an arrow, and has no line: the control is a part of the list that it opens,
- * like the name of a group of a tree, and not a step of its own.
+ * The control that opens and closes the rest of a list in its place, for example the
+ * other values of a field. The control is a bold text in the color of the view with an
+ * arrow, and has no line: the control is a part of the list that it opens, like the name
+ * of a group of a tree, and not a step of its own.
+ *
+ * @param more The number of items in the rest of the list.
  */
-export const MORE = "-mx-1 inline-flex cursor-pointer items-center gap-0.5 rounded-sm px-1 font-sans text-fs-tiny font-semibold whitespace-nowrap text-view transition-colors duration-150 select-none hover:bg-view-tint active:bg-view-line"
+export function MoreButton({ open, more, className = "", onPress }: { open: boolean, more: number, className?: string, onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onPress}
+      className={`-mx-1 inline-flex cursor-pointer items-center gap-0.5 rounded-sm px-1 font-sans text-fs-tiny font-semibold whitespace-nowrap text-view transition-colors duration-150 select-none hover:bg-view-tint active:bg-view-line ${className}`}
+    >
+      {open ? "Show less" : `${String(more)} more`}
+      {/* The arrow of an open list points back to the place where the list was cut. */}
+      <Icon name="chevron-right" className={`transition-transform duration-150 ${open ? "-rotate-90" : ""}`} />
+    </button>
+  )
+}
 
 /**
  * The classes of one choice of a set of choices in one line, for example the modes of the

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync } from "node:fs"
+import { hostname } from "node:os"
 import { basename, dirname, join } from "node:path"
 
 import { DuckDBInstance } from "@duckdb/node-api"
@@ -30,8 +31,11 @@ import { machineLoadDuckdbOptions } from "./settings.server"
 export async function loadFiles(configPath: string, entryPath: string, databasePath: string, write: Write): Promise<boolean> {
   const directory = dirname(databasePath)
   mkdirSync(directory, { recursive: true })
+  // A load that the operating system stopped could not remove its files. The files use the
+  // disk that this load needs, so the files are removed before this load writes data.
+  removeNewFiles(directory, basename(databasePath), isOfEndedProcess)
   const started = Date.now()
-  const newPath = join(directory, `${basename(databasePath)}.${started}-${randomUUID()}.tmp`)
+  const newPath = join(directory, `${basename(databasePath)}.${started}-${process.pid}-${HOST}-${randomUUID()}.tmp`)
 
   const opened: { staging?: Staging } = {}
   try {
@@ -45,9 +49,9 @@ export async function loadFiles(configPath: string, entryPath: string, databaseP
     }
     // The files are removed only after the check of the two files, so a load with an
     // error does not stop another load. Of the loads without an error, the load that
-    // starts last decides the data. The call also removes the files that a load that did
-    // not finish left.
-    removeNewFilesOfLoadsBefore(started, directory, basename(databasePath))
+    // starts last decides the data. The call also removes the files that a load on another
+    // host left. A file without a time is a file of a load that started before.
+    removeNewFiles(directory, basename(databasePath), (load) => Number(/^\d+(?=-)/.exec(load)?.[0] ?? 0) < started)
     try {
       await opened.staging.finish()
       renameSync(newPath, databasePath)
@@ -76,19 +80,35 @@ function filesOf(newPath: string): string[] {
   return [newPath, `${newPath}.wal`, `${newPath}.tmp`]
 }
 
+/** The name of the host, which is the container, as a part of the name of a file. */
+const HOST = hostname().replaceAll(/[^A-Za-z0-9]/g, "_")
+
 /**
- * Removes the files of the loads that started before the time `started`. The name of a
- * new database file has the time at which the load started. A file without a time is a
- * file of a load that started before.
+ * Whether the process of a load ended. The name of a new database file has the time at
+ * which the load started, the id of the process, and the host. The process of a load on
+ * another host can run, because only the other host knows the id of the process.
+ *
+ * @param load The part of the name of the file for the load.
  */
-function removeNewFilesOfLoadsBefore(started: number, directory: string, name: string): void {
+function isOfEndedProcess(load: string): boolean {
+  const [, pid, host] = /^\d+-(\d+)-(\w+)-/.exec(load) ?? []
+  if (pid === undefined || host !== HOST) return false
+  try {
+    // The signal 0 only checks whether the process exists.
+    process.kill(Number(pid), 0)
+    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH"
+  }
+}
+
+/** Removes the files of the loads for which `isOld` returns `true`. The argument of `isOld` is the part of the name of the file for the load. */
+function removeNewFiles(directory: string, name: string, isOld: (load: string) => boolean): void {
   const prefix = `${name}.`
   for (const file of readdirSync(directory)) {
     if (!file.startsWith(prefix)) continue
     const [, load] = /^([^.]+)\.tmp(?:\.wal|\.tmp)?$/.exec(file.slice(prefix.length)) ?? []
-    if (load !== undefined && Number(/^\d+(?=-)/.exec(load)?.[0] ?? 0) < started) {
-      rmSync(join(directory, file), { recursive: true, force: true })
-    }
+    if (load !== undefined && isOld(load)) rmSync(join(directory, file), { recursive: true, force: true })
   }
 }
 

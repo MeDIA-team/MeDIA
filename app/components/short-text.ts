@@ -7,8 +7,8 @@ export const END_WIDTH = 22
 /** The mark between the start and the end of a long text. */
 const MARK = "…"
 
-/** The characters that are as wide as two half-width characters: Chinese, Japanese, and Korean characters, full-width letters, and pictures. */
-const WIDE = /^[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u
+/** The characters that are as wide as two half-width characters: Chinese, Japanese, and Korean characters, full-width letters, and pictures, and a half-width Katakana character together with its half-width sound mark. */
+const WIDE = /^[\uFF66-\uFF9D][\uFF9E\uFF9F]|^[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u
 
 // A character that a person sees can have more than one code point, for example a Japanese letter with a separate voiced sound mark in the name of a file.
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" })
@@ -40,8 +40,8 @@ function fitting(list: readonly string[], width: number): string[] {
 export function shortText(value: string): string {
   // Every character has at least one unit of a text, so a text with a few units is not long, also if each character is wide.
   if (value.length * 2 <= WHOLE_WIDTH) return value
+  if (textWidth(value) <= WHOLE_WIDTH) return value
   const list = Array.from(characters.segment(value), ({ segment }) => segment)
-  if (fitting(list, WHOLE_WIDTH).length === list.length) return value
   const start = fitting(list, WHOLE_WIDTH - END_WIDTH - MARK.length)
   const end = fitting(list.toReversed(), END_WIDTH).toReversed()
   return start.join("") + MARK + end.join("")

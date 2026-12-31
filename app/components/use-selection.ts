@@ -42,11 +42,11 @@ export interface Selection extends StoredSelection {
   notMatching: number
   /** Whether `notMatching` is the number for the selected rows of now. If not, then the view asks for the result again. */
   counted: boolean
-  /** Why the last change did not happen, or `null` after a change that happened. */
+  /** Why the last change did not happen, or `null` after a change that happened. A failure of the web server also ends with the next result. */
   problem: SelectionProblem | null
   /** Whether the view waits for the ids of the matching rows. */
   selectingAll: boolean
-  /** Whether `undo` returns to the selected rows from before "Select all" or "Clear the selection". */
+  /** Whether `undo` returns to the selected rows from before "Select all" or "Clear selection". */
   canUndo: boolean
   /** Changes the rows of a checkbox: one row, or the rows of the page. */
   press: (rows: readonly string[]) => void
@@ -66,8 +66,8 @@ export interface Selection extends StoredSelection {
  *
  * Only the web server knows which selected rows do not match the conditions. A checkbox
  * of the table and "Select all" change only rows that match, so their changes keep the
- * number of the other rows, and "Clear" leaves no row. After another change, for example
- * "Undo" or a change in another tab, the number is not known, and `counted` is false.
+ * number of the other rows, and "Clear selection" leaves no row. After another change, for
+ * example "Undo" or a change in another tab, the number is not known, and `counted` is false.
  *
  * @param requestMatchingIds Asks the web server for the ids of all rows that match the conditions of the view.
  * @param result The number of the selected rows that do not match, from the result on the page.
@@ -83,7 +83,11 @@ export function useSelection(view: View, requestMatchingIds: (signal: AbortSigna
   if (undone !== null && undone.after !== stored.text) setUndone(null)
   // The number of the result, with the text of the storage after each change that keeps the number.
   const [known, setKnown] = useState(result)
-  if (known.of !== result.of) setKnown(result)
+  if (known.of !== result.of) {
+    setKnown(result)
+    // The rows that the web server did not return are the rows of the result from before.
+    if (problem === "failed") setProblem(null)
+  }
 
   const request = useRef<AbortController | null>(null)
   useEffect(() => () => {
@@ -103,7 +107,8 @@ export function useSelection(view: View, requestMatchingIds: (signal: AbortSigna
     const after = selectedText(ids)
     const done = browserTexts.write(key, after)
     setProblem(done ? null : "refused")
-    setUndone(done && many && after !== before ? { before, after } : null)
+    // After a press that changes no selected row, a person can still undo the change from before.
+    if (done && after !== before) setUndone(many ? { before, after } : null)
     if (done) setKnown((now) => (now.of === result.of && now.text === before ? { ...now, text: after } : now))
     return done
   }

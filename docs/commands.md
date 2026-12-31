@@ -33,6 +33,7 @@ The load follows these rules:
 
 - The command replaces all data. A data entry that is not in the entry file does not stay in the app. Therefore, always load the complete entry file. If you load the same two files again, then the data of the app do not change.
 - If a step fails, then the current database file does not change, and the web server continues to show the current data.
+- While the command runs, the directory `data/` also has files with names that start with `media.duckdb.` and have `.tmp`. If the operating system stops the command, then these files stay, and the next `data:load` command removes the files.
 - After step 3, the web server uses the new database file. You do not restart the `app` container.
 - Run one `data:load` command at a time. If two `data:load` commands run at the same time, then one command decides the data of the app, and the other command can fail. The database file never has a mix of the data of the two commands.
 

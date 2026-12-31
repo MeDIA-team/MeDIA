@@ -149,6 +149,8 @@ test("the button in the line of the selected rows saves a file with every select
     page.waitForRequest((one) => new URL(one.url()).pathname === "/tsv/patients"),
     saved(page, button),
   ])
+  // The name tells the file from a file with every matching patient.
+  expect(download.suggestedFilename()).toMatch(/^MeDIA_patients_selected_[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}\.tsv$/)
   const text = await textOf(download)
   expect(text).toBe(expectedTsv(CONFIG, SAMPLES, "patients", MALE, selected, FIRST_OF_PATIENTS, { by: { kind: "matchingSamples" }, descending: true }))
   // The first line, and one line for each selected patient of the data.
@@ -227,6 +229,26 @@ test("the line of the selected rows has the button only with a selected row", as
 
   await selectionBar(page, "patients").getByRole("button", { name: "Clear selection" }).click()
   await expect(exportButton(page, "selected")).toHaveCount(0)
+})
+
+test("the text about an export of the selected rows without a file leaves with the last selected row", async ({ page }) => {
+  await page.route((url) => url.pathname === "/tsv/patients", async (route) => {
+    await route.fulfill({ status: 500, contentType: "text/plain", body: "Unexpected Server Error" })
+  })
+  const [first = ""] = expectedMatchingIds(SAMPLES, "patients", conditions())
+  await openScreen(page, "/patients")
+  const bar = selectionBar(page, "patients")
+  await rowBox(page, "patients", first).click()
+  await exportButton(page, "selected").click()
+  await expect(bar.getByRole("alert")).toHaveText(PROBLEM)
+
+  await bar.getByRole("button", { name: "Clear selection" }).click()
+  await expect(exportButton(page, "selected")).toHaveCount(0)
+  await expect(bar.getByRole("alert")).toHaveCount(0)
+  // The text belongs to the press from before, and does not come back with the button.
+  await rowBox(page, "patients", first).click()
+  await expect(exportButton(page, "selected")).toBeVisible()
+  await expect(bar.getByRole("alert")).toHaveCount(0)
 })
 
 test("a view without a column cannot export, and tells why", async ({ page }) => {
@@ -309,8 +331,9 @@ test("the view tells if the web server answers without a file, the page stays, a
   const download = await saved(page, exportButton(page, "matching"))
   await expect(page.getByRole("alert")).toHaveCount(0)
   expect((await textOf(download)).startsWith("\uFEFF")).toBe(true)
-  // The frame keeps the answer from before, which is not an answer to this request.
-  expect(await frame.evaluate((frame: HTMLIFrameElement) => frame.contentWindow?.location.pathname)).toBe("/tsv/samples")
+  // The answer from before is not in the frame any more.
+  expect(await loadEmptyFrame()).toBe("about:blank")
+  await expect(page.getByRole("alert")).toHaveCount(0)
 
   answer = "no answer"
   await exportButton(page, "matching").click()
@@ -336,12 +359,15 @@ test("a view does not tell a problem with the export of the other view", async (
     answered = true
   })
   await openScreen(page, "/patients")
+  await page.locator("iframe[name=tsv-export-patients-matching]").evaluate((frame) => {
+    frame.setAttribute("data-first", "")
+  })
   await exportButton(page, "matching").click()
   await viewLink(page, "Samples").click()
   await expect(viewLink(page, "Samples")).toHaveAttribute("aria-current", "page")
   await expect.poll(() => answered).toBe(true)
-  // The answer reaches the frame of the page a short time after the route answers.
-  await expect.poll(() => page.locator("iframe[name=tsv-export-patients-matching]").evaluate((frame: HTMLIFrameElement) => frame.contentWindow?.location.pathname)).toBe("/tsv/patients")
+  // The answer reaches the frame of the page a short time after the route answers, and a new frame then takes the place of the frame.
+  await expect(page.locator("iframe[data-first]")).toHaveCount(0)
   await page.waitForTimeout(300)
   await expect(page.getByRole("alert")).toHaveCount(0)
 })
@@ -389,6 +415,64 @@ test("an export that starts before a move to the other view saves its file", asy
   expect(file.suggestedFilename()).toMatch(/^MeDIA_patients_/)
   expect(await textOf(file)).toBe(expectedTsv(CONFIG, SAMPLES, "patients", MALE, null, FIRST_OF_PATIENTS, null))
   await expect(page.getByRole("alert")).toHaveCount(0)
+})
+
+test("an export without a file is not a step of the history, so the step back of the browser opens the conditions from before and sends no request for an export", async ({ page }) => {
+  let requests = 0
+  await page.route((url) => url.pathname === "/tsv/patients", async (route) => {
+    requests += 1
+    await route.fulfill({ status: 500, contentType: "text/plain", body: "Unexpected Server Error" })
+  })
+  await openScreen(page, "/patients")
+  await condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true }).click()
+  await expect(page).toHaveURL(/\/patients\?v\.sex=Male$/)
+  const steps = await page.evaluate(() => window.history.length)
+  for (const time of [1, 2, 3]) {
+    await exportButton(page, "matching").click()
+    await expect.poll(() => requests).toBe(time)
+    await expect(page.getByRole("alert")).toHaveText(PROBLEM)
+    // The text of the export before leaves at the press, and the answer comes a short time after the press.
+    await page.waitForTimeout(300)
+    await expect(page.getByRole("alert")).toHaveText(PROBLEM)
+  }
+  expect(await page.evaluate(() => window.history.length)).toBe(steps)
+
+  await page.evaluate(() => {
+    window.history.back()
+  })
+  await expect(page).toHaveURL(/\/patients$/)
+  expect(requests).toBe(3)
+})
+
+test("an export that waits for the web server saves its file, also if the other export of the view gets no file two times during the wait", async ({ page }) => {
+  const [first = ""] = expectedMatchingIds(SAMPLES, "patients", conditions())
+  let waiting = 0
+  let failed = 0
+  await page.route((url) => url.pathname === "/tsv/patients", async (route) => {
+    if ((sentBody(route.request()) as { rows: string[] | null }).rows === null) {
+      waiting += 1
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      // The browser can end the request during the wait.
+      await route.continue().catch(() => undefined)
+      waiting -= 1
+      return
+    }
+    failed += 1
+    await route.fulfill({ status: 500, contentType: "text/plain", body: "Unexpected Server Error" })
+  })
+  await openScreen(page, "/patients")
+  await rowBox(page, "patients", first).click()
+  const download = page.waitForEvent("download")
+  await exportButton(page, "matching").click()
+  await expect.poll(() => waiting).toBe(1)
+  for (const time of [1, 2]) {
+    await exportButton(page, "selected").click()
+    await expect.poll(() => failed).toBe(time)
+    await expect(page.getByRole("alert")).toHaveText(PROBLEM)
+  }
+  // The web server did not answer the first request yet.
+  expect(waiting).toBe(1)
+  expect(await textOf(await download)).toBe(expectedTsv(CONFIG, SAMPLES, "patients", conditions(), null, FIRST_OF_PATIENTS, null))
 })
 
 test("the address of the export answers with a file to save, and answers a request with a problem with the status of the problem", async ({ page }) => {

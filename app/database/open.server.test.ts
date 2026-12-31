@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { DuckDBInstance } from "@duckdb/node-api"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { exampleConfig } from "../data-files/_config"
 
@@ -13,7 +13,6 @@ import { openFiles as openFilesIn } from "./_database"
 import { loadFiles } from "./load.server"
 import { databaseFile, type Database, type DatabaseFile, type Opened } from "./open.server"
 import { DATABASE_FORMAT } from "./schema"
-import { usableMemory } from "./settings.server"
 
 const ROOT = join(import.meta.dirname, "..", "..")
 
@@ -267,10 +266,12 @@ describe("databaseFile", () => {
     }
   })
 
-  it("limits the memory of DuckDB to 40% of the memory that the process can use", async () => {
+  it("limits the memory of DuckDB to 40% of the memory of the container", async () => {
     await load(["S1"])
+    // A container with 1 GiB.
+    const memory = vi.spyOn(process, "constrainedMemory").mockReturnValue(2 ** 30)
     const setting = "SELECT current_setting('memory_limit') AS memory"
-    const limited = await DuckDBInstance.create(":memory:", { memory_limit: `${Math.floor(usableMemory() * 0.4 / 2 ** 20)}MiB` })
+    const limited = await DuckDBInstance.create(":memory:", { memory_limit: "409MiB" })
     const connection = await limited.connect()
     const { database, release } = ready(await file.open())
     try {
@@ -280,6 +281,7 @@ describe("databaseFile", () => {
       release()
       connection.closeSync()
       limited.closeSync()
+      memory.mockRestore()
     }
   })
 })

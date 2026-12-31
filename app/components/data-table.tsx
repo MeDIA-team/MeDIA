@@ -8,7 +8,7 @@ import { selectionState } from "~/search/selection"
 import type { UrlState } from "~/search/state"
 import type { ViewResult } from "~/search/view.server"
 
-import { MORE } from "./button"
+import { MoreButton } from "./button"
 import { CheckButton } from "./check-button"
 import { CopyValue } from "./copy-value"
 import { Icon } from "./icon"
@@ -22,6 +22,10 @@ const SHOWN_VALUES = 3
 /** The names of the two marks of a data availability cell. */
 export const AVAILABLE = "Available"
 export const NOT_AVAILABLE = "Not available"
+
+/** The classes of the two marks of a data availability cell, which the Columns pane also explains: a filled circle and an empty circle. */
+export const AVAILABLE_MARK = "inline-block size-3 rounded-full bg-view"
+export const NOT_AVAILABLE_MARK = "inline-block size-3 rounded-full border-[1.5px] border-gray-400 bg-white"
 
 /** The sort key of the number of matching samples of a patient. */
 export const MATCHING_SAMPLES: SortKey = { kind: "matchingSamples" }
@@ -73,18 +77,13 @@ function OtherValues({ values, startOnly }: { values: readonly string[], startOn
   return (
     <>
       {open && values.map((value, index) => <Text key={index} value={value} startOnly={startOnly} />)}
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => {
+      <MoreButton
+        open={open}
+        more={values.length}
+        onPress={() => {
           setOpen(!open)
         }}
-        className={MORE}
-      >
-        {open ? "Show less" : `${String(values.length)} more`}
-        {/* The arrow of an open list points back to the place where the list was cut. */}
-        <Icon name="chevron-right" className={`transition-transform duration-150 ${open ? "-rotate-90" : ""}`} />
-      </button>
+      />
     </>
   )
 }
@@ -105,8 +104,8 @@ function OtherValues({ values, startOnly }: { values: readonly string[], startOn
 export function CellContent({ cell, type, startOnly = false }: { cell: Cell, type: FieldType, startOnly?: boolean }) {
   if (typeof cell === "boolean") {
     return cell
-      ? <span className="inline-block size-3 rounded-full bg-view align-[-2px]" role="img" aria-label={AVAILABLE} title={AVAILABLE} />
-      : <span className="inline-block size-3 rounded-full border-[1.5px] border-gray-400 bg-white align-[-2px]" role="img" aria-label={NOT_AVAILABLE} title={NOT_AVAILABLE} />
+      ? <span className={`${AVAILABLE_MARK} align-[-2px]`} role="img" aria-label={AVAILABLE} title={AVAILABLE} />
+      : <span className={`${NOT_AVAILABLE_MARK} align-[-2px]`} role="img" aria-label={NOT_AVAILABLE} title={NOT_AVAILABLE} />
   }
   if (cell.length === 0) return <NoValue />
   const values = cell.map(String)

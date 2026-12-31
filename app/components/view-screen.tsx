@@ -147,6 +147,8 @@ function Result({ data, result, state, patientsText, selectedText }: { data: Rea
   useEffect(() => onTsvProblem((failedView, rows) => {
     if (failedView === view) setExportFailed(rows)
   }), [view])
+  // The button of the selected rows leaves the view with the last selected row, and its problem leaves with the button.
+  if (exportFailed === "selected" && selection.ids.size === 0) setExportFailed(null)
   const exportOf = (rows: TsvRows): ReactNode => {
     return (
       <ExportTsv
@@ -270,9 +272,10 @@ function SkipButton({ to, children }: { to: string, children: ReactNode }) {
  * The frame has the height of the window, and the bar stays at the top. A content that
  * is higher than its place scrolls below the bar.
  *
+ * @param failed Whether the view failed, and shows no result.
  * @param skips Whether the frame starts with the buttons that move the focus to the table and to the Columns pane. Only a view with a result has these two parts.
  */
-function Frame({ view, hrefs, busy, skips = false, children }: { view: View, hrefs: Record<View, string>, busy: boolean, skips?: boolean, children: ReactNode }) {
+function Frame({ view, hrefs, busy, failed = false, skips = false, children }: { view: View, hrefs: Record<View, string>, busy: boolean, failed?: boolean, skips?: boolean, children: ReactNode }) {
   return (
     <div data-view={view} className="relative flex h-dvh flex-col bg-gray-100 text-fs-body text-gray-800">
       {skips && (
@@ -281,7 +284,7 @@ function Frame({ view, hrefs, busy, skips = false, children }: { view: View, hre
           <SkipButton to={COLUMNS_ID}>Skip to the Columns pane</SkipButton>
         </>
       )}
-      <TopBar view={view} hrefs={hrefs} />
+      <TopBar view={view} hrefs={hrefs} failed={failed} />
       <main className="group/view min-h-0 flex-1 overflow-y-auto p-3" aria-busy={busy}>
         {children}
       </main>
@@ -343,7 +346,7 @@ export function ViewFailed({ view, error }: { view: View, error: unknown }) {
   const { revalidate, state } = useRevalidator()
   const longUrl = error instanceof ResponseError && error.status === 431
   return (
-    <Frame view={view} hrefs={{ patients: `/patients${search}`, samples: `/samples${search}` }} busy={state === "loading"}>
+    <Frame view={view} hrefs={{ patients: `/patients${search}`, samples: `/samples${search}` }} busy={state === "loading"} failed>
       <Notice title="The view failed to load.">
         {longUrl
           ? (

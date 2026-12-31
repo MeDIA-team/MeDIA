@@ -4,11 +4,12 @@ import { describe, expect, it } from "vitest"
 import { ButtonLink } from "./button"
 import { pressWithSpace } from "./keys"
 
-/** The calls that the handler of a key makes for a key on a link. */
-function callsFor(key: string): string[] {
+/** The calls that the handler of a key makes for a key on a link. A key that a person holds sends the event again as a repeat. */
+function callsFor(key: string, repeat = false): string[] {
   const calls: string[] = []
   pressWithSpace({
     key,
+    repeat,
     preventDefault: () => calls.push("preventDefault"),
     currentTarget: { click: () => calls.push("click") },
   } as unknown as KeyboardEvent<HTMLAnchorElement>)
@@ -18,6 +19,10 @@ function callsFor(key: string): string[] {
 describe("pressWithSpace", () => {
   it("presses the link after the Space key, and stops the scroll of the page", () => {
     expect(callsFor(" ")).toEqual(["preventDefault", "click"])
+  })
+
+  it("presses the link one time for a key that a person holds, and stops the scroll of the page for each repeat of the key", () => {
+    expect([callsFor(" "), callsFor(" ", true), callsFor(" ", true)]).toEqual([["preventDefault", "click"], ["preventDefault"], ["preventDefault"]])
   })
 
   it("leaves every other key to the browser, which follows a link after the Enter key itself", () => {

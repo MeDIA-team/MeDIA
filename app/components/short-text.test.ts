@@ -19,6 +19,15 @@ describe("textWidth", () => {
     expect(textWidth("か\u3099")).toBe(2)
     expect(textWidth("e\u0301")).toBe(1)
   })
+
+  it("counts a half-width Katakana character with a half-width sound mark as two half-width characters", () => {
+    // The mark has a place of its own in a half-width text, and no place of its own in "か\u3099".
+    expect(textWidth("ｶﾞ")).toBe(2)
+    expect(textWidth("ﾊﾟ")).toBe(2)
+    expect(textWidth("ﾞ")).toBe(1)
+    expect(shortText("ｶﾞ".repeat(20))).toBe("ｶﾞ".repeat(20))
+    expect(shortText("ｶﾞ".repeat(21))).toBe(`${"ｶﾞ".repeat(8)}…${"ｶﾞ".repeat(11)}`)
+  })
 })
 
 describe("shortText", () => {
@@ -47,20 +56,23 @@ describe("shortText", () => {
   })
 
   it("has, for every text, the whole text or its start and its end in the largest width", async () => {
-    const character = fc.oneof(fc.constantFrom("a", " ", "処", "\u3099", "\u{1F9EC}", "\u200D", "\n", "…"), fc.string({ unit: "binary", minLength: 1, maxLength: 1 }))
-    await fc.assert(fc.property(fc.array(character, { maxLength: 80 }).map((characters) => characters.join("")), (text) => {
+    const character = fc.oneof(fc.constantFrom("a", " ", "処", "\u3099", "ｶ", "ﾞ", "\u{1F9EC}", "\u200D", "\n", "…"), fc.string({ unit: "binary", minLength: 1, maxLength: 1 }))
+    // Without the size, fast-check creates at most 10 characters, and no text is long.
+    await fc.assert(fc.property(fc.array(character, { maxLength: 80, size: "max" }).map((characters) => characters.join("")), (text) => {
       const short = shortText(text)
       if (textWidth(text) <= WHOLE_WIDTH) {
         expect(short).toBe(text)
         return
       }
       expect(textWidth(short)).toBeLessThanOrEqual(WHOLE_WIDTH)
-      // A wide character can leave one half-width character free at the start and at the end.
-      expect(textWidth(short)).toBeGreaterThanOrEqual(WHOLE_WIDTH - 2)
       // The text can have the mark itself, so one of the marks of the short text is between the start and the end.
+      // A wide character can leave one half-width character free at the start and at the end. The widths of the start
+      // and the end are separate, because a separate mark at the start of the end becomes one character with the mark `…`.
       expect(Array.from(short.matchAll(/…/g), ({ index }) => index).some((at) => {
         const [start, end] = [short.slice(0, at), short.slice(at + 1)]
-        return text.startsWith(start) && text.endsWith(end) && textWidth(end) <= END_WIDTH && textWidth(end) >= END_WIDTH - 1
+        const startWidth = WHOLE_WIDTH - END_WIDTH - 1
+        return text.startsWith(start) && textWidth(start) <= startWidth && textWidth(start) >= startWidth - 1
+          && text.endsWith(end) && textWidth(end) <= END_WIDTH && textWidth(end) >= END_WIDTH - 1
       })).toBe(true)
     }), { numRuns: 500 })
   })

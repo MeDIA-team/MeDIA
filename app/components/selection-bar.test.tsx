@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { View } from "~/search/conditions"
 
 import { attributeOf, buttonsIn as renderedButtons, hrefOfLink, linksIn, reasonIn, render, seenIn, textOf } from "./_render"
-import { SelectionBar, noMatchText, notMatchingText, problemText, selectAllText, selectedCountText, type SelectionProblem } from "./selection-bar"
+import { SelectionBar, noMatchText, notMatchingText, problemText, selectedCountText, type SelectionProblem } from "./selection-bar"
 
 interface Shown {
   view?: View
@@ -57,14 +57,6 @@ describe("notMatchingText", () => {
     expect(notMatchingText(1)).toBe("(1 does not match the conditions)")
     expect(notMatchingText(3)).toBe("(3 do not match the conditions)")
     expect(notMatchingText(1234)).toBe("(1,234 do not match the conditions)")
-  })
-})
-
-describe("selectAllText", () => {
-  it("has the number of matching rows, so that a person sees how many rows the button stands for", () => {
-    expect(selectAllText(83)).toBe("Select all 83")
-    expect(selectAllText(1)).toBe("Select all 1")
-    expect(selectAllText(599985)).toBe("Select all 599,985")
   })
 })
 

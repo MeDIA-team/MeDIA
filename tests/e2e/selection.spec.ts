@@ -151,11 +151,6 @@ test("Select all adds every patient that matches the conditions, also of the oth
   await expect.poll(() => storedSelection(page, "patients")).toEqual([other, ...MALE_PATIENTS])
   await expect.poll(() => rowStates(page)).toEqual(Array.from({ length: 30 }, () => true))
   await expect(pageBox(page)).toHaveAttribute("aria-checked", "true")
-
-  // A second press changes nothing, so the view has nothing to undo.
-  await selectionBar(page, "patients").getByRole("button", { name: "Select all" }).click()
-  await expect(selectionBar(page, "patients").getByRole("button", { name: "Undo" })).toHaveCount(0)
-  await expectSelected(page, "patients", MALE_PATIENTS.length + 1, 1)
 })
 
 test("Select all selects every patient of the data, the Samples view shows the samples of all selected patients, and Select all selects every sample", async ({ page }) => {
@@ -243,6 +238,50 @@ test("Undo returns to the selected patients from before Select all and from befo
   await expect(viewLink(page, "Patients")).toHaveAttribute("aria-current", "page")
   await expectSelected(page, "patients", 0)
   await expect(undo).toHaveCount(0)
+})
+
+test("a second Select all that adds no patient keeps the offer of Undo, and Undo returns to the selected patients from before the first Select all", async ({ page }) => {
+  const [first = ""] = FIRST_PAGE
+  await openScreen(page, "/patients")
+  const bar = selectionBar(page, "patients")
+  const selectAll = bar.getByRole("button", { name: "Select all" })
+  const undo = bar.getByRole("button", { name: "Undo" })
+  await rowBox(page, "patients", first).click()
+  await selectAll.click()
+  await expectSelected(page, "patients", ALL_PATIENTS)
+  await expect(undo).toBeVisible()
+
+  await Promise.all([
+    page.waitForResponse((one) => new URL(one.url()).pathname === "/matching-ids/patients"),
+    selectAll.click(),
+  ])
+  await expect(selectAll).not.toHaveAttribute("aria-busy")
+  await expectSelected(page, "patients", ALL_PATIENTS)
+  await undo.click({ timeout: 2000 })
+  await expect.poll(() => storedSelection(page, "patients")).toEqual([first])
+})
+
+test("a change that the browser does not store keeps the offer of Undo", async ({ page }) => {
+  const [first = "", second = ""] = FIRST_PAGE
+  await openScreen(page, "/patients")
+  const bar = selectionBar(page, "patients")
+  const undo = bar.getByRole("button", { name: "Undo" })
+  await rowBox(page, "patients", first).click()
+  await bar.getByRole("button", { name: "Select all" }).click()
+  await expectSelected(page, "patients", ALL_PATIENTS)
+  // A full storage refuses the next write.
+  await page.evaluate(() => {
+    const write = Object.getOwnPropertyDescriptor(Storage.prototype, "setItem") ?? {}
+    Storage.prototype.setItem = () => {
+      Object.defineProperty(Storage.prototype, "setItem", write)
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError")
+    }
+  })
+  await rowBox(page, "patients", second).click()
+  await expect(bar.getByRole("alert")).toBeVisible()
+  await expectSelected(page, "patients", ALL_PATIENTS)
+  await undo.click({ timeout: 2000 })
+  await expect.poll(() => storedSelection(page, "patients")).toEqual([first])
 })
 
 test("the button of the Patients view opens the samples of the selected patients with the other conditions, and the Samples view shows the condition and removes the condition", async ({ page }) => {
@@ -573,6 +612,20 @@ test("Select all waits for the matching rows, keeps a change of the selected row
   await expect.poll(() => storedSelection(page, "patients")).toEqual([other])
 })
 
+test("the text about a Select all without the matching rows leaves after the view shows the result of other conditions", async ({ page }) => {
+  await page.route((url) => url.pathname === "/matching-ids/patients", async (route) => {
+    await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" })
+  })
+  await openScreen(page, "/patients")
+  const bar = selectionBar(page, "patients")
+  await bar.getByRole("button", { name: "Select all" }).click()
+  await expect(bar.getByRole("alert")).toHaveText("The web server did not return the matching patients, so the selection did not change. Reload the page.")
+
+  await condition(page, "Sex").getByRole("checkbox", { name: "Male", exact: true }).click()
+  await expectCounts(page, MALE)
+  await expect(bar.getByRole("alert")).toHaveCount(0)
+})
+
 test("the addresses of the values and of the matching rows answer a request with a problem with the status of the problem", async ({ page }) => {
   const post = (path: string, data: unknown) => page.request.post(path, { data })
 
@@ -628,6 +681,34 @@ test("Clear selection during the wait of Select all ends the wait, and the answe
   // Undo returns to the selected patients from before the press on "Clear selection".
   await bar.getByRole("button", { name: "Undo" }).click()
   await expect.poll(() => storedSelection(page, "patients")).toEqual([first])
+})
+
+test("Undo during the wait of Select all ends the wait, and the answer adds no row", async ({ page }) => {
+  let answered = 0
+  await page.route((url) => url.pathname === "/matching-ids/patients", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    // The view ends the request, so the route can have no request to continue.
+    await route.continue().catch(() => undefined)
+    answered += 1
+  })
+  const [first = ""] = ALL
+  await openScreen(page, "/patients")
+  const bar = selectionBar(page, "patients")
+  const selectAll = bar.getByRole("button", { name: "Select all" })
+  await rowBox(page, "patients", first).click()
+  await bar.getByRole("button", { name: "Clear selection" }).click()
+  await expectSelected(page, "patients", 0)
+
+  await selectAll.click()
+  await expect(selectAll).toHaveAttribute("aria-busy", "true")
+  await bar.getByRole("button", { name: "Undo" }).click()
+  await expectSelected(page, "patients", 1)
+  await expect(selectAll).not.toHaveAttribute("aria-busy")
+  await expect.poll(() => answered).toBe(1)
+  // An answer that adds the rows changes the storage a short time after the route continues.
+  await page.waitForTimeout(500)
+  expect(await storedSelection(page, "patients")).toEqual([first])
+  await expect(bar.getByRole("alert")).toHaveCount(0)
 })
 
 test("the line tells how many selected patients do not match the conditions, and follows a checkbox, Select all, and Clear selection without another request", async ({ page }) => {

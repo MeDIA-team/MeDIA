@@ -473,6 +473,25 @@ test("after the request for the result fails for the chosen columns, the view ha
   await expect.poll(() => storedColumns(page, SAMPLES_KEY)).toBeNull()
 })
 
+test("the button of the Patients view that failed returns to the default columns of the Patients view, and keeps the columns of the Samples view", async ({ page }) => {
+  let failing = true
+  await page.route((url) => url.pathname === "/result/patients", async (route) => {
+    if (failing) await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" })
+    else await route.continue()
+  })
+  await page.goto("/patients")
+  await storeColumns(page, "patients", ["f:sex"])
+  await storeColumns(page, "samples", ["f:age"])
+  await page.reload()
+  const reset = page.getByRole("button", { name: "Reset the columns" })
+  await expect(reset).toBeVisible()
+  failing = false
+  await reset.click()
+  await expectHeaders(page, ["Samples", ...headersOf(FIRST_OF_PATIENTS)])
+  expect(await storedColumns(page, "media.columns.patients")).toBeNull()
+  expect(await storedColumns(page, SAMPLES_KEY)).toBe(JSON.stringify(["f:age"]))
+})
+
 test("after a person chooses a column, the table scrolls to the right or to the left until the column is in sight", async ({ page }) => {
   await openScreen(page, "/samples")
   const scroller = tableScroller(page)
@@ -608,6 +627,32 @@ test("the input of the Columns pane keeps only the columns with the text in thei
   await expect(treeToggle(page, META, "Category B")).toHaveAttribute("aria-expanded", "false")
   await expect(columnsSection(page, "Fields").getByRole("checkbox")).toHaveCount(FIELDS.length)
   await expect(treeButton(page, META, "Open")).toHaveCount(1)
+})
+
+test("an item in an item is open or closed as before after a person removes the text of the input of the Columns pane", async ({ page }) => {
+  await openScreen(page, "/samples")
+  const input = columnsPane(page).getByRole("searchbox", { name: "Find a column", exact: true })
+  // A person opened an item in an item, and closed an item in an item after every item was open.
+  await treeToggle(page, META, "Category A").click()
+  await treeToggle(page, META, "Skin image").click()
+  await treeButton(page, AVAILABILITY, "Open").click()
+  await treeToggle(page, AVAILABILITY, "Child category D").click()
+
+  // No column of the two trees has the text.
+  await input.fill("AID")
+  await expect(columnsSection(page, META)).toBeHidden()
+  await expect(columnsSection(page, AVAILABILITY)).toBeHidden()
+  await input.fill("")
+  await expect(treeToggle(page, META, "Category A")).toHaveAttribute("aria-expanded", "true")
+  await expect(treeToggle(page, META, "Skin image")).toHaveAttribute("aria-expanded", "true")
+  await expect(treeToggle(page, AVAILABILITY, "Child category D")).toHaveAttribute("aria-expanded", "false")
+
+  // The text is only in the name of the outer item, so the outer item is closed for the text.
+  await input.fill("category a")
+  await expect(treeToggle(page, META, "Category A")).toHaveAttribute("aria-expanded", "false")
+  await expect(treeToggle(page, META, "Skin image")).toHaveCount(0)
+  await input.fill("")
+  await expect(treeToggle(page, META, "Skin image")).toHaveAttribute("aria-expanded", "true")
 })
 
 test("while a person finds a column, the checkbox of a group changes only the columns in the list, and the input stays in sight", async ({ page }) => {

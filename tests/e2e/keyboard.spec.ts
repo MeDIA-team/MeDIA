@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { ALL_PATIENTS, ALL_SAMPLES, count } from "./_data"
-import { chip, columnsPane, condition, currentPage, openScreen, pageLink, selectionBar, viewLink } from "./_screen"
+import { chip, columnsPane, condition, currentPage, openScreen, pageLink, queryOf, selectionBar, viewLink } from "./_screen"
 
 /** The name of the control with the focus, or its text for a control without a name. The empty text tells that no control has the focus. */
 function focused(page: Page): Promise<string> {
@@ -10,11 +10,6 @@ function focused(page: Page): Promise<string> {
     if (element === null || element === document.body) return ""
     return element.getAttribute("aria-label") ?? element.textContent.trim()
   })
-}
-
-/** The query of the URL of the page. */
-function queryOf(page: Page): string {
-  return decodeURIComponent(new URL(page.url()).search)
 }
 
 test("the first two stops of the Tab key are the buttons that move the focus to the table and to the Columns pane", async ({ page }) => {
@@ -114,6 +109,31 @@ test("after a move to the other view, the link of the open view has the focus", 
   await expect(viewLink(page, "Samples")).toHaveAttribute("aria-current", "page")
 })
 
+for (const name of ["Try again", "Reset the columns"]) {
+  test(`after a press on "${name}" shows the result of a view that failed, the link of the open view has the focus`, async ({ page }) => {
+    let failing = true
+    await page.route((url) => url.pathname === "/result/patients", async (route) => {
+      if (failing) await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" })
+      else await route.continue()
+    })
+    await page.goto("/patients")
+    const button = page.getByRole("button", { name })
+    await expect(button).toBeVisible()
+    // The view had no control with the focus before the failure.
+    expect(await focused(page)).toBe("")
+    // The button keeps the focus while the view fails again.
+    await button.focus()
+    await Promise.all([page.waitForResponse((one) => new URL(one.url()).pathname === "/result/patients"), page.keyboard.press("Enter")])
+    await expect(page.locator("main")).toHaveAttribute("aria-busy", "false")
+    await expect(button).toBeFocused()
+
+    failing = false
+    await page.keyboard.press("Enter")
+    await expect(page.locator("tbody tr")).toHaveCount(30)
+    await expect(viewLink(page, "Patients")).toBeFocused()
+  })
+}
+
 test("the Space key presses a link with the look of a button, and the view does not scroll", async ({ page }) => {
   await openScreen(page, "/samples?v.sex=Male")
   await pageLink(page, "next").focus()
@@ -125,6 +145,18 @@ test("the Space key presses a link with the look of a button, and the view does 
   await chip(page, "Sex").focus()
   await page.keyboard.press("Space")
   await expect.poll(() => queryOf(page)).toBe("")
+})
+
+test("a person who holds the Space key on a chip removes only the condition of the chip", async ({ page }) => {
+  await openScreen(page, "/samples?v.sex=Male&min.age=20&min.samplingDate=2020-01-01")
+  await chip(page, "Sex").focus()
+  // The second press of a key that is down is a repeat of the key.
+  await page.keyboard.down("Space")
+  await expect.poll(() => focused(page)).toBe("Clear all")
+  for (let repeat = 0; repeat < 3; repeat += 1) await page.keyboard.down("Space")
+  await page.keyboard.up("Space")
+  await page.waitForTimeout(500)
+  expect(queryOf(page)).toBe("?min.age=20&min.samplingDate=2020-01-01")
 })
 
 test("the arrow keys move the mode of the condition on data types, and the modes are one stop of the Tab key", async ({ page }) => {
@@ -150,6 +182,25 @@ test("the arrow keys move the mode of the condition on data types, and the modes
   expect(await modes.evaluateAll((radios) => radios.some((radio) => radio === document.activeElement))).toBe(false)
   // The text below the modes tells the mode of the condition.
   await expect(condition(page, "Data type").getByText("One sample has all selected data types.", { exact: true })).toBeVisible()
+})
+
+test("an arrow key with the Alt, Control, or Meta key does not move the mode of the condition on data types, and stays a key of the browser", async ({ page }) => {
+  await openScreen(page, "/samples?mode=any")
+  const any = condition(page, "Data type").getByRole("radio", { name: "Any" })
+  await any.focus()
+  await page.evaluate(() => {
+    window.addEventListener("keydown", (event) => {
+      document.documentElement.dataset.prevented = String(event.defaultPrevented)
+    })
+  })
+  for (const key of ["Alt", "Control", "Meta"]) {
+    await page.keyboard.press(`${key}+ArrowLeft`)
+    await page.waitForTimeout(300)
+    expect(queryOf(page), key).toBe("?mode=any")
+    await expect(any, key).toBeFocused()
+    // The browser gets the key, for example to go back.
+    await expect(page.locator("html"), key).toHaveAttribute("data-prevented", "false")
+  }
 })
 
 /**

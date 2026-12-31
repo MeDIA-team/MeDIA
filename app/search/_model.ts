@@ -259,13 +259,14 @@ function isNumber(text: string): boolean {
  * The text of a cell of the TSV, or of a name in the first line.
  *
  * - Each tab character, line feed, and carriage return is one space.
- * - A text that a spreadsheet program reads as a formula has `'` at the start. A number,
+ * - A text that a spreadsheet program reads as a formula has `'` at the start. Such a
+ *   program does not read the character U+0000 and the white space before `=`. A number,
  *   and numbers that are joined with `, `, are not formulas.
  * - A text with a quotation mark is in quotation marks, with each quotation mark two times.
  */
 function tsvText(text: string): string {
   const line = Array.from(text, (character) => (["\t", "\n", "\r"].includes(character) ? " " : character)).join("")
-  const first = line.trimStart().charAt(0)
+  const first = line.replaceAll("\u0000", "").trimStart().charAt(0)
   const formula = first !== "" && "=+-@\uFF1D\uFF0B\uFF0D\uFF20".includes(first) && !line.split(", ").every(isNumber)
   const safe = formula ? `'${line}` : line
   return safe.includes("\"") ? `"${safe.split("\"").join("\"\"")}"` : safe

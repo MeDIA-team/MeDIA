@@ -97,7 +97,7 @@ The Patients view always shows the number of matching samples of each patient. Y
 
 The `patientId` column of the Patients view and the `sampleId` column of the Samples view stay in sight while you scroll the table to the right, so that you see which patient or which sample a row is.
 
-To find a column, enter text in the list of the columns. The list then has only the columns whose name, or whose data type or group of data types, contains the text. The search does not compare the case of the letters `A` to `Z`. While the list has only these columns, the checkbox of a data type or of a group changes only the columns in the list.
+To find a column, enter text in the Columns pane. The pane then has only the columns whose name, or whose data type or group of data types, contains the text. The search does not compare the case of the letters `A` to `Z`. While the pane has only these columns, the checkbox of a data type or of a group changes only the columns in the pane.
 
 You sort the rows by one column, in ascending order or in descending order. In the Patients view, you can also sort the rows by the number of matching samples. The default order is `patientId` in the Patients view, and `patientId` and then `sampleId` in the Samples view. The table shows the rows in pages.
 
@@ -141,6 +141,6 @@ The browser asks for the TSV with a form, and the browser saves the response as 
 - If a cell has no value, then the cell is empty.
 - If a cell has more than one value, then the cell has each different value one time, in ascending order, joined with `, `.
 - The web server replaces each tab character, each line feed, and each carriage return in a cell with one space. Therefore, one line of the file is one row, and a tab character always starts a new column. Quotation marks around the cell are not enough, because a program that only splits the file at these characters does not read quotation marks.
-- If a cell starts with `=`, `+`, `-`, or `@`, or with the full-width form of one of these characters, also after white space, then the web server puts `'` before the cell. Without the `'`, a spreadsheet program can run the cell as a formula. A cell that is a number, or numbers joined with `, `, does not change, because a program that reads the file needs the numbers.
+- If a cell starts with `=`, `+`, `-`, or `@`, or with the full-width form of one of these characters, also after white space or the character U+0000, then the web server puts `'` before the cell. Without the `'`, a spreadsheet program can run the cell as a formula. A cell that is a number, or numbers joined with `, `, does not change, because a program that reads the file needs the numbers.
 - If a cell has a quotation mark (`"`), then the web server puts the cell in quotation marks, and writes each quotation mark of the cell two times. Without this rule, many programs read a quotation mark as the start of a cell with more than one line, and rows disappear.
 - The web server applies the last three rules in this order, also to the first line.

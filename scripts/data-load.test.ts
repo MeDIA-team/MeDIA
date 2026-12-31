@@ -1,6 +1,7 @@
-import { execFile, spawn } from "node:child_process"
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -43,6 +44,23 @@ function run(args: string[], before = ""): Promise<{ status: number, stdout: str
   })
 }
 
+/**
+ * Starts the script with a named pipe as the entry file, and returns after the script
+ * created its new database file. The script waits until a process writes to the pipe.
+ */
+async function startWaiting(): Promise<ChildProcess> {
+  execFileSync("mkfifo", [join(dir, "pipe.jsonl")])
+  // The process that runs the script is this process, and not a child process as with the command tsx.
+  const child = spawn("node", ["--import", import.meta.resolve("tsx"), join(ROOT, "scripts/data-load.ts"), "config.json", "pipe.jsonl"], { cwd: dir, stdio: "ignore" })
+  while (newFiles().length === 0) await new Promise((resolve) => setTimeout(resolve, 5))
+  return child
+}
+
+/** The files of the loads that did not finish. */
+function newFiles(): string[] {
+  return existsSync(join(dir, "data")) ? readdirSync(join(dir, "data")).filter((name) => name.includes(".tmp")) : []
+}
+
 describe("the data:load script", () => {
   it("is the script that npm run data:load runs", () => {
     const scripts = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts
@@ -73,6 +91,32 @@ describe("the data:load script", () => {
     expect(result.status).toBe(1)
     expect(result.stdout.split("\n").slice(-3)).toEqual(["3 errors in data.jsonl.", "The command did not change data/media.duckdb.", ""])
     expect(existsSync(join(dir, "data/media.duckdb"))).toBe(false)
+  })
+
+  it("removes the files that a load left when the operating system stopped the load, also if the entry file has an error", async () => {
+    const stopped = await startWaiting()
+    stopped.kill("SIGKILL")
+    await once(stopped, "close")
+    expect(newFiles()).not.toEqual([])
+
+    writeFileSync(join(dir, "data.jsonl"), "{}\n")
+    expect((await run(["config.json", "data.jsonl"])).status).toBe(1)
+    expect(newFiles()).toEqual([])
+  })
+
+  it("keeps the files of a load that runs in another process if the entry file has an error", async () => {
+    const other = await startWaiting()
+    const files = newFiles()
+    writeFileSync(join(dir, "data.jsonl"), "{}\n")
+    expect((await run(["config.json", "data.jsonl"])).status).toBe(1)
+    expect(newFiles()).toEqual(files)
+
+    const close = once(other, "close")
+    await writeFile(join(dir, "pipe.jsonl"), ENTRIES.map((entry) => JSON.stringify(entry) + "\n").join(""))
+    await close
+    expect(other.exitCode).toBe(0)
+    expect(await readDatabase(join(dir, "data/media.duckdb"))).toEqual(expectedContent(exampleConfig(), ENTRIES, 1))
+    expect(newFiles()).toEqual([])
   })
 
   it("ends with the status 0 and writes nothing to the standard error if the output closes after the script replaced the database file", async () => {

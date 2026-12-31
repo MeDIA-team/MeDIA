@@ -8,7 +8,7 @@ import { Button } from "./button"
 import { CheckButton } from "./check-button"
 import { FIRST_LINE } from "./check-mark"
 import { formatCount } from "./counts"
-import { AVAILABLE, NOT_AVAILABLE } from "./data-table"
+import { AVAILABLE, AVAILABLE_MARK, NOT_AVAILABLE, NOT_AVAILABLE_MARK } from "./data-table"
 import { FindInput } from "./find-input"
 import { findsText, foundColumns, hasFoundBelow, type Finds } from "./found-columns"
 import { EMPTY_TEXT, availabilityLabel, labelOf } from "./labels"
@@ -20,7 +20,7 @@ import { TreeItems, useTreeButtons, useTreeOpen } from "./tree-open"
 const META_FIELDS = "Meta fields"
 
 /** The text that tells why the columns did not change, and what a person does next. */
-export const COLUMNS_REFUSED_TEXT = "The browser did not store the columns, so the columns did not change. Allow this site to store data in the browser, or choose fewer columns."
+const COLUMNS_REFUSED_TEXT = "The browser did not store the columns, so the columns did not change. Allow this site to store data in the browser, or choose fewer columns."
 
 /** The classes of the place of the mark of an item of a tree, at the start of a line. The mark is at the height of the first line of the name of the item. */
 const MARK_PLACE = `${FIRST_LINE} w-4 justify-center`
@@ -61,8 +61,9 @@ interface Tree {
  * count counts these columns, and the checkbox changes these columns. A press then never
  * changes a column that the person does not see. The item opens for a text below the
  * item, and a person can still open and close the item. An item without a column in the
- * list is hidden and stays in the page, so that the item is open or closed as before
- * after the person removes the text.
+ * list is hidden and stays in the page, and so do the items below an item that was open
+ * before the text, so that every item is open or closed as before after the person
+ * removes the text.
  *
  * @param node The item of the config file.
  * @param kind The tree of the item.
@@ -101,7 +102,7 @@ function Parent({ node, kind, keeps, name, tree, children }: { node: DataTypeNod
         <span onClick={toggle} className="min-w-0 flex-1 cursor-pointer rounded-sm [overflow-wrap:anywhere] transition-colors duration-150 hover:bg-view-tint active:bg-view-line">{label}</span>
         <span className={`flex-none text-fs-tiny leading-5 tabular-nums ${state === "off" ? "text-gray-500" : "font-semibold text-gray-800"}`}>{`${String(shownCount(tree.chosen, columns))} of ${String(columns.length)}`}</span>
       </div>
-      {open && <ul className="pl-5.5">{children}</ul>}
+      {(open || openBefore) && <ul hidden={!open} className="pl-5.5">{children}</ul>}
     </li>
   )
 }
@@ -261,11 +262,11 @@ export function ColumnsPane({ id, view, config, metaFields, chosen, refused, onC
         <PaneSection label={tree.availability} action={hasAvailabilityGroup && finds === null ? availabilityTree.buttons : undefined} hidden={availabilityFound === 0}>
           <p className="mb-1 flex flex-wrap items-center gap-x-3 text-fs-tiny text-gray-500">
             <span className="inline-flex items-center gap-1">
-              <span aria-hidden="true" className="inline-block size-3 rounded-full bg-view" />
+              <span aria-hidden="true" className={AVAILABLE_MARK} />
               {AVAILABLE}
             </span>
             <span className="inline-flex items-center gap-1">
-              <span aria-hidden="true" className="inline-block size-3 rounded-full border-[1.5px] border-gray-400 bg-white" />
+              <span aria-hidden="true" className={NOT_AVAILABLE_MARK} />
               {NOT_AVAILABLE}
             </span>
           </p>

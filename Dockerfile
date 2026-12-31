@@ -31,9 +31,14 @@ RUN npm ci --omit=dev --no-audit --no-fund
 # npm does not pass the stop signal to the web server. The command tsx runs the web
 # server in a child process, and ends the child process if the web server is busy when
 # the stop signal arrives.
+#
+# npm runs the commands. Without NPM_CONFIG_UPDATE_NOTIFIER, npm asks the registry of npm
+# for a newer version of npm, and on a host without a connection to the internet, a
+# command that is complete can wait for the answer before the command ends.
 FROM node AS runtime
 ENV NODE_ENV=production \
     PORT=8080 \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
     PATH=/app/node_modules/.bin:$PATH
 COPY --from=production-deps /app/package.json /app/package-lock.json ./
 COPY --from=production-deps /app/node_modules ./node_modules

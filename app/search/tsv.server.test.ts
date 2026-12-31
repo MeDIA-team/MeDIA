@@ -187,6 +187,15 @@ describe("tsv", () => {
     })
   })
 
+  it("puts ' before a cell that starts with =, +, -, or @ after the character U+0000, because a spreadsheet program does not read the character", async () => {
+    const texts = ["\u0000=1+1", "\u0000\u0000+a", " \u0000 @a", "\u0000\uFF1D1"]
+    const entries = texts.map((sex, index) => ({ patientId: "P1", sampleId: `S${index}`, dataType: "bloodTest", sex, note: sex }))
+    await withDatabase(exampleConfig(), entries, async (database) => {
+      expect(await textOf(database, { columns: [field("sex"), meta("bloodTest", "note"), availability("\u0000=a")] }))
+        .toBe(`\uFEFFsex\tbloodTest: note\t'\u0000=a\n${texts.map((text) => `'${text}\t'${text}\tfalse\n`).join("")}`)
+    })
+  })
+
   it("does not change a number, an empty cell, or a text that has =, +, -, or @ only after the start", async () => {
     const texts = ["-1", "+1.5", "-1.5e-3", ".5", "-.5", "+.5E+10", "-0", "1e5", "", " ", "a=1", "1-2", "a, =b", "'=1", "\u0085=1", "x@example.org"]
     const entries = texts.map((sex, index) => ({ patientId: "P1", sampleId: `S${index}`, dataType: "bloodTest", age: index, sex, note: sex }))
@@ -232,7 +241,7 @@ describe("tsv", () => {
   })
 
   it("writes the names and the cells that the rules of the export give for every text", async () => {
-    const unit = fc.constantFrom("=", "+", "-", "@", "\uFF1D", "\uFF0B", "\uFF0D", "\uFF20", "\"", "'", " ", "\u00A0", "\u3000", "\u000B", "\u0085", "\t", "\n", "\r", ", ", ".", "e", "0", "1", "a")
+    const unit = fc.constantFrom("=", "+", "-", "@", "\uFF1D", "\uFF0B", "\uFF0D", "\uFF20", "\"", "'", " ", "\u00A0", "\u3000", "\u000B", "\u0085", "\u0000", "\t", "\n", "\r", ", ", ".", "e", "0", "1", "a")
     const text = fc.string({ unit, maxLength: 6 })
     const entry = fc.record({ sample: fc.nat(5), value: text })
     await fc.assert(fc.property(fc.array(entry, { minLength: 1, maxLength: 20 }), fc.array(text, { maxLength: 5 }), async (values, names) => {

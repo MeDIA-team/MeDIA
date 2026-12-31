@@ -5,7 +5,7 @@ import { expectedCounts, expectedDataTypeCounts, expectedFieldValues, expectedPa
 import type { Conditions, DataTypeMode, View } from "../../app/search/conditions"
 
 import { ALL_SAMPLES, CONFIG, SAMPLES, count } from "./_data"
-import { chip, chipTexts, choicesOf, clearAll, columnTexts, condition, conditionCount, conditionsPane, expectCounts, openScreen, paneScroller, paneShade, scrolledDown, shownRows, treeButton, viewLink, wheelOver, type Choice } from "./_screen"
+import { chip, chipTexts, choicesOf, clearAll, columnTexts, condition, conditionCount, conditionsPane, expectCounts, openScreen, paneScroller, paneShade, queryOf, scrolledDown, shownRows, storeSelection, treeButton, viewLink, wheelOver, type Choice } from "./_screen"
 
 const MALE: Conditions = conditions({ values: [{ field: "sex", values: ["Male"], noValue: false }] })
 
@@ -27,11 +27,6 @@ function fieldChoices(view: View, searched: Conditions, fieldId: string): Choice
 function dataTypeChoices(view: View, searched: Conditions, ids: readonly string[], labels: readonly string[]): Choice[] {
   const counts = expectedDataTypeCounts(CONFIG, SAMPLES, view, searched)
   return ids.map((id, index) => ({ text: labels[index] ?? "", count: count(counts.get(id) ?? -1), checked: searched.dataTypes.ids.includes(id) }))
-}
-
-/** The query of the URL of the page, with the characters of the conditions as text. */
-function queryOf(page: Page): string {
-  return decodeURIComponent(new URL(page.url()).search)
 }
 
 const DATE_MESSAGE = "Enter a date from 0001-01-01 to 9999-12-31, or leave the box empty."
@@ -673,6 +668,47 @@ test("a press on a chip right after a person enters a limit removes the conditio
   await expect.poll(() => chipTexts(page)).toEqual(["Age: from 30"])
 })
 
+test("a press on a choice below a range chooses the choice, although the message of the range comes or leaves", async ({ page }) => {
+  // The range and the choice are in sight without a scroll.
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const choice = condition(page, "Disease category").getByRole("checkbox").first()
+  const to = page.getByLabel("Age: to")
+  const message = condition(page, "Age").getByRole("alert")
+
+  await openScreen(page, "/patients")
+  await to.fill("abc")
+  await press(page, choice)
+  await expect.poll(() => queryOf(page)).toMatch(/^\?v\.diseaseCategory=[^&]+$/)
+  // The message comes after the press.
+  await expect(message).toHaveCount(1)
+
+  await openScreen(page, "/patients?min.age=60")
+  await to.fill("30")
+  await press(page, choice)
+  await expect.poll(() => queryOf(page)).toMatch(/^\?v\.diseaseCategory=[^&]+&min\.age=60$/)
+  await expect(message).toHaveCount(1)
+
+  await openScreen(page, "/patients")
+  await to.fill("abc")
+  await to.press("Enter")
+  await expect(message).toHaveCount(1)
+  await to.fill("30")
+  await press(page, choice)
+  await expect.poll(() => queryOf(page)).toMatch(/^\?v\.diseaseCategory=[^&]+&max\.age=30$/)
+  await expect(message).toHaveCount(0)
+})
+
+test("a press on a choice right after a person enters a limit chooses the choice, although the number of the samples of the selected patients comes", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await openScreen(page, "/samples")
+  await storeSelection(page, "patients", [...new Set(SAMPLES.map((sample) => sample.patientId))].slice(0, 100))
+  await openScreen(page, "/samples?selected=1")
+  await page.getByLabel("Age: from").fill("30")
+  await press(page, condition(page, "Sex").getByRole("checkbox", { name: "Female", exact: true }))
+  await expect.poll(() => queryOf(page)).toBe("?v.sex=Female&min.age=30&selected=1")
+  await expect(condition(page, "Selected patients").getByText("match the other conditions.")).toBeVisible()
+})
+
 test.describe("with a touch screen", () => {
   test.use({ hasTouch: true })
 
@@ -685,6 +721,37 @@ test.describe("with a touch screen", () => {
     await expect.poll(() => queryOf(page)).toBe("?v.sex=Female&min.age=30")
     await expect.poll(() => chipTexts(page)).toEqual(["Sex: Female", "Age: from 30"])
   })
+
+  test("a limit that a person applies after a touch that scrolls the pane has its chip", async ({ page }) => {
+    await openScreen(page, "/patients")
+    await page.getByLabel("Age: from").fill("30")
+    // Playwright has no touch that moves. The browser ends such a touch as a press when the scroll starts.
+    const pane = paneScroller(page, "Conditions")
+    const box = await pane.boundingBox()
+    if (box === null) throw new Error("The pane is not in sight.")
+    const [x, y] = [box.x + 20, box.y + box.height - 20]
+    const before = await scrolledDown(pane)
+    const touches = await page.context().newCDPSession(page)
+    await touches.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    for (let step = 1; step <= 10; step++) await touches.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 20 }] })
+    await touches.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await expect.poll(() => scrolledDown(pane)).toBeGreaterThan(before)
+
+    await page.keyboard.press("Enter")
+    await expect.poll(() => queryOf(page)).toBe("?min.age=30")
+    await expect.poll(() => chipTexts(page)).toEqual(["Age: from 30"])
+  })
+})
+
+test("the chips change during a press with the right button of the mouse, which chooses nothing", async ({ page }) => {
+  await openScreen(page, "/patients")
+  await page.getByLabel("Age: from").fill("30")
+  await conditionsPane(page).getByRole("heading", { name: "Conditions" }).hover()
+  // The browser can open a menu at the press, and the page then gets no end of the press.
+  await page.mouse.down({ button: "right" })
+  await page.getByLabel("Age: from").press("Enter")
+  await expect.poll(() => queryOf(page)).toBe("?min.age=30")
+  await expect.poll(() => chipTexts(page)).toEqual(["Age: from 30"])
 })
 
 test("a limit that a person enters with the keyboard has its chip after the focus leaves the input", async ({ page }) => {
@@ -979,6 +1046,43 @@ test("the Enter key in the input that finds values chooses the only found value"
   expect(queryOf(page)).toBe(`?v.patientId=${id}`)
 })
 
+test("the Enter key that confirms the text of an input method does not choose the only found value", async ({ page }) => {
+  const id = SAMPLES[0]?.patientId ?? ""
+  await openScreen(page, "/samples")
+  const input = page.getByRole("searchbox", { name: "Find a value of AID" })
+  await input.focus()
+  const keys = await page.context().newCDPSession(page)
+  // The browser has the text of the input method in the input before the person confirms the text.
+  await keys.send("Input.imeSetComposition", { text: id, selectionStart: id.length, selectionEnd: id.length })
+  await expect(page.getByRole("list", { name: "Values of AID that contain the text" }).getByRole("checkbox")).toHaveCount(1)
+  await keys.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 229 })
+  await keys.send("Input.insertText", { text: id })
+  await page.waitForTimeout(500)
+  expect(queryOf(page)).toBe("")
+  // The next Enter key chooses the value.
+  await input.press("Enter")
+  await expect.poll(() => queryOf(page)).toBe(`?v.patientId=${id}`)
+})
+
+test("the Enter key right after a person enters a whole id chooses the value after the pane finds the value", async ({ page }) => {
+  const id = SAMPLES[0]?.patientId ?? ""
+  await openScreen(page, "/samples")
+  const input = page.getByRole("searchbox", { name: "Find a value of AID" })
+  const list = page.getByRole("list", { name: "Values of AID that contain the text" })
+  await input.fill(id)
+  await input.press("Enter")
+  await expect.poll(() => queryOf(page)).toBe(`?v.patientId=${id}`)
+
+  // The Enter key does not hold for another text that a person enters after the key.
+  await openScreen(page, "/samples")
+  await input.fill("a")
+  await input.press("Enter")
+  await input.fill(id)
+  await expect(list.getByRole("checkbox")).toHaveCount(1)
+  await page.waitForTimeout(500)
+  expect(queryOf(page)).toBe("")
+})
+
 test("the message of a wrong order leaves after a person removes the condition of the range", async ({ page }) => {
   await openScreen(page, "/patients?min.age=60")
   const age = condition(page, "Age")
@@ -988,4 +1092,57 @@ test("the message of a wrong order leaves after a person removes the condition o
   await page.getByRole("link", { name: "Remove the condition of Age", exact: true }).click()
   await expect(page.getByLabel("Age: from")).toHaveValue("")
   await expect(age.getByRole("alert")).toHaveCount(0)
+})
+
+test("a range whose limits a person entered in the wrong order stays removed after a person removes its condition", async ({ page }) => {
+  const range = condition(page, "Sampling date")
+  const from = page.getByLabel("Sampling date: from")
+  const to = page.getByLabel("Sampling date: to")
+  const removals: [string, () => Promise<unknown>][] = [
+    ["the chip", () => chip(page, "Sampling date").click()],
+    ["the link for no range", () => range.getByRole("link", { name: "All", exact: true }).click()],
+    ["the step back of the browser", () => page.goBack()],
+  ]
+  for (const [name, remove] of removals) {
+    await openScreen(page, "/patients")
+    await from.fill("2024-01-01")
+    await expect.poll(() => queryOf(page), name).toBe("?min.samplingDate=2024-01-01")
+    await to.fill("2020-01-01")
+    await expect(range.getByRole("alert"), name).toHaveCount(1)
+    await remove()
+    await expect.poll(() => queryOf(page), name).toBe("")
+    // Longer than the wait of a date.
+    await page.waitForTimeout(1000)
+    expect(queryOf(page), name).toBe("")
+    await expect(from, name).toHaveValue("")
+    await expect(to, name).toHaveValue("")
+    await expect(range.getByRole("alert"), name).toHaveCount(0)
+  }
+})
+
+test("a period empties an upper limit that was before the lower limit, and removes the message", async ({ page }) => {
+  await openScreen(page, "/patients?min.samplingDate=2024-01-01")
+  const range = condition(page, "Sampling date")
+  await page.getByLabel("Sampling date: to").fill("2020-01-01")
+  await expect(range.getByRole("alert")).toHaveCount(1)
+  await range.getByRole("link", { name: "1 year", exact: true }).click()
+  await expect.poll(() => queryOf(page)).toMatch(/^\?min\.samplingDate=(?!2024-01-01)[0-9-]+$/)
+  await expect(page.getByLabel("Sampling date: to")).toHaveValue("")
+  await expect(range.getByRole("alert")).toHaveCount(0)
+})
+
+test("the two inputs of an integer are empty after a person entered the limits in the wrong order and removes the condition", async ({ page }) => {
+  await openScreen(page, "/patients?min.age=60")
+  await page.getByLabel("Age: to").fill("30")
+  await page.getByLabel("Age: to").press("Enter")
+  await expect(condition(page, "Age").getByRole("alert")).toHaveCount(1)
+  await chip(page, "Age").click()
+  await expect.poll(() => queryOf(page)).toBe("")
+  await expect(page.getByLabel("Age: from")).toHaveValue("")
+  await expect(page.getByLabel("Age: to")).toHaveValue("")
+  // The focus that passes through the input does not search.
+  await page.getByLabel("Age: to").focus()
+  await page.keyboard.press("Tab")
+  await page.waitForTimeout(500)
+  expect(queryOf(page)).toBe("")
 })

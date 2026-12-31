@@ -46,10 +46,11 @@ const FORMULA_STARTS = "=+\\-@\uFF1D\uFF0B\uFF0D\uFF20"
  * A text that a spreadsheet program can read as a formula. The two patterns are the same
  * rule, one for JavaScript and one for DuckDB, and must match the same white space
  * before the first character. `\s` of DuckDB matches only a part of the white space
- * that `\s` of JavaScript matches.
+ * that `\s` of JavaScript matches. The character U+0000 is not white space, but a
+ * spreadsheet program can remove the character before the program reads the cell.
  */
-const FORMULA_IN_JS = new RegExp(`^\\s*[${FORMULA_STARTS}]`)
-const FORMULA_IN_SQL = `^[\\s\\x0B\\p{Z}\\x{FEFF}]*[${FORMULA_STARTS}]`
+const FORMULA_IN_JS = new RegExp(`^[\\s\\0]*[${FORMULA_STARTS}]`)
+const FORMULA_IN_SQL = `^[\\s\\x00\\x0B\\p{Z}\\x{FEFF}]*[${FORMULA_STARTS}]`
 
 /**
  * One number, or numbers that are joined as the values of a cell. Such a text stays as
