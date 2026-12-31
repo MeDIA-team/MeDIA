@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -71,10 +71,14 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-/** Runs the script in a directory of the test, so that a path in the arguments is a path below that directory. */
-function run(args: string[]): Promise<{ status: number, stdout: string, stderr: string }> {
+/**
+ * Runs the script in a directory of the test, so that a path in the arguments is a path below that directory.
+ *
+ * @param before Shell code that runs before the script, in the same process.
+ */
+function run(args: string[], before = ""): Promise<{ status: number, stdout: string, stderr: string }> {
   return new Promise((resolve) => {
-    execFile(join(ROOT, "node_modules/.bin/tsx"), [join(ROOT, "scripts/es-export.ts"), ...args], { cwd: dir }, (error, stdout, stderr) => {
+    execFile("sh", ["-c", `${before}exec "$@"`, "sh", join(ROOT, "node_modules/.bin/tsx"), join(ROOT, "scripts/es-export.ts"), ...args], { cwd: dir }, (error, stdout, stderr) => {
       resolve({ status: error === null ? 0 : Number(error.code), stdout, stderr })
     })
   })
@@ -98,6 +102,12 @@ describe("the es:export script", () => {
     })
     expect(read("data/export/config.json")).toBe(CONFIG_FILE)
     expect(read("data/export/data.jsonl")).toBe(ENTRY_FILE)
+  })
+
+  it("creates a directory and two files that only their owner can change, also if the process starts with the umask 000", async () => {
+    expect((await run([elasticsearch.url, "data/export"], "umask 000; ")).status).toBe(0)
+    const modes = ["data", "data/export", "data/export/config.json", "data/export/data.jsonl"].map((path) => statSync(join(dir, path)).mode & 0o777)
+    expect(modes).toEqual([0o755, 0o755, 0o644, 0o644])
   })
 
   it("ends with the status 0 and writes nothing to the standard error if the output is closed when the script wrote the two files", async () => {

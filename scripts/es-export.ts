@@ -6,6 +6,7 @@
 import { exportIndices } from "../app/elasticsearch/export.server"
 
 import { writeLine } from "./output"
+import { keepOtherUsersFromWriting } from "./umask"
 
 const args = process.argv.slice(2)
 const options = args.filter((arg) => arg.startsWith("-"))
@@ -16,6 +17,7 @@ if (url === undefined || directory === undefined || more.length > 0 || options.s
   process.exitCode = 1
 } else {
   try {
+    keepOtherUsersFromWriting()
     const exported = await exportIndices(url, directory, { force: options.includes("--force") }, writeLine)
     // The command sets the exit status and does not call `process.exit`, because
     // `process.exit` can end the process before the output reaches a pipe.

@@ -12,7 +12,7 @@ The `release` workflow (`.github/workflows/release.yml`) creates the following i
 | Git tag | `<date>-<image tag>`, on the commit that the workflow builds. The date is in Coordinated Universal Time (UTC). |
 | GitHub release | A release with the name of the Git tag, the generated notes, and the release files. |
 
-The release files are as follows. `bin/release_assets.sh` creates the files.
+The release files are as follows. `bin/release_assets.sh` creates the files. [deployment.md](deployment.md) describes how to deploy the app from the files.
 
 | File | Content |
 |---|---|

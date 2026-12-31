@@ -47,7 +47,7 @@ docker compose exec app npm run data:load -- data/export/config.json data/export
 
 `es:export` reads the `config` index and the `data` index. The command writes `config.json` and `data.jsonl` into the output directory, in the formats of [data-files.md](data-files.md). The export follows these rules:
 
-- The command runs in the `app` container, so the Elasticsearch URL is an address that the `app` container can reach. The command sends no user name and no password, so Elasticsearch must answer without authentication.
+- The command runs in the `app` container, so the Elasticsearch URL is an address that the `app` container can reach. [deployment.md](deployment.md#move-from-the-version-that-uses-elasticsearch) describes how to connect the container to the network of Elasticsearch. The command sends no user name and no password, so Elasticsearch must answer without authentication.
 - The command does not read the `sample` index and the `patient` index, because the load command creates the samples and the patients from the data entries.
 - In the `config` index, each field has the key `form`. The config file has no `form`, so the command removes `form` from each field. The command does not change the other parts of the config.
 - The command does not change the values of the data entries, except that the command reads and writes a number as a double-precision number. Therefore, `1.0` becomes `1`, and a number with more than 15 significant digits can change.

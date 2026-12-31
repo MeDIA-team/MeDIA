@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -56,6 +56,15 @@ describe("the data:load script", () => {
       stderr: "",
     })
     expect(await readDatabase(join(dir, "data/media.duckdb"))).toEqual(expectedContent(exampleConfig(), ENTRIES, 1))
+  })
+
+  it.each([
+    ["creates a database file that only its owner can change, also if the process starts with the umask 000", "000", 0o755, 0o644],
+    ["keeps the umask of the process if the umask is stricter", "077", 0o700, 0o600],
+  ])("%s", async (_name, umask, directory, file) => {
+    expect((await run(["config.json", "data.jsonl"], `umask ${umask}; `)).status).toBe(0)
+    expect(statSync(join(dir, "data")).mode & 0o777).toBe(directory)
+    expect(statSync(join(dir, "data/media.duckdb")).mode & 0o777).toBe(file)
   })
 
   it("ends with the status 1 and writes no database file if the entry file has an error", async () => {

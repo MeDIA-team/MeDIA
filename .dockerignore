@@ -10,7 +10,6 @@ playwright-report
 coverage
 .playwright-cli
 docs
-screenshot
 tests/e2e
 data
 # The image does not run the tests. A file that only tests use has a name that starts with `_`.
@@ -25,4 +24,3 @@ compose*.yml
 env.*
 README.md
 LICENSE.txt
-ui-docs.md

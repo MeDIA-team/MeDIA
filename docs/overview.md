@@ -10,7 +10,7 @@ MeDIA helps you to make a list of samples. The main use has three steps:
 2. You select patients by hand.
 3. In the Samples view, you show the samples of the selected patients, and you add conditions such as data types. Then you export all matching samples, or only the samples that you select by hand, as tab-separated values (TSV). For example, you attach the TSV to an application for the use of the samples.
 
-You can also use the Samples view alone, to search all samples with conditions.
+You can also use the Samples view alone, to search all samples with conditions. [user-guide.md](user-guide.md) describes the steps with screenshots.
 
 MeDIA stores only metadata. A data entry tells that a piece of data of one data type exists for one sample, and the data entry can have values such as a file path. The data stay in the systems of the site.
 
@@ -58,7 +58,7 @@ These rules involve more than one component:
 
 ## Settings
 
-You set the app with variables in the `.env` file. Docker Compose reads the `.env` file in the directory of `compose.yml`.
+You set the app with variables in the `.env` file. Docker Compose reads the `.env` file in the directory of `compose.yml`. [deployment.md](deployment.md) describes how to deploy the app with these settings.
 
 | Variable | Meaning |
 |---|---|
@@ -73,4 +73,4 @@ You set the app with variables in the `.env` file. Docker Compose reads the `.en
 - If `BASIC_ENABLED` has another value, then the web server does not start. If the web server ignored the value, then a mistake in the value would run a deployment without authentication.
 - If `BASIC_ENABLED` is `true` and the user name or the password is empty, then the web server does not start. The settings have no default password, so that a deployment cannot run with a password that everyone knows.
 - Enclose the password in single quotes, for example `BASIC_AUTH_PASS='pa$word'`. Without the single quotes, Docker Compose changes the value of the `.env` file. For example, a `$` starts the name of a variable, a `#` after a space starts a comment, and Docker Compose removes the spaces at the two ends of the value. Then the web server gets another password. Between the single quotes, Docker Compose keeps every character, with one exception: write a single quote as `\'`. Therefore, a password cannot end with a backslash.
-- With the default `MEDIA_BIND_HOST`, only the host itself can connect to the app. To accept requests from other hosts, set `MEDIA_BIND_HOST` to an address of the host, or to `0.0.0.0` for every address.
+- With the default `MEDIA_BIND_HOST`, only the host itself can connect to the app. To accept requests from other hosts, set `MEDIA_BIND_HOST` to an address of the host, or to `0.0.0.0` for every address. The app does not encrypt the requests, so read [Accept requests from other hosts](deployment.md#accept-requests-from-other-hosts) first.
